@@ -2460,15 +2460,18 @@ med versionen 1 (de med passnycklar högst 4 096). Ett svar med annan status än
 | `webb-end` | webbnyckel, nonce, signatur med webbnyckeln | – |
 | `webb-code` | koden, nonce, intyg med identitetens eget certifikat | hur många sekunder sedan koden gjordes (fyra byte), och `1` om den begärdes från samma adress som frågar, annars `0` |
 | `webb-approve` | koden, nonce, intyg med identitetens eget certifikat | – |
-| `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut |
+| `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut; sist hur många passnycklar kontot har |
 | `webb-remove` | webbläsarens id, nonce, intyg med identitetens eget certifikat | – |
 | `pk-name` | namnet, webbnyckel, nonce, signatur med webbnyckeln | numret kontot får; namnet hålls i fem minuter |
 | `pk-register` | namnet, webbnyckel, nonce, signatur, passnyckelns id och publika halva | – ; webbläsaren är kopplad |
-| `pk-login` | webbnyckel, nonce, passnyckelns id, authenticatorData, clientDataJSON, signatur | – ; webbläsaren är kopplad |
-| `pk-add` | passnyckelns id och publika halva, webbnyckel, nonce, signatur | – |
-| `pk-list` | webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
-| `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, webbnyckel, nonce, signatur | – |
-| `pk-delete` | webbnyckel, nonce, signatur | kontots nummer |
+| `pk-login` | vilket konto (16 byte), webbnyckel, passnyckelns id, authenticatorData, clientDataJSON, dess signatur, nonce, signatur med webbnyckeln | – ; webbläsaren är kopplad |
+| `pk-add` | passnyckelns id och publika halva, vilket konto, webbnyckel, nonce, signatur | – |
+| `pk-list` | vilket konto, webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
+| `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, vilket konto, webbnyckel, nonce, signatur | – |
+| `pk-delete` | vilket konto, webbnyckel, nonce, signatur | kontots nummer |
+
+"Vilket konto" är numret på det sidan visar, eller nollor för det som är inloggat. Är det ett annat svarar
+tjänsten `409` på en passnyckel och `412` på resten, och gör ingenting.
 | `pass` | sajtens värd, koden där, nonce, intyg med webbcertifikatet | passet |
 | `pass-in` | webbnyckel, passet; på sajten som tar tjänstens konton | – ; webbläsaren är kopplad där |
 

@@ -42,9 +42,10 @@ const local = (host) => /^(localhost|[a-z0-9-]+\.localhost|127\.0\.0\.1)(:|$)/.t
  */
 export function askedBy(search, here) {
   const q = new URLSearchParams(search);
-  const [site, code, back] = [q.get('sajt') ?? '', q.get('kod') ?? '', wayBack(q.get('till')) ?? '/'];
+  const [site, code, back] = [q.get('sajt') ?? '', q.get('kod') ?? '', wayBack(q.get('till'))];
   const host = /^(?=.{1,200}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[1-9][0-9]{0,4})?$/;
-  if (!host.test(site) || site === here || !/^[A-Z2-9]{8}$/.test(code)) return null;
+  // To the web view and nowhere else: it takes the pass out of the address (granskning 0206, fynd 10).
+  if (!host.test(site) || site === here || !/^[A-Z2-9]{8}$/.test(code) || !back?.startsWith('/webb/')) return null;
   return { site, code, back: `${local(site) ? 'http' : 'https'}://${site}${back}` };
 }
 
@@ -72,13 +73,15 @@ export async function publicOf(alg, spki, subtle = globalThis.crypto.subtle) {
  * pairing (webId), `host` the service's, `credentials` the browser's. Each
  * answers { ok: true }, or { ok: false, why } with one of 'avbrutet' (the
  * person said no, or has none here), 'upptaget', 'namnet', 'vänta', 'färsk'
- * (log in again first), 'finns' (this device has one), 'sista' (the only
- * way in, or one too many), 'nekad' and 'nätet'.
+ * (log in again first), 'kod' (the same, with a code from VyberWeb),
+ * 'annans' (another account's passkey), 'bytt' (somebody else has logged in
+ * here since), 'finns' (this device has one), 'sista' (the only way in, or
+ * one too many), 'nekad' and 'nätet'.
  */
 export function passkeys({ id, host, credentials = globalThis.navigator?.credentials, subtle = globalThis.crypto?.subtle }) {
   const rpId = host.split(':')[0];
   const no = (why) => ({ ok: false, why });
-  const of = (status, more = {}) => no(more[status] ?? { 401: 'färsk', 403: 'nekad', 410: 'nekad', 429: 'vänta' }[status] ?? 'nätet');
+  const of = (status, more = {}) => no(more[status] ?? { 401: 'färsk', 403: 'nekad', 410: 'nekad', 412: 'bytt', 429: 'vänta' }[status] ?? 'nätet');
   const asked = async (f) => {
     try {
       return (await f()) ?? null;
@@ -121,18 +124,36 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
       const r = await id.ask('pk-register', 'vy-id passkey register 1\0', { before: n, after: passkey });
       return r.status === 200 ? opened() : of(r.status, { 409: 'upptaget' });
     },
-    /** Open the account of whichever passkey the person chooses. */
-    async login() {
+    /**
+     * Open the account of whichever passkey the person chooses; with `uid`,
+     * that account and no other, with one of the passkeys `only`.
+     */
+    async login({ uid = new Uint8Array(16), only = [] } = {}) {
       const { pub, nonce } = await id.fresh();
       if (!nonce) return no('nätet');
+      const allowCredentials = only.map((c) => ({ type: 'public-key', id: c }));
       const got = await asked(() => credentials.get({
-        publicKey: { rpId, challenge: joined(nonce, pub), userVerification: 'required', allowCredentials: [], timeout: 120_000 },
+        publicKey: { rpId, challenge: joined(nonce, pub), userVerification: 'required', allowCredentials, timeout: 120_000 },
       }));
       if (!got) return no('avbrutet');
       const { authenticatorData, clientDataJSON, signature } = got.response;
       const parts = [got.rawId, authenticatorData, clientDataJSON, signature].map((b) => b16(bytesOf(b)));
-      const r = await id.post('pk-login', joined(Uint8Array.of(1), pub, nonce, ...parts));
-      return r.status === 200 ? opened() : of(r.status);
+      const r = await id.ask('pk-login', 'vy-id passkey login 1\0', { before: uid, after: joined(...parts), given: nonce });
+      return r.status === 200 ? opened() : of(r.status, { 409: 'annans' });
+    },
+    /** The account that is open, shown to be the person's once more: with a passkey of its own. */
+    async again() {
+      const who = await id.who();
+      const has = await this.list();
+      if (!who || has.status !== 200) return of(has.status);
+      return has.passkeys.length ? this.login({ uid: who.uid, only: has.passkeys.map((k) => k.raw) }) : no('kod');
+    },
+    /** Do `act`, which may need a login of moments ago: when it does, the passkey first. */
+    async sure(act) {
+      const r = await act();
+      if (r?.why !== 'färsk') return r;
+      const again = await this.again();
+      return again.ok ? act() : again;
     },
     /** One more passkey for the account that is open. */
     async add() {
@@ -143,12 +164,12 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
       if (has.status !== 200) return of(has.status);
       const { passkey, why } = await make(who.uid, who.name, has.passkeys.map((k) => k.raw));
       if (!passkey) return no(why);
-      const r = await id.ask('pk-add', 'vy-id passkey add 1\0', { before: passkey });
+      const r = await id.mine('pk-add', 'vy-id passkey add 1\0', { before: passkey });
       return r.status === 200 ? { ok: true } : of(r.status, { 409: 'sista' });
     },
     /** What the account has, or null: its passkeys and the browsers that are open. */
     async list() {
-      const r = await id.ask('pk-list', 'vy-id passkey list 1\0');
+      const r = await id.mine('pk-list', 'vy-id passkey list 1\0');
       if (r.status !== 200) return { status: r.status };
       const v = new DataView(r.body.buffer, r.body.byteOffset, r.body.byteLength);
       const time = (at) => Number(v.getBigUint64(at, true)) * 1000;
@@ -170,12 +191,12 @@ export function passkeys({ id, host, credentials = globalThis.navigator?.credent
     },
     /** Remove a passkey (0), a browser (1) or every other browser (2). */
     async remove(what, which = new Uint8Array(8)) {
-      const r = await id.ask('pk-remove', 'vy-id passkey remove 1\0', { before: joined(Uint8Array.of(what), which) });
+      const r = await id.mine('pk-remove', 'vy-id passkey remove 1\0', { before: joined(Uint8Array.of(what), which) });
       return r.status === 200 ? { ok: true } : of(r.status, { 409: 'sista' });
     },
     /** The account, and all that sites keep for it here. */
     async destroy() {
-      const r = await id.ask('pk-delete', 'vy-id passkey delete 1\0');
+      const r = await id.mine('pk-delete', 'vy-id passkey delete 1\0');
       return r.status === 200 ? { ok: true } : of(r.status);
     },
   };
@@ -206,7 +227,7 @@ export function saidYes(storage = globalThis.localStorage) {
 // ---- the page ----------------------------------------------------------------------
 
 /** What the site's own pages ask it for (crates/vy-serve/src/connect.rs), by its byte. */
-export const ASK = { look: 1, allow: 2, deny: 3, key: 4, state: 5, dropAssistant: 6, dropPage: 7 };
+export const ASK = { look: 1, allow: 2, deny: 3, key: 4, state: 5, dropAssistant: 6, dropPage: 7, dropKey: 8 };
 /**
  * Ask the site for something in the name of who is logged in here: `named`
  * is 16 bytes that name what it is about, `text` a name. The answer, or
@@ -215,15 +236,15 @@ export const ASK = { look: 1, allow: 2, deny: 3, key: 4, state: 5, dropAssistant
 export async function askSite(id, what, { named = new Uint8Array(16), text = '' } = {}) {
   const arg = new Uint8Array(16);
   arg.set(named.slice(0, 16));
-  const r = await id.ask('/_vy/sidor/browser', 'vy-id site 1\0', { before: joined(Uint8Array.of(what), arg, b8(utf8(text))) });
+  const r = await id.mine('/_vy/sidor/browser', 'vy-id site 1\0', { before: joined(Uint8Array.of(what), arg, b8(utf8(text))) });
   if (r.status === 200) return { ok: true, ...JSON.parse(new TextDecoder().decode(r.body)) };
-  const why = { 401: 'färsk', 403: 'nej', 404: 'borta', 409: 'många', 410: what === ASK.state ? 'nekad' : 'begäran' }[r.status] ?? 'nätet';
+  const why = { 401: 'färsk', 403: 'nej', 404: 'borta', 409: 'många', 410: what === ASK.state ? 'nekad' : 'begäran', 412: 'bytt' }[r.status] ?? 'nätet';
   return { ok: false, why, status: r.status };
 }
-/** The assistants a person may know by the host their tokens go to; null for another. */
-export function known(client) {
-  if (/^([a-z0-9-]+\.)?claude\.(ai|com)$/.test(client)) return 'Claude';
-  if (/^([a-z0-9-]+\.)?(chatgpt|openai)\.com$/.test(client)) return 'ChatGPT';
+/** The assistants a person may know, by the host and the place there that their tokens go to; null for another. */
+export function known(client, at) {
+  if (/^claude\.(ai|com)$/.test(client) && at === '/api/mcp/auth_callback') return 'Claude';
+  if (client === 'chatgpt.com' && /^\/(connector_platform_oauth_redirect|connector\/oauth\/[\w-]+)$/.test(at)) return 'ChatGPT';
   if (/^(localhost|127\.0\.0\.1|\[?::1\]?)$/.test(client)) return 'Ett program på den här datorn';
   return null;
 }
@@ -239,6 +260,9 @@ export const WHY = {
   namnet: 'Namnet ska vara 3 till 20 tecken: a till z, siffror och _, och börja med en bokstav.',
   vänta: 'Det blev för många försök. Vänta en stund och försök igen.',
   färsk: 'Logga in en gång till först, så att vi vet att det är du.',
+  kod: 'Det var ett tag sedan du loggade in. Logga ut här, och logga in igen med en ny kod från VyberWeb.',
+  annans: 'Passnyckeln hör till ett annat konto. Inget har ändrats. Välj den som hör till det här kontot.',
+  bytt: 'Någon annan har loggat in här under tiden. Inget har ändrats. Ladda om sidan.',
   finns: 'Den här enheten har redan en passnyckel för kontot. Välj en annan telefon eller dator.',
   sista: 'Det går inte: antingen är det enda vägen in i kontot, eller så har kontot redan så många det får.',
   nekad: 'Det gick inte. Passnyckeln hör inte till något konto här.',
@@ -284,10 +308,23 @@ export function frame(main) {
     });
     return b;
   };
-  /** Not at once: a press that was on its way to something else is no yes (SPEC-11.3.8). */
+  /**
+   * Not at once: a press that was on its way to something else is no yes
+   * (SPEC-11.3.8). The time is the time the question has been seen in, in a
+   * window that is used: it begins anew when that changes, so that a page
+   * that opens or uncovers this one under a double click gets nothing
+   * (granskning 0206, fynd 4).
+   */
   const later = (b) => {
-    b.disabled = true;
-    setTimeout(() => { b.disabled = false; }, YES_AFTER_MS);
+    let timer = 0;
+    const count = () => {
+      clearTimeout(timer);
+      b.disabled = true;
+      if (document.visibilityState === 'visible' && document.hasFocus()) timer = setTimeout(() => { b.disabled = false; }, YES_AFTER_MS);
+    };
+    document.addEventListener('visibilitychange', count);
+    for (const when of ['focus', 'blur', 'pageshow', 'resize']) window.addEventListener(when, count);
+    count();
     return b;
   };
   return { h1, say, show, button, later };
@@ -388,6 +425,14 @@ async function start() {
     location.replace(`${asked.back}#vy-pass=${toUrl(pass)}`);
     return null;
   };
+  /** A no stays here: the site was named by a link, and gets nobody it has not got (granskning 0206, fynd 11). */
+  const refused = async () => {
+    main.dataset.state = 'nej';
+    h1.textContent = 'Du sa nej';
+    say(`${asked.site} fick inte veta vem du är.`);
+    show(element('p', {}, element('a', { href: `${asked.back}#vy-nej`, rel: 'noreferrer', textContent: `Tillbaka till ${asked.site}` })));
+    return null;
+  };
   /** An assistant asks to build and publish for the person (docs/bygg/README.md, "En länk och en nyckel"). */
   const assists = async (who) => {
     const it = await askSite(id, ASK.look, { named: assistant });
@@ -399,17 +444,12 @@ async function start() {
       say(WHY[it.why] ?? WHY.nätet, true);
       return null;
     }
-    const name = known(it.client);
+    const name = known(it.client, it.at);
     h1.textContent = name && !/^Ett program/.test(name) ? `Koppla ${name}?` : 'Koppla en assistent?';
     say(`${name ?? it.client} vill bygga och publicera sidor åt dig.`);
     const answers = (what) => async () => {
-      let r = await askSite(id, what, { named: assistant });
-      if (r.why === 'färsk') {
-        // Whoever only borrows the computer connects nothing: the passkey again.
-        const again = await keys.login();
-        if (!again.ok) return again;
-        r = await askSite(id, what, { named: assistant });
-      }
+      // Whoever only borrows the computer connects nothing: the passkey again.
+      const r = await keys.sure(() => askSite(id, what, { named: assistant }));
       if (!r.ok) return r;
       say('Klart. Du skickas tillbaka.');
       location.replace(r.to);
@@ -429,6 +469,7 @@ async function start() {
     if (!who) return loggedOut();
     main.dataset.state = 'inne';
     main.dataset.name = who.name;
+    id.speaksFor(who.uid);
     if (assistant) return assists(who);
     if (asked) {
       if (yes.has(asked.site, who.uid) && document.visibilityState === 'visible') {
@@ -444,7 +485,7 @@ async function start() {
         element('p', { textContent: `Sajten får ditt namn, ${who.name}, och ditt kontonummer, samma som andra sajter du säger ja till. Den kan inte logga in som du någon annanstans.` }),
         element('p', { className: 'row' },
           later(button(`Fortsätt som ${who.name}`, () => goBack(who))),
-          button('Nej', async () => { location.replace(`${asked.back}#vy-nej`); }, 'plain')),
+          button('Nej', refused, 'plain')),
         element('p', { className: 'fine' }, 'Inte du? ', button('Logga ut', async () => { await id.end().catch(() => {}); loggedOut(); }, 'link')),
       );
       return null;
@@ -458,21 +499,15 @@ async function start() {
 
   const day = (ms) => new Date(ms).toLocaleDateString('sv-SE', { day: 'numeric', month: 'long', year: 'numeric' });
   const account = async (who) => {
-    main.dataset.state = 'konto';
-    h1.textContent = who.name;
     const has = await keys.list();
     if (has.status === 410) return loggedOut();
     if (has.status !== 200) return { ok: false, why: 'nätet' };
+    h1.textContent = who.name;
     say(`Du är inloggad med ditt Vy-ID på ${host}.`);
-    /** After what needs a login of moments ago: with the passkey first, when it was longer since. */
+    /** What needs a login of moments ago: with the passkey first, when it was longer since. */
     const fresh = (act) => async () => {
-      if (!has.fresh) {
-        const r = await keys.login();
-        if (!r.ok) return r;
-      }
-      const r = await act();
-      if (!r.ok) return r;
-      return account(await id.who() ?? who);
+      const r = await keys.sure(act);
+      return r.ok ? account(who) : r;
     };
     const row = (text, note, act) => element('li', {}, element('span', { textContent: text }), element('span', { className: 'fine', textContent: note }), act);
     const others = has.browsers.filter((b) => !b.here);
@@ -482,11 +517,7 @@ async function start() {
         element('h2', { textContent: 'Passnycklar' }),
         has.passkeys.length ? element('ul', {}, ...has.passkeys.map((k) => row('Passnyckel', `tillagd ${day(k.added)}`,
           button('Ta bort', fresh(() => keys.remove(0, k.id)), 'link')))) : element('p', { textContent: 'Du har ingen passnyckel. Med en kan du logga in här utan VyberWeb.' }),
-        // An account from VyberWeb that has none yet logs in again with a new code.
-        button('Lägg till en passnyckel', has.passkeys.length ? fresh(() => keys.add()) : async () => {
-          const r = await keys.add();
-          return r.ok ? account(who) : r;
-        }, 'plain'),
+        button('Lägg till en passnyckel', fresh(() => keys.add()), 'plain'),
         has.passkeys.length === 1 && !has.password ? element('p', { className: 'fine', textContent: 'Lägg till en på en annan telefon eller dator också. Försvinner din enda passnyckel går kontot inte att öppna igen.' }) : null),
       element('section', {},
         element('h2', { textContent: 'Här är du inloggad' }),
@@ -503,11 +534,7 @@ async function start() {
           element('summary', { textContent: 'Ta bort kontot' }),
           element('p', { textContent: 'Namnet går aldrig att använda igen, och det som sidor här har sparat åt dig försvinner. Det går inte att ångra.' }),
           button('Ta bort kontot för alltid', async () => {
-            if (!has.fresh) {
-              const r = await keys.login();
-              if (!r.ok) return r;
-            }
-            const r = await keys.destroy();
+            const r = await keys.sure(() => keys.destroy());
             if (!r.ok) return r;
             await id.forget();
             loggedOut();
@@ -515,6 +542,7 @@ async function start() {
             return null;
           }, 'danger'))),
     );
+    main.dataset.state = 'konto';
     return null;
   };
 

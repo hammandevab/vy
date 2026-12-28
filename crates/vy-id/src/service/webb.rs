@@ -629,6 +629,8 @@ impl Service {
         for p in mine {
             w.put(&p.id).u64(p.approved).u64(p.approved + PAIRING_S);
         }
+        // And how many passkeys, which log a browser in without a code.
+        w.u8(self.passkeys.iter().filter(|p| p.uid == cert.uid).count() as u8);
         Some(ok(w))
     }
 

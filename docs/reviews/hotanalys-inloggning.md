@@ -26,16 +26,22 @@ ställer inte in något.
 | Hot | Begränsning |
 | --- | --- |
 | En falsk inloggningssida ber om lösenordet | Det finns inget att skriva: inget lösenord till Vy-ID skrivs i en webbläsare. En passnyckel används av webbläsaren bara på den adress den gjordes för, och tjänsten prövar dessutom vilken adress webbläsaren säger att det var |
-| Ett svar från passnyckeln spelas upp igen, eller används av en annan webbläsare | Den signerar en fråga från tjänsten som gäller en gång i två minuter **och** webbläsarens egen nyckel |
+| Ett svar från passnyckeln spelas upp igen, eller används av en annan webbläsare | Den signerar en fråga från tjänsten som gäller en gång i två minuter **och** webbläsarens egen nyckel, och begäran är signerad med den nyckeln, så ingen loggar in någon annans webbläsare |
+| Två konton i samma webbläsare: det ena tas bort från det andras sida, eller får dess assistent | När sidan ber om passnyckeln igen godtas bara kontots egna, och varje begäran säger vilket konto sidan visar. Har någon annan loggat in under tiden händer ingenting |
 | En kopierad passnyckel | En nyckel som räknar måste ha räknat vidare |
 | Någon trycker på en enhet som inte vet vem det är | Bara svar där enheten säger att den kände igen personen godtas |
 | En sajt använder sitt pass hos en annan | Passet nämner den enda sajt det gäller |
 | Någon ser passet i en adress | Det står efter `#`, som inte skickas till någon server, och tas bort innan sidan startar. Det gäller i två minuter, en gång, och bara för den webbläsare som bad om det: koden i passet hör till dess nyckel |
 | En länk som får mig att logga in som någon annan, eller någon annan som mig | Koden i passet måste vara min egen webbläsares. Med avsändarens kod får min webbläsare ett pass den inte kan använda, och avsändaren ser det aldrig: det går till sajten det gäller, i min webbläsare |
-| En länk som skickar passet någon annanstans | Vägen tillbaka är alltid till den sajt som frågan nämnde, och en sökväg som kan leda bort från den blir `/` |
-| En sajt frågar i smyg | Ingen sajt når tjänstens svar från sin egen sida, `/logga-in` kan inte ligga i en annan sida (`frame-ancestors 'none'`), och första gången frågas personen. Ett ja räknas först efter 0,7 s |
+| En länk som skickar passet någon annanstans | Vägen tillbaka är alltid till webbvisningen på den sajt som frågan nämnde, som tar bort passet ur adressen. En annan sökväg är ingen fråga alls |
+| En sajt frågar i smyg | Ingen sajt når tjänstens svar från sin egen sida, `/logga-in` kan inte ligga i en annan sida (`frame-ancestors 'none'`), och första gången frågas personen |
+| Ett dubbelklick på en annan sida blir ett ja här | Ja-knappen är av tills frågan har synts i 0,7 s i ett fönster som används. Tiden börjar om när fönstret döljs, täcks så att det tappar fokus, eller ändrar storlek |
+| En länk till inloggningen som leder till en falsk sajt, också för den som säger nej | Ett nej stannar på tjänstens sida, med en länk tillbaka |
 | Ett pass används som intyg eller certifikat, eller tvärtom | Var sak signeras med sin egen etikett (`vy_id::tag`), och ett pass har sina egna första byte |
-| Den som lånar datorn lägger till en egen passnyckel och kommer tillbaka | Lägga till, ta bort och ta bort kontot kräver en inloggning under de senaste tio minuterna, alltså personens passnyckel igen |
+| Den som lånar datorn lägger till en egen passnyckel eller en publiceringsnyckel och kommer tillbaka | Lägga till, ta bort och ta bort kontot, godkänna en assistent och göra en nyckel kräver en inloggning under de senaste tio minuterna, alltså personens passnyckel igen. `/_vy/sidor/open`, som VyberWeb använder, tar inte emot en webbläsares certifikat alls |
+| Den som en gång fick sin webbläsare godkänd på `koppla` lägger till en egen passnyckel | Den syns på `/konto` och räknas på `koppla`, som säger var den tas bort. Den loggar in igen tills någon gör det, eller byter lösenord. **Den som godkänner någon annans kod ger bort mer än 30 dagar**, och sidan säger det innan |
+| Någon annan har personens lösenord eller en nyckel | Ett nytt lösenord avslutar varje webbläsare, passnyckel, session, publiceringsnyckel och assistent. Går det inte att skriva ner säger servern det |
+| En server som dör mitt i ett borttaget konto | När den startar tar den bort det som hör till konton som är borttagna |
 | Personen låser ut sig | Den sista vägen in går inte att ta bort, och sidan ber om en andra passnyckel |
 | Någon har fått en webbläsare inloggad | `/konto` visar alla, och loggar ut en eller alla andra |
 | `passkeys` stjäls | Den har bara publika halvor |
@@ -55,6 +61,9 @@ ställer inte in något.
   det har `VY_ID_TRUST=nej` eller sin egen tjänst.
 - **Försvinner kontots enda passnyckel är kontot borta.** Det finns ingen e-post att återställa med.
 - **En webbläsare med ett elakt tillägg** ser allt som sidan ser.
+- **Den som driver tjänsten kan stänga ett kontots sidor men inte dess inloggning.**
+- **Den som har väldigt många adresser** (ett helt IPv6-nät av storleken /48) kan göra tjänsten upptagen för andra,
+  och ta namn. Det var så förut också (granskning 0065).
 
 ## Test som bevisar begränsningen
 
@@ -66,6 +75,9 @@ ställer inte in något.
   deras säkerhetshuvuden.
 - `spec_7_2_12_a_site_takes_accounts_without_being_told_to` (`vy-dev`): `www.vyber.se` av sig självt, en
   annan tjänst, och `nej`.
+- `review_0206_*` i `passkey_tests.rs` och `connect_tests.rs`: en annans passnyckel, ett annat konto i samma
+  webbläsare, en förfalskad inloggning, en webbläsares certifikat hos `open`, vad ett nytt lösenord avslutar
+  och en omstart mitt i en borttagning.
 - `tools/webb-prov/test/konto.mjs`, i Chrome med en virtuell passnyckel: konto, två sajter, en fråga, ett
-  gammalt pass, nej, fel adresser, en andra passnyckel, utloggning och ett borttaget konto.
+  gammalt pass, nej, en fråga som inte har synts, någon annan som loggar in medan sidan visar ett konto, fel adresser, en andra passnyckel, utloggning och ett borttaget konto.
 - `tools/webb-prov/test/served.mjs`: koden från VyberWeb, på samma inloggningssida.

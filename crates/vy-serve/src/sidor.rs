@@ -134,7 +134,12 @@ pub const IN_BROWSER: &str = "/~";
 pub const REPORTS_FILE: &str = "reports.log";
 /// The most reports an hour, the most characters of one, and the most bytes
 /// that are kept of them; past that they are only in the server's log.
-const REPORTS_PER_HOUR: usize = 60;
+const REPORTS_PER_HOUR: usize = 600;
+/// The most of them from one address, and of one page.
+const REPORTS_PER_ADDRESS: usize = 5;
+const REPORTS_PER_PAGE: usize = 20;
+/// The file of reports before this one.
+const REPORTS_OLD: &str = "reports.old.log";
 const REPORT_CHARS: usize = 300;
 const MAX_REPORTS_BYTES: u64 = 1024 * 1024;
 /// The file of the key the site's connector for assistants signs its
@@ -214,6 +219,9 @@ fn now_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
+/// A report: when it came, from which network, and the page it is of.
+type Report = (u64, Option<IpAddr>, String);
+
 /// A publishing key as the server keeps it.
 #[derive(Clone, Debug)]
 struct Token {
@@ -261,8 +269,8 @@ struct Inner {
     bytes: u64,
     /// What an upload leaves free on the volume.
     min_free: u64,
-    /// When the reports of the last hour came.
-    reports: VecDeque<u64>,
+    /// The reports of the last hour: when, from where and of which page.
+    reports: VecDeque<Report>,
 }
 
 /// A user's package as it is served.
@@ -565,7 +573,18 @@ impl Sidor {
     /// runs the site ([`REPORTS_FILE`]) and said in the server's log. So
     /// many an hour, and so much of each: nobody fills the volume or the
     /// log with them.
-    pub(crate) fn report(&self, label: &str, page: &str, why: &str, now: u64) -> Reply {
+    ///
+    /// The few an address may send in an hour, and the few there may be of
+    /// one page, are far fewer than all of them: one visitor does not close
+    /// the way for the others (granskning 0206, fynd 5).
+    pub(crate) fn report(
+        &self,
+        label: &str,
+        page: &str,
+        why: &str,
+        from: Option<IpAddr>,
+        now: u64,
+    ) -> Reply {
         if self.for_view(label, page).is_none() {
             return text(404, "no such page");
         }
@@ -573,11 +592,18 @@ impl Sidor {
         let Some(inner) = guard.as_mut() else {
             return text(404, "not found");
         };
-        inner.reports.retain(|t| t + 3_600_000 > now);
-        if inner.reports.len() >= REPORTS_PER_HOUR {
+        let (from, of) = (from.map(crate::mcp::network), format!("{label}/{page}"));
+        inner.reports.retain(|(t, _, _)| t + 3_600_000 > now);
+        let count = |f: &dyn Fn(&Report) -> bool| inner.reports.iter().filter(|r| f(r)).count();
+        if count(&|r| r.2 == of) >= REPORTS_PER_PAGE {
+            // Known already, and said in the log that many times.
+            return text(200, "reported");
+        }
+        if inner.reports.len() >= REPORTS_PER_HOUR || count(&|r| r.1 == from) >= REPORTS_PER_ADDRESS
+        {
             return text(429, "too many reports now: try again later");
         }
-        inner.reports.push_back(now);
+        inner.reports.push_back((now, from, of));
         let why: String = why
             .chars()
             .map(|c| if c.is_control() { ' ' } else { c })
@@ -586,15 +612,16 @@ impl Sidor {
         let line = format!("{} ~{label}/{page}: {}\n", now / 1000, why.trim());
         eprint!("sidor: REPORTED {line}");
         let path = inner.dir.join(REPORTS_FILE);
-        let room = std::fs::metadata(&path).map_or(0, |m| m.len()) < MAX_REPORTS_BYTES;
-        if room {
-            use std::io::Write;
-            let _ = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .and_then(|mut f| f.write_all(line.as_bytes()));
+        // A full file is kept beside the next one, in place of the one before.
+        if std::fs::metadata(&path).map_or(0, |m| m.len()) >= MAX_REPORTS_BYTES {
+            let _ = std::fs::rename(&path, inner.dir.join(REPORTS_OLD));
         }
+        use std::io::Write;
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .and_then(|mut f| f.write_all(line.as_bytes()));
         text(200, "reported")
     }
 
@@ -820,6 +847,10 @@ impl Sidor {
             }
             return (
                 Reply::new(200, bytes.as_ref().clone(), &mime)
+                    // Somebody's file, on the site's own host: nothing but
+                    // what it says it is, and nothing by itself.
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header("Content-Security-Policy", "default-src 'none'; sandbox")
                     .header("ETag", &etag)
                     .header("Cache-Control", CACHE_CONTROL_BLOB)
                     .header("Cross-Origin-Resource-Policy", CORP),
@@ -1102,6 +1133,15 @@ impl Sidor {
         if body.len() <= NONCE {
             return text(400, "malformed");
         }
+        // What a browser may do here is asked for at `/_vy/sidor/browser`,
+        // which knows how long ago the person showed who they are
+        // (granskning 0206, fynd 1).
+        if id.is_a_browsers(&body[NONCE..]) {
+            return text(
+                403,
+                "a browser is no identity: publish from VyberWeb, or see /bygg",
+            );
+        }
         let checked = id.reply("POST", "check", &[&[VERSION][..], body].concat(), from);
         if checked.status != 200 {
             return checked;
@@ -1311,23 +1351,50 @@ impl Sidor {
         let Ok(id) = <[u8; 8]>::try_from(args) else {
             return text(400, "malformed");
         };
-        {
-            let mut guard = self.inner();
-            let Some(inner) = guard.as_mut() else {
-                return text(404, "not found");
-            };
-            let dir = inner.dir.clone();
-            let Some(account) = inner.accounts.get_mut(&who.uid) else {
-                return text(404, "no such key");
-            };
-            let Some(i) = account.tokens.iter().position(|t| t.hash[..8] == id) else {
-                return text(404, "no such key");
-            };
-            let gone = account.tokens.remove(i);
-            let _ = write_account(&dir, &who.uid, account);
-            inner.by_token.remove(&gone.hash);
+        if !self.key_remove(&who.uid, &id) {
+            return text(404, "no such key");
         }
         self.state_reply(who, &[])
+    }
+
+    /// The publishing keys of `uid`: each one's id, and when it was made and
+    /// last used, in seconds since 1970.
+    pub(crate) fn keys_of(&self, uid: &[u8; 16]) -> Vec<([u8; 8], u64, u64)> {
+        let guard = self.inner();
+        let account = guard.as_ref().and_then(|i| i.accounts.get(uid));
+        account.map_or(Vec::new(), |a| {
+            let id = |t: &Token| t.hash[..8].try_into().expect("8 of 32");
+            a.tokens
+                .iter()
+                .map(|t| (id(t), t.created, t.used))
+                .collect()
+        })
+    }
+
+    /// Take back the publishing key `id` of `uid`: whether there was one.
+    pub(crate) fn key_remove(&self, uid: &[u8; 16], id: &[u8; 8]) -> bool {
+        let mut guard = self.inner();
+        let Some(inner) = guard.as_mut() else {
+            return false;
+        };
+        let dir = inner.dir.clone();
+        let Some(account) = inner.accounts.get_mut(uid) else {
+            return false;
+        };
+        let Some(i) = account.tokens.iter().position(|t| t.hash[..8] == *id) else {
+            return false;
+        };
+        let gone = account.tokens.remove(i);
+        let _ = write_account(&dir, uid, account);
+        inner.by_token.remove(&gone.hash);
+        true
+    }
+
+    /// Whose pages there are.
+    pub(crate) fn uids(&self) -> Vec<[u8; 16]> {
+        let guard = self.inner();
+        let accounts = guard.as_ref().map(|i| i.accounts.keys().copied().collect());
+        accounts.unwrap_or_default()
     }
 
     /// Forget the signing key, take back every publishing key, remove

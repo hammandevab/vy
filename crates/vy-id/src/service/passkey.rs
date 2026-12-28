@@ -167,6 +167,14 @@ fn bytes(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// No account's number: a request that is for whoever is logged in.
+const ANYBODY: Uid = [0; 16];
+
+/// The span an address's accounts are counted over, and what one with too
+/// many is told.
+const DAY_MS: u64 = 86_400_000;
+const TODAY: &str = "too many accounts from this address today";
+
 /// A name held for a browser while the person makes the passkey.
 pub(super) struct Held {
     key: [u8; 32],
@@ -356,6 +364,12 @@ impl Service {
         if self.held_names.values().filter(|h| h.from == from).count() >= NAMES_PER_ADDRESS {
             return Some(refuse(429, "too many names wait for this address"));
         }
+        // Said before the person makes a passkey for an account they would
+        // not get (granskning 0206, fynd 7); `pk-register` counts it.
+        let made = self.made.get(&from).filter(|w| now < w.since + DAY_MS);
+        if made.is_some_and(|w| w.n >= self.limits.registers_per_address_day) {
+            return Some(refuse(429, TODAY));
+        }
         if self.held_names.len() >= self.limits.remembered {
             return Some(refuse(503, "too many names wait"));
         }
@@ -416,8 +430,8 @@ impl Service {
             self.limits.registers_per_address_day,
             self.limits.remembered,
         );
-        if !within(&mut self.made, from, now, 86_400_000, most, room) {
-            return Some(refuse(429, "too many accounts from this address today"));
+        if !within(&mut self.made, from, now, DAY_MS, most, room) {
+            return Some(refuse(429, TODAY));
         }
         if self.accounts.len() >= self.limits.accounts {
             return Some(refuse(507, "no room for more accounts"));
@@ -494,22 +508,27 @@ impl Service {
     }
 
     /// `pk-login`: a passkey answered the nonce and this browser's web key,
-    /// and the browser is the account's.
-    pub(super) fn pk_login(&mut self, mut r: R<'_>, now: u64) -> Option<Answer> {
+    /// and the browser is the account's. The web key signs the request, so
+    /// that nobody logs in a browser but itself (granskning 0206, fynd 9).
+    /// `want` is the account the page is for, when it is for one: another's
+    /// passkey then logs nobody in ([`Service::by_browser`]).
+    pub(super) fn pk_login(&mut self, body: &[u8], mut r: R<'_>, now: u64) -> Option<Answer> {
+        let want: Uid = r.arr()?;
         let key: [u8; 32] = r.arr()?;
-        let nonce: [u8; NONCE] = r.arr()?;
         let id = r.bytes16()?;
         let said = r.bytes16()?;
         let asked = r.bytes16()?;
         let sig = r.bytes16()?;
+        let nonce: [u8; NONCE] = r.arr()?;
+        let own: [u8; 64] = r.arr()?;
         if !r.done() || [id, said, asked, sig].iter().any(|b| b.len() > 2 * MOST) {
             return None;
         }
         if self.webb.is_none() {
             return Some(refuse(503, webb::NO_WEBB));
         }
-        if VerifyingKey::from_bytes(&key).is_err() {
-            return Some(refuse(400, "malformed"));
+        if !self.signed(tag::PK_LOGIN, body, &key, &own) {
+            return Some(refuse(403, "the signature does not hold"));
         }
         if !self.take(&nonce, now) {
             return Some(refuse(403, "the nonce does not hold"));
@@ -525,6 +544,9 @@ impl Service {
         let Some(count) = count.filter(|_| lives) else {
             return Some(no());
         };
+        if want != ANYBODY && want != p.uid {
+            return Some(refuse(409, "the passkey is another account's"));
+        }
         // One that counts and has not counted on is a copy of itself
         // (WebAuthn, 6.1.1).
         if (count, p.count) != (0, 0) {
@@ -542,6 +564,10 @@ impl Service {
 
     /// The account of the browser that signed `body` with its web key and
     /// `tag`, and whether it was opened moments ago.
+    ///
+    /// Before the key stands the number of the account the page is showing,
+    /// or [`ANYBODY`]: a page that was left open while somebody else logged
+    /// in here does nothing with their account (granskning 0206, fynd 2).
     fn by_browser(
         &mut self,
         tag: &[u8],
@@ -549,6 +575,7 @@ impl Service {
         mut r: R<'_>,
         now: u64,
     ) -> Option<Result<Open, Answer>> {
+        let want: Uid = r.arr()?;
         let key: [u8; 32] = r.arr()?;
         let nonce: [u8; NONCE] = r.arr()?;
         let sig: [u8; 64] = r.arr()?;
@@ -569,13 +596,16 @@ impl Service {
         }) else {
             return Some(Err(refuse(410, "this browser is not paired: begin again")));
         };
+        if want != ANYBODY && want != p.uid {
+            return Some(Err(refuse(412, "another account is logged in here now")));
+        }
         let fresh = now / 1000 < p.approved + FRESH_S;
         Some(Ok((p.uid, key, fresh)))
     }
 
     /// Who asks the service's own site for something with `body`: `asked`
-    /// bytes that say what, the browser's web key, a nonce of this
-    /// service's and the key's signature over them. The account, its name,
+    /// bytes that say what, the account the page shows, the browser's web
+    /// key, a nonce of this service's and the key's signature over them. The account, its name,
     /// and whether the browser was opened moments ago. For the site's
     /// server, which does what is asked.
     pub fn browser(

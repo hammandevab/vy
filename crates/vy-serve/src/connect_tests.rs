@@ -86,13 +86,16 @@ fn open(dir: &std::path::Path, blocked: &[String]) -> Site {
 struct Browser {
     key: SigningKey,
     public: [u8; 32],
+    /// The account its page shows; zeros for none in particular.
+    on: [u8; 16],
 }
 
 impl Browser {
     fn new(seed: u8) -> Browser {
         let key = SigningKey::from_seed(&[seed; 32]);
         let public = key.public().to_bytes();
-        Browser { key, public }
+        let on = [0; 16];
+        Browser { key, public, on }
     }
 
     fn signed(&self, tag: &[u8], before: &[u8], nonce: &[u8]) -> Vec<u8> {
@@ -120,7 +123,7 @@ impl Browser {
         arg[..named.len()].copy_from_slice(named);
         let nonce = site.id.at("nonce", &[1], now)[1..89].to_vec();
         let label = [&[label.len() as u8][..], label.as_bytes()].concat();
-        let before = [&[what][..], &arg, &label].concat();
+        let before = [&[what][..], &arg, &label, &self.on].concat();
         self.signed(vy_id::tag::SITE, &before, &nonce)
     }
 
@@ -132,6 +135,14 @@ impl Browser {
         let r = self.asks(site, what, named, label, now_ms());
         assert_eq!(r.status, 200, "{}", text(&r));
         serde_json::from_slice(&r.body).unwrap()
+    }
+}
+
+/// A call's headers with the key of an assistant.
+fn by(key: &str) -> Headers {
+    Headers {
+        authorization: Some(format!("Bearer {key}")),
+        ..Headers::default()
     }
 }
 
@@ -275,10 +286,6 @@ fn a_key_is_made_in_the_browser_and_opens_the_connector_alone() {
     let key = b.told(&site, 4, &[], "Claude Code")["key"].clone();
     let key = key.as_str().unwrap();
     assert!(key.starts_with("vybk_") && key.len() == 69);
-    let by = |key: &str| Headers {
-        authorization: Some(format!("Bearer {key}")),
-        ..Headers::default()
-    };
     let now = now_ms();
     let who = site.mcp_who(&by(key), now).unwrap();
     assert_eq!(who.name, "ada_l");
@@ -372,7 +379,7 @@ fn an_assistant_is_approved_in_the_browser() {
     let handle = begins();
     assert_eq!(
         b.told(&site, 1, &handle, ""),
-        json!({"client": "claude.ai", "name": "ada_l"})
+        json!({"client": "claude.ai", "at": "/api/mcp/auth_callback", "name": "ada_l"})
     );
     // Not by a browser that was logged in long ago.
     let later = now + 11 * 60 * 1000;
@@ -456,5 +463,228 @@ fn the_page_with_the_link_is_where_pages_are_shown() {
     assert!(!text(&get(&site, "/", HTML)).contains("/bygg"));
     let r = post(&site, BROWSER_PATH, &[1; 200]);
     assert_eq!(r.status, 404);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A nonce and what `b`, a browser that is logged in, asserts over it with
+/// its web certificate, as `keep` takes one.
+fn web_assertion(site: &Site, b: &Browser) -> Vec<u8> {
+    let nonce = client::challenge(&mut Direct(site)).unwrap();
+    let r = post(
+        site,
+        "/_vy/id/webb-cert",
+        &b.signed(vy_id::tag::WEBB_CERT, &[], &nonce),
+    );
+    assert_eq!((r.status, r.body[1]), (200, 1), "{}", text(&r));
+    let cert = &r.body[2..];
+    let nonce = client::challenge(&mut Direct(site)).unwrap();
+    let origin = format!("vy://{HOST}");
+    // What `vy_id` signs in an assertion (SPEC-G.2.4).
+    let message = [
+        vy_id::tag::ASSERT,
+        &[origin.len() as u8],
+        origin.as_bytes(),
+        &(nonce.len() as u16).to_le_bytes(),
+        &nonce,
+        &vy_manifest::Hash::of(cert).0,
+    ]
+    .concat();
+    [
+        &nonce[..],
+        b"VYA1",
+        &(cert.len() as u16).to_le_bytes(),
+        cert,
+        &b.key.sign_bytes(&message),
+    ]
+    .concat()
+}
+
+/// Granskning 0206, fynd 1: a browser's certificate opens no session for
+/// publishing, however lately it logged in, and what the account can
+/// publish with is seen in the browser and gone with a new password.
+#[test]
+fn review_0206_a_browser_makes_no_publishing_key_and_a_new_password_ends_them() {
+    let (site, dir, package) = world();
+    let ada = register(&site, "ada_l");
+    let b = Browser::new(41);
+    b.login(&site, &ada);
+    let said = web_assertion(&site, &b);
+    // It holds: the ID service says who it is.
+    let checked = post(&site, "/_vy/id/check", &[&[1u8][..], &said].concat());
+    assert_eq!(checked.status, 200, "{}", text(&checked));
+    let said = web_assertion(&site, &b);
+    let r = post(&site, "/_vy/sidor/open", &[&[1u8][..], &said].concat());
+    assert_eq!(r.status, 403, "{}", text(&r));
+
+    // One made in VyberWeb is seen in the browser, and removed there.
+    let key = SigningKey::from_seed(&[42; 32]);
+    assert_eq!(publish(&site, &ada, &package, "spel", &key).status, 200);
+    let state = b.told(&site, 5, &[], "");
+    let keys = state["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 1, "{state}");
+    let id = vy_manifest::from_hex::<8>(keys[0]["id"].as_str().unwrap()).unwrap();
+    let other = Browser::new(43);
+    other.login(&site, &register(&site, "bo_ek"));
+    assert_eq!(other.asks(&site, 8, &id, "", now_ms()).status, 404);
+    assert!(b.told(&site, 8, &id, "")["keys"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    // A page is removed only by whoever showed who they are moments ago.
+    let later = now_ms() + 3 * 3600 * 1000;
+    assert_eq!(b.asks(&site, 7, &[], "spel", later).status, 401);
+
+    // A session, a publishing key and an assistant's key, and a new password.
+    let session = |site: &Site| {
+        let nonce = client::challenge(&mut Direct(site)).unwrap();
+        let yes = ada.assert(&format!("vy://{HOST}"), &nonce).unwrap();
+        let r = post(
+            site,
+            "/_vy/sidor/open",
+            &[&[1u8][..], &nonce, &yes].concat(),
+        );
+        assert_eq!(r.status, 200, "{}", text(&r));
+        r.body[1..33].to_vec()
+    };
+    let ticket = session(&site);
+    let verb = |site: &Site, verb: &str, ticket: &[u8]| {
+        let body = [&[1u8][..], ticket].concat();
+        post(site, &format!("/_vy/sidor/{verb}"), &body)
+    };
+    let made = verb(&site, "create", &ticket);
+    assert_eq!(made.status, 200);
+    let token = crate::token_text(&made.body[1..33].try_into().unwrap());
+    let bearer = format!("Bearer {token}");
+    assert!(site.sidor.who_by_bearer(Some(&bearer), now_ms()).is_ok());
+    let vybk = b.told(&site, 4, &[], "nyckel")["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(site.mcp_who(&by(&vybk), now_ms()).is_ok());
+    let gone = |site: &Site| {
+        assert!(site.sidor.who_by_bearer(Some(&bearer), now_ms()).is_err());
+        assert!(site.mcp_who(&by(&vybk), now_ms()).is_err());
+    };
+    client::change_password(&mut Direct(&site), &ada, "en annan lång fras om älgar").unwrap();
+    gone(&site);
+    assert_ne!(verb(&site, "state", &ticket).status, 200);
+    // And after a restart.
+    drop(site);
+    let site = open(&dir, &[]);
+    gone(&site);
+    drop(site);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0206, fynd 2: a page that shows one account does nothing with
+/// another's that has logged in in the same browser since.
+#[test]
+fn review_0206_a_page_of_one_account_does_nothing_with_another_s() {
+    let (site, dir, _) = world();
+    let (ada, bo) = (register(&site, "ada_l"), register(&site, "bo_ek"));
+    let mut b = Browser::new(44);
+    b.login(&site, &bo);
+    b.on = bo.who().uid;
+    assert_eq!(b.told(&site, 5, &[], "")["name"], "bo_ek");
+    b.on = ada.who().uid;
+    for what in [4, 5, 6, 7, 8] {
+        let r = b.asks(&site, what, &[], "nyckel", now_ms());
+        assert_eq!(r.status, 412, "{what}: {}", text(&r));
+    }
+    b.on = [0; 16];
+    let s = b.told(&site, 5, &[], "");
+    assert!(s["assistants"].as_array().unwrap().is_empty());
+    drop(site);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0206, fynd 5: one address, or one page, does not use up what
+/// everybody may report in an hour.
+#[test]
+fn review_0206_one_visitor_does_not_close_the_reports() {
+    let (site, dir, package) = world();
+    let ada = register(&site, "ada_l");
+    let key = SigningKey::from_seed(&[45; 32]);
+    for page in ["spel", "annat"] {
+        assert_eq!(publish(&site, &ada, &package, page, &key).status, 200);
+    }
+    let now = now_ms();
+    let from = |n: u8| Some(std::net::IpAddr::from([10, 0, 0, n]));
+    let report = |page: &str, n: u8, now: u64| {
+        let r = site.sidor.report("ada-l", page, "elak", from(n), now);
+        (r.status, text(&r))
+    };
+    let mut told = 0;
+    for _ in 0..40 {
+        told += usize::from(report("spel", 1, now).0 == 200);
+    }
+    assert_eq!(told, 5, "one address");
+    assert_eq!(report("annat", 1, now).0, 429);
+    assert_eq!(report("annat", 2, now).0, 200, "another one");
+    // A page many report is known: they are thanked, and it is written 20 times.
+    for n in 3..60 {
+        assert_eq!(report("spel", n, now).0, 200);
+    }
+    let kept = std::fs::read_to_string(dir.join("sidor/reports.log")).unwrap();
+    assert_eq!(kept.matches("~ada-l/spel").count(), 20);
+    assert_eq!(kept.matches("~ada-l/annat").count(), 1);
+    assert_eq!(report("annat", 1, now + 3_600_001).0, 200, "an hour later");
+    // A full file is kept, and the next one begun.
+    let full = "x".repeat(1 << 20);
+    std::fs::write(dir.join("sidor/reports.log"), &full).unwrap();
+    assert_eq!(report("annat", 70, now + 3_600_001).0, 200);
+    let kept = std::fs::read_to_string(dir.join("sidor/reports.log")).unwrap();
+    assert_eq!(kept.lines().count(), 1);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("sidor/reports.old.log")).unwrap(),
+        full
+    );
+    drop(site);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0206, fynd 6: a server that died between an account's removal
+/// and that of its pages finishes it when it starts, and an account whose
+/// number the ID service has never given is left as it is.
+#[test]
+fn review_0206_what_a_removed_account_had_is_gone_after_a_restart() {
+    let (site, dir, package) = world();
+    let (ada, bo) = (register(&site, "ada_l"), register(&site, "bo_ek"));
+    let key = SigningKey::from_seed(&[46; 32]);
+    for who in [&ada, &bo] {
+        assert_eq!(publish(&site, who, &package, "spel", &key).status, 200);
+    }
+    let b = Browser::new(47);
+    b.login(&site, &ada);
+    let vybk = b.told(&site, 4, &[], "nyckel")["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let accounts = dir.join("sidor/accounts");
+    let of = |who: &Identity| accounts.join(vy_manifest::hex(&who.who().uid));
+    // As it was before the removal, put back after it.
+    let aside = dir.join("aside");
+    let copy = |from: &std::path::Path, to: &std::path::Path| {
+        assert!(std::process::Command::new("cp")
+            .arg("-r")
+            .args([from, to])
+            .status()
+            .unwrap()
+            .success());
+    };
+    copy(&of(&ada), &aside);
+    client::delete(&mut Direct(&site), &ada).unwrap();
+    assert!(!of(&ada).exists());
+    drop(site);
+    copy(&aside, &of(&ada));
+    let stranger = accounts.join("ab".repeat(16));
+    copy(&aside, &stranger);
+    std::fs::remove_file(stranger.join("assistants")).unwrap();
+    let site = open(&dir, &[]);
+    assert!(!of(&ada).exists(), "the removed account's pages are back");
+    assert!(site.mcp_who(&by(&vybk), now_ms()).is_err());
+    assert!(of(&bo).exists() && stranger.exists());
+    drop(site);
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -2014,8 +2014,8 @@ export function webId({
    * tag, the host and those; with what stands before the key and after it,
    * for the requests that say more.
    */
-  const byKey = async (record, verb, tag, { before = new Uint8Array(0), after = new Uint8Array(0) } = {}) => {
-    const n = await nonce();
+  const byKey = async (record, verb, tag, { before = new Uint8Array(0), after = new Uint8Array(0), given = null } = {}) => {
+    const n = given ?? await nonce();
     if (!n) return { status: E_NET, body: new Uint8Array(0) };
     const body = joined(u8(ID_VERSION), before, record.pub, after, n);
     const sig = new Uint8Array(await subtle.sign('Ed25519', record.priv, joined(ascii(tag), str8(ascii(host)), body)));
@@ -2041,6 +2041,8 @@ export function webId({
     }
     return 'net';
   };
+  /** The number of the account the page is about; sixteen zeros for whichever is logged in. */
+  let account = new Uint8Array(16);
   /** The browser's web key, made when it has none. */
   const own = async () => {
     const kept = await store.get();
@@ -2060,7 +2062,13 @@ export function webId({
     post,
     /** The web key's public half and a nonce, for a passkey to sign (SPEC-7.2.11). */
     fresh: async () => ({ pub: (await own()).pub, nonce: await nonce() }),
-    /** Ask the service `verb`, signed with the web key: `make` makes one when there is none. */
+    /** From now on this page is about the account `uid`, and does nothing with another's (`mine`). */
+    speaksFor(uid) { account = uid.slice(); },
+    /** Ask for something that is the account's: 412 when somebody else has logged in here since. */
+    async mine(verb, tag, { before = new Uint8Array(0), ...parts } = {}) {
+      return this.ask(verb, tag, { ...parts, before: joined(before, account) });
+    },
+    /** Ask the service `verb`, signed with the web key, over the nonce `given` or a new one: `make` makes a key when there is none. */
     async ask(verb, tag, { make = false, ...parts } = {}) {
       const record = make ? await own() : await store.get();
       return record ? byKey(record, verb, tag, parts) : { status: 410, body: new Uint8Array(0) };

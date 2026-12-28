@@ -33,13 +33,15 @@ const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
   const code = 'ABCD2345';
   const to = (q) => askedBy(`?${new URLSearchParams(q)}`, 'www.vyber.se');
   check(to({ sajt: 'spel.example.org', kod: code, till: '/webb/hopp' })?.back === 'https://spel.example.org/webb/hopp'
-    && to({ sajt: 'localhost:8080', kod: code })?.back === 'http://localhost:8080/', 'the way back is to the site that is named, over HTTPS but on this computer');
+    && to({ sajt: 'localhost:8080', kod: code, till: '/webb/hopp' })?.back === 'http://localhost:8080/webb/hopp', 'the way back is to the site that is named, over HTTPS but on this computer');
   const no = [
     { sajt: 'spel.example.org/x', kod: code }, { sajt: 'ada@spel.example.org', kod: code }, { sajt: 'spel.example.org#', kod: code },
     { sajt: 'Spel.example.org', kod: code }, { sajt: 'spel..org', kod: code }, { sajt: '', kod: code }, { sajt: 'www.vyber.se', kod: code },
     { sajt: 'spel.example.org', kod: 'abcd2345' }, { sajt: 'spel.example.org', kod: `${code}9` }, { sajt: 'spel.example.org' },
     { sajt: 'spel.example.org:0', kod: code }, { sajt: 'x'.repeat(201), kod: code }, { sajt: 'evil.org\\.example.org', kod: code },
-  ].filter((q) => to(q) !== null);
+  ].filter((q) => to({ till: '/webb/hopp', ...q }) !== null);
+  // Nor one whose way back is not to the web view, which takes the pass out of the address.
+  for (const till of ['/', '/webb', '/konto', '//evil.org/webb/', undefined]) if (to({ sajt: 'spel.example.org', kod: code, ...(till && { till }) })) no.push(till);
   check(no.length === 0, `no site at all: ${JSON.stringify(no)}`);
   const off = ['//evil.org', '/\\evil.org', 'https://evil.org', 'javascript:alert(1)', '', '/a//b', '/x?y', '/x#y', '/%2f%2fevil.org', `/${'a'.repeat(201)}`, null]
     .filter((p) => wayBack(p) !== null);
@@ -59,8 +61,11 @@ const sleep = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
   yes.drop('a.example');
   storage.setItem('vy-id-sajter', '[1');
   check(once && !yes.has('a.example', ada), 'a yes is one account\'s, for one site, and can be taken back');
-  check(known('claude.ai') === 'Claude' && known('claude.ai.evil.example') === null && known('evilclaude.ai') === null
-    && known('chatgpt.com') === 'ChatGPT' && known('localhost') !== null && known('localhost.evil.example') === null,
+  const [CLAUDES, OPENAIS] = ['/api/mcp/auth_callback', '/connector_platform_oauth_redirect'];
+  check(known('claude.ai', CLAUDES) === 'Claude' && known('claude.com', CLAUDES) === 'Claude' && known('claude.ai.evil.example', CLAUDES) === null
+    && known('evilclaude.ai', CLAUDES) === null && known('sidor.claude.ai', CLAUDES) === null && known('claude.ai', '/logout?returnTo=x') === null
+    && known('claude.ai', `${CLAUDES}/../x`) === null && known('chatgpt.com', OPENAIS) === 'ChatGPT' && known('chatgpt.com', '/share/x') === null
+    && known('localhost', '/x') !== null && known('localhost.evil.example', '/x') === null,
   'an assistant is called by its name only at its own host');
   check(assistantIn(`?assistent=${'0f'.repeat(16)}`)?.length === 16 && assistantIn('?assistent=0f') === null && assistantIn('') === null, 'an assistant\'s request in the address');
   check(commandFor('https://a.example/_vy/mcp', 'vybk_0f') === 'claude mcp add --transport http vy https://a.example/_vy/mcp --header "Authorization: Bearer vybk_0f"', 'the line with the link and the key');
@@ -260,7 +265,7 @@ try {
 
   // ---- no is no ----
   await open(`http://${hostA}/konto`);
-  s = await until((x) => x.state === 'konto');
+  s = await until((x) => x.state === 'konto' && x.buttons.includes('Fråga mig igen'));
   check(s.h1 === 'ada_l' && s.text.includes(hostB) && s.buttons.includes('Fråga mig igen'), `the account: ${s.buttons.join(', ')}`);
   await picture('konto');
   await press('Fråga mig igen');
@@ -270,8 +275,36 @@ try {
   await press('Logga in');
   await until((x) => x.state === 'frågar');
   await press('Nej');
+  s = await until((x) => x.state === 'nej');
+  check(s.at === `${hostA}/logga-in` && s.said === `${hostB} fick inte veta vem du är.`, `Nej goes nowhere: "${s.said}"`);
+  await evaluate("document.querySelector('main a').click()");
   s = await until((x) => x.at === `${hostB}/webb/fraga` && x.state === 'running' && x.buttons.length > 0);
   check(s.at === `${hostB}/webb/fraga` && s.buttons.join() === 'Logga in' && s.hash === '', `Nej: back on ${s.at} as a guest`);
+
+  // ---- a yes to a question that was not seen ----
+  // The question under another window, or in a tab behind, and uncovered by
+  // the first press of a double click: the second finds no button to press.
+  await press('Logga in');
+  await until((x) => x.state === 'frågar' && x.buttons.length > 0);
+  const yesIs = `[...document.querySelectorAll('main button')].find((b) => b.textContent.startsWith('Fortsätt som')).disabled`;
+  await sleep(900);
+  const ready = await evaluate(yesIs);
+  const covered = await evaluate(`(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')); return ${yesIs}; })()`);
+  const hidden = await evaluate(`(async () => {
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((r) => setTimeout(r, 1200));
+    const behind = ${yesIs};
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+    const uncovered = ${yesIs};
+    await new Promise((r) => setTimeout(r, 900));
+    return [behind, uncovered, ${yesIs}];
+  })()`);
+  check(ready === false && covered === true && hidden.join() === 'true,true,false', `the yes is off until the question has been seen for 0.7 s: ${ready}, ${covered}, ${hidden}`);
+
+  await open(`http://${hostB}/webb/fraga`);
+  await until((x) => x.state === 'running');
 
   // ---- a site that lies about where it is ----
   const lied = await evaluate(`fetch('http://${hostA}/_vy/id/pass', { method: 'POST', body: new Uint8Array(200) }).then((r) => r.status, () => 'blocked')`);
@@ -321,7 +354,7 @@ try {
   s = await until((x) => x.state === 'assistent' && x.buttons.includes('Tillåt'));
   check(s.h1 === 'Koppla en assistent?' && s.text.includes('Vi känner inte igen evil.example'), `one nobody knows is said to be: "${s.said}"`);
   await open(`http://${hostA}/bygg`);
-  s = await until((x) => x.state === 'inne');
+  s = await until((x) => x.state === 'inne' && x.buttons.includes('Ta bort'));
   check(s.text.includes('claude.ai') && !s.text.includes('evil.example') && s.buttons.filter((b) => b === 'Ta bort').length === 2, `both are listed: ${s.buttons.join(', ')}`);
 
   // ---- a page somebody has published, in the browser ----
@@ -373,6 +406,29 @@ try {
   check(s.buttons.filter((b) => b === 'Ta bort').length === 2, `two passkeys: ${s.buttons.join(', ')} "${s.said}"`);
   await send('WebAuthn.removeVirtualAuthenticator', { authenticatorId: second });
   await send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: phone, enabled: true });
+
+  // ---- somebody else logs in here while the page shows ada_l ----
+  const keysHere = await send('WebAuthn.getCredentials', { authenticatorId: phone });
+  const became = await evaluate(`(async () => {
+    const from = document.querySelector('script[type=module]').src;
+    const { passkeys } = await import(from);
+    const { webId, idbStore } = await import(new URL('vy-webb.mjs', from));
+    const id = webId({ origin: location.origin, host: location.host, store: idbStore() });
+    await id.end();
+    const made = await passkeys({ id, host: location.host }).register('cia_k');
+    return [made.ok, (await id.who())?.name];
+  })()`);
+  await press('Ta bort kontot');
+  await press('Ta bort kontot för alltid');
+  s = await until((x) => x.said.startsWith('Någon annan'));
+  check(became.join() === 'true,cia_k' && s.h1 === 'ada_l' && s.said.startsWith('Någon annan har loggat in här'), `${became[1]} logged in, and ada_l's page removes nobody: "${s.said}"`);
+  await open(`http://${hostA}/konto`);
+  s = await until((x) => x.state === 'konto');
+  check(s.h1 === 'cia_k', `the account that is open is there still: ${s.h1}`);
+  const before = new Set(keysHere.credentials.map((c) => c.credentialId));
+  for (const c of (await send('WebAuthn.getCredentials', { authenticatorId: phone })).credentials) {
+    if (!before.has(c.credentialId)) await send('WebAuthn.removeCredential', { authenticatorId: phone, credentialId: c.credentialId });
+  }
 
   // ---- logged out, and in with the passkey ----
   await press('Logga ut');

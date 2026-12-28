@@ -31,7 +31,7 @@
 pub(crate) mod oauth;
 mod tools;
 
-use oauth::network;
+pub(crate) use oauth::network;
 pub(crate) use oauth::params as form_params;
 pub use oauth::{
     b64url, client_id, form_decode, form_encode, hmac, pkce_holds, Client, CODE_LEN, MAX_FORM_BODY,
