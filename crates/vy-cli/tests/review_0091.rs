@@ -70,7 +70,9 @@ fn scripts(job: &str) -> Vec<String> {
 /// Arena launcher and a public key, and the thing `$FAKE_PLANT` names.
 const FAKE_GH: &str = r#"#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_GH_LOG"
-if [ "$1 $2" = "run download" ]; then
+if [ "$1 $2" = "run download" ] && [[ "$*" == *"--name VyberWeb-installera "* ]]; then
+  printf 'MZ' > VyberWeb-installera.exe
+elif [ "$1 $2" = "run download" ]; then
   dir=
   while [ $# -gt 0 ]; do [ "$1" = "--dir" ] && dir=$2; shift; done
   mkdir -p "$dir/arena-sajt"
@@ -186,9 +188,10 @@ fn review_0091_the_publication_runs_as_written_and_stops_on_a_key() {
     ));
     let (head, prov) = before.split_once("\njobs:\n").unwrap();
     assert!(head.contains("\npermissions:\n  contents: read\n\n"));
+    // The jobs that make and try the installer read the run's artifacts.
     assert!(
-        !prov.contains("permissions:"),
-        "the build job writes nothing"
+        !prov.contains(": write"),
+        "nothing before the publication writes"
     );
 
     let ran = publish("none");
@@ -198,6 +201,8 @@ fn review_0091_the_publication_runs_as_written_and_stops_on_a_key() {
         [
             "run download 1 --repo owner/vy --name vy-windows-prov-ofryst-abi --dir VyberWeb"
                 .to_string(),
+            // The installer, which a job before this has run on Windows.
+            "run download 1 --repo owner/vy --name VyberWeb-installera --dir .".to_string(),
             // (Since finding 4 the pre-release stays: its zip and notes
             // are replaced. Made when there is none, as the job's last
             // branch says.)
@@ -206,7 +211,7 @@ fn review_0091_the_publication_runs_as_written_and_stops_on_a_key() {
             // the old one, so that an old link still gives today's build
             // (16 December 2026).
             "release upload provbygge VyberWeb-Windows-provbygge.zip Vy-Windows-provbygge.zip \
-             --repo owner/vy --clobber"
+             VyberWeb-installera.exe --repo owner/vy --clobber"
                 .to_string(),
             "release edit provbygge --repo owner/vy --prerelease --latest=false --title VyberWeb – \
              senaste provbygge för Windows --notes-file notes.md"
