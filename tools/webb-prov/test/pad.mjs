@@ -6,7 +6,7 @@
 //   node tools/webb-prov/test/pad.mjs
 
 import {
-  PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, touchPad, finePixels, ARMED_MS, STICK_REACH,
+  PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, padParts, signSize, touchPad, finePixels, ARMED_MS, STICK_REACH,
   idRules, FINGER_AWAY, YES_AFTER_MS,
 } from '../web/vy-webb.mjs';
 
@@ -332,6 +332,33 @@ test('a slow telephone draws fewer pixels, a hidden page none fewer', () => {
   assert(run(50, 41) === null, 'one slow spell');
   assert(run(50, 40) === 6 && f.pixels() === 6, 'two in a row');
   assert(run(50, 81) === 3 && run(50, 400) === null && f.pixels() === 3, 'to the last step and no further');
+});
+
+test('SPEC-7.2.10, SPEC-8.1.2: the page says which buttons there are and what stands on them', () => {
+  const all = padParts(null);
+  assert(all.only === null && all.signs.length === 14 && !all.noStick && !all.noLook, 'a page that says nothing has less than all of it');
+  same(all.signs.slice(0, 7), [['A', 'A'], ['B', 'B'], ['X', 'X'], ['Y', 'Y'], ['LB', 'LB'], ['RB', 'RB'], ['SELECT', 'Välj']], 'their own signs');
+  const some = padParts({ buttons: { X: 'Slå', A: 'Hoppa', START: '', LEFT: ' ', B: 'Mycket längre än så' }, no_look: true });
+  same(some.signs, [['A', 'Hoppa'], ['B', 'Mycket län'], ['X', 'Slå'], ['START', 'Meny'], ['LEFT', '←']], 'the page\'s own, in the event\'s order');
+  same([some.only, some.noStick, some.noLook], [['A', 'B', 'X', 'START', 'LEFT'], false, true], 'what is left');
+  // Each stands where it always does, and the place of one that is not there is the view's.
+  const whole = padLayout(844, 390);
+  const few = padLayout(844, 390, {}, some.only);
+  same(Object.keys(few.buttons).sort(), ['A', 'B', 'LEFT', 'START', 'X'], 'the buttons laid');
+  for (const [name, b] of Object.entries(few.buttons)) same(b, whole.buttons[name], name);
+  const at = whole.buttons.Y;
+  const t = touchPad(some);
+  t.lay(few);
+  assert(t.down(1, at.x, at.y, 0) === 'view', 'a button that is not drawn is pressed');
+  t.move(1, at.x - 90, at.y, 0);
+  t.move(1, at.x - 150, at.y, 0);
+  same([t.take(1).state[0], t.take(1).dx], [0, 0], 'a view the page has none of is turned');
+  assert(t.down(2, whole.stick.x, whole.stick.y, 0) === 'stick', 'no stick');
+  const still = touchPad(padParts({ no_stick: true }));
+  still.lay(padLayout(844, 390, {}, []));
+  assert(still.down(1, whole.stick.x, whole.stick.y, 0) === 'view', 'a stick that is not there');
+  // A word fits its button, and one letter is as big as before.
+  assert(signSize('A', 28) === 0.78 * 28 && signSize('Hoppa', 28) * 5 * 0.58 <= 56 && signSize('Mycket län', 17) === 9, 'the size of a sign');
 });
 
 let failed = 0;

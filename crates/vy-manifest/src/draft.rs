@@ -2,7 +2,7 @@
 //! signature are known. `vy-publish build` turns a [`Draft`] into a
 //! signed [`Manifest`]; `conformance/manifests/*.json` are drafts.
 
-use crate::manifest::{Blob, CapabilityRequests, Manifest, MinSize, Resource};
+use crate::manifest::{Blob, CapabilityRequests, Manifest, MinSize, Resource, Touch};
 use crate::validate::image_dimensions;
 use crate::{AbiVersion, Error, Hash};
 use serde::Deserialize;
@@ -74,6 +74,9 @@ pub struct Draft {
     /// The first resource that may come once the page has started (ABI 1.10).
     #[serde(default)]
     pub later: Option<u32>,
+    /// What the page has of the gamepad drawn on a touch screen (ABI 1.9).
+    #[serde(default)]
+    pub touch: Option<Touch>,
     /// Embedded pages.
     #[serde(default)]
     pub embeds: Vec<String>,
@@ -182,6 +185,7 @@ impl Draft {
             source_url: self.source_url.clone(),
             skeleton: self.skeleton,
             later: self.later,
+            touch: self.touch.clone(),
             chunks: Vec::new(),
             embeds: self.embeds.clone(),
             next_key_id: self.next_key_id.clone(),

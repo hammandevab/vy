@@ -20,6 +20,9 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
   har ingen Escape.
 - **En sida som vill se ut som webbvisningen.** Raden ovanför sidan är dold medan man spelar. En sida
   kan rita en egen rad, en egen kontroll eller en egen fråga på samma plats.
+- **En sida som skriver på webbvisningens knappar.** Med `touch` i manifestet (SPEC-8.1.2) väljer sidan vilka
+  knappar som ritas och vad som står på dem, i ett lager där en sida annars inte kan rita. Texten kunde
+  låtsas vara webbvisningens egen.
 - **En sida som vill känna igen telefonen.** Var knapparna ligger, hur stor tummen är eller att det är
   en pekskärm säger något om den som håller den.
 - **En sida som läser en riktig handkontroll** när den inte ska, eller får veta vilken den är.
@@ -62,6 +65,11 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
 - **En dator med pekskärm.** Ett tryck med en mus släpper det egna låset, och från en mus eller en tangent
   är låset webbläsarens igen och raden på sin plats.
 - **Ljudets märke** (SPEC-F.2.8) står i hörnet när raden är dold, och tystar sidan därifrån.
+- **Lite text, på en knapp.** Sidan får skriva högst tio tecken på var och en av de fjorton knapparna, utan
+  styrtecken, som text och aldrig som HTML (`textContent`), på knappens vanliga plats och i dess form. Den
+  kan inte flytta en knapp, göra en egen eller skriva utanför dem, och aldrig i raden, där allt som
+  webbvisningen frågar står. Hörnets knapp är inte sidans och ritas alltid. En knapp som sidan har valt bort
+  finns inte, så den kan inte tryckas av misstag.
 - **Lite om telefonen.** Sidan får fjorton bitar, en spak i 127 steg och en rörelse. Den får inte veta var
   knapparna är, hur stor tummen är eller hur många fingrar det är. Men att det är den ritade kontrollen kan
   den räkna ut: bara den ger en spak före någon knapp (SPEC-L.33.3), och dess rörelse går i steg om 2,6.
@@ -81,6 +89,7 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
 | Inget läge före en knapp eller en beröring, vila efter att sidan dolts, inget lås av en knapp | `W6: a live page is told of a gamepad …` i `granskning.mjs` |
 | Den riktiga: standardlayouten, vilan, stegen, vems den är och från när | `pad.mjs` |
 | Den ritade: nere bara med ett finger på, RB med nästa knapp, ett drag är inget klick | `pad.mjs` |
+| Bara knappar som finns och högst tio tecken, och en som inte ritas går inte att trycka | `spec_8_1_2_optional_fields` i vy-manifest och `pad.mjs` |
 | Prövningen före låset | `granskning 0144, fynd 5` i `granskning.mjs` |
 | Koden och frågan syns hela i smala fönster | `served.mjs`, 360 till 844 px |
 | Samma ställe tryckt igen är inget ja | `granskning.mjs` (reglerna) och `served.mjs` (fingrar) |

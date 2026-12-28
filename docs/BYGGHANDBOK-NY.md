@@ -1327,6 +1327,22 @@ Knapparna heter efter sin plats och inte sin bokstav, för den skiljer mellan ko
 1. Vy läser Xbox-kontroller, och andra som Windows visar som en sådan. Skriv alltid en väg med
 tangenter också. Manifestet ska ha `"abi": "1.9"`.
 
+**Knapparna på telefonen.** På en pekskärm ritar webbvisningen en handkontroll över spelet. Skriv i
+manifestet vilka knappar ditt spel använder och vad som ska stå på dem, så slipper spelaren gissa:
+
+```json
+"touch": {
+  "buttons": { "A": "Hoppa", "X": "Slå", "START": "" },
+  "no_look": true
+}
+```
+
+Bara de knappar du nämner ritas. Knapparna är `A`, `B`, `X`, `Y`, `LB`, `RB`, `SELECT`, `START`, `LS`, `RS`,
+`UP`, `DOWN`, `LEFT` och `RIGHT`, och texten är högst tio tecken; en tom text ger knappens eget tecken.
+`"no_stick": true` tar bort spaken och `"no_look": true` att höger tumme vrider blicken. Spelet får samma
+händelse som av en riktig handkontroll, så ingen kod behövs. Utan `touch` ritas alla fjorton. Fältet kräver
+ABI 1.9, och en klient som är äldre än det säger nej till sidan (SPEC-8.1.2).
+
 ### 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).

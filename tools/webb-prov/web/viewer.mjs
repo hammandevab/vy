@@ -42,7 +42,7 @@ import {
   openWorkerParts, readCapped, physical, Stopped, OverBudget,
   MAX_MANIFEST_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
   textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, CODE_MS, PAIR_POLL_MS, YES_AFTER_MS,
-  PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, touchPad, finePixels,
+  PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, padParts, signSize, touchPad, finePixels,
 } from './vy-webb.mjs';
 
 /** The media type of a page's bare manifest (SPEC-7.2.1). */
@@ -901,20 +901,25 @@ async function main() {
   // page that never locks the mouse has it when the user turns it on.
   const takesPad = (page.package?.abi ?? 0) >= PAD_ABI;
   const watch = padWatch();
-  const drawn = touchPad();
+  // What the page has of it: its manifest says which buttons there are, and what stands on them.
+  const parts = padParts(page.package?.touch);
+  const drawn = touchPad(parts);
   const main_ = canvas.parentElement;
   const element = (tag, more, ...inside) => {
     const e = Object.assign(document.createElement(tag), more);
     e.append(...inside);
     return e;
   };
-  const NAMES = {
-    LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓', SELECT: 'Välj', START: 'Meny',
-  };
-  const keys = Object.keys(PAD_BITS).map((name) => [name, element('i', { className: 'key', textContent: NAMES[name] ?? name })]);
+  const keys = parts.signs.map(([name, sign]) => {
+    const e = element('i', { className: 'key', textContent: sign });
+    // RB and those it goes with, lit while it waits for one of them.
+    if (['A', 'B', 'X', 'Y', 'LB', 'RB'].includes(name)) e.dataset.with = '1';
+    return [name, e, sign];
+  });
   const knob = element('i', { className: 'knob' });
   const base = element('i', { className: 'base' }, knob);
   const layer = element('div', { id: 'vy-pad', hidden: true }, base, ...keys.map(([, e]) => e));
+  base.hidden = parts.noStick;
   layer.setAttribute('aria-hidden', 'true');
   main_.append(layer);
   /** The last press was a finger's. */
@@ -936,11 +941,11 @@ async function main() {
     const now = [w, h, top, right, bottom, left, ownLock].join();
     if (now === laid) return;
     laid = now;
-    plan = padLayout(w, h, { top, right, bottom, left });
+    plan = padLayout(w, h, { top, right, bottom, left }, parts.only);
     drawn.lay(plan, ownLock);
-    for (const [name_, e] of keys) {
+    for (const [name_, e, sign] of keys) {
       const { x, y, r } = plan.buttons[name_];
-      Object.assign(e.style, { left: `${x - r}px`, top: `${y - r}px`, width: `${2 * r}px`, height: `${2 * r}px`, fontSize: `${(name_.length > 2 ? 0.62 : 0.78) * r}px` });
+      Object.assign(e.style, { left: `${x - r}px`, top: `${y - r}px`, width: `${2 * r}px`, height: `${2 * r}px`, fontSize: `${signSize(sign, r)}px` });
     }
     Object.assign(base.style, { width: `${2 * plan.stick.r}px`, height: `${2 * plan.stick.r}px` });
   };

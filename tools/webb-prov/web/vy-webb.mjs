@@ -1375,9 +1375,11 @@ const NEAR = 8;
  * buttons in the corner with the shoulder buttons round them, and the cross
  * over them; the middle, where a game has who one is and its own board, is
  * left free. On a small screen all of it is a little smaller, never so that
- * a button of the first row is under 48 pixels across.
+ * a button of the first row is under 48 pixels across. `only`, when the page
+ * says it (`touch`, SPEC-8.1.2), is which of the buttons there are; each is
+ * where it always is, for the thumb to find.
  */
-export function padLayout(w, h, { left = 0, right = 0, top = 0, bottom = 0 } = {}) {
+export function padLayout(w, h, { left = 0, right = 0, top = 0, bottom = 0 } = {}, only = null) {
   const edge = 10;
   const [x0, x1, y1] = [left + edge, w - right - edge, h - bottom - edge];
   const k = between(Math.min((x1 - x0) / 700, (y1 - top - edge) / 350), 0.86, 1.15);
@@ -1390,28 +1392,56 @@ export function padLayout(w, h, { left = 0, right = 0, top = 0, bottom = 0 } = {
   const row = cy - off - big - small - 14 * k;
   const step = 2 * small + 9 * k;
   const reach = STICK_REACH * k;
+  const buttons = {
+    A: b(cx, cy + off, big),
+    B: b(cx + off, cy, big),
+    X: b(cx - off, cy, big),
+    Y: b(cx, cy - off, big),
+    LB: b(cx - off - big - 32 * k, cy + 10 * k, 25 * k),
+    RB: b(cx - off - 34 * k, cy - off - 12 * k, 25 * k),
+    LEFT: b(x1 - small - 2 * step, row, small),
+    DOWN: b(x1 - small - step, row, small),
+    RIGHT: b(x1 - small, row, small),
+    UP: b(x1 - small - step, row - step, 17 * k),
+    RS: b(x1 - small - 2 * step, row - step, 17 * k),
+    LS: b(x0 + small, cy - off - 12 * k, small),
+    SELECT: b(x1 - small - 3 * step, row - step, 17 * k),
+    START: b(x1 - small, row - step, 17 * k),
+  };
   return {
     k,
-    buttons: {
-      A: b(cx, cy + off, big),
-      B: b(cx + off, cy, big),
-      X: b(cx - off, cy, big),
-      Y: b(cx, cy - off, big),
-      LB: b(cx - off - big - 32 * k, cy + 10 * k, 25 * k),
-      RB: b(cx - off - 34 * k, cy - off - 12 * k, 25 * k),
-      LEFT: b(x1 - small - 2 * step, row, small),
-      DOWN: b(x1 - small - step, row, small),
-      RIGHT: b(x1 - small, row, small),
-      UP: b(x1 - small - step, row - step, 17 * k),
-      RS: b(x1 - small - 2 * step, row - step, 17 * k),
-      LS: b(x0 + small, cy - off - 12 * k, small),
-      SELECT: b(x1 - small - 3 * step, row - step, 17 * k),
-      START: b(x1 - small, row - step, 17 * k),
-    },
+    buttons: only ? Object.fromEntries(Object.entries(buttons).filter(([name]) => only.includes(name))) : buttons,
     // Where the stick is drawn until a thumb is laid down, and where one may be.
     stick: { x: x0 + reach + 26 * k, y: y1 - reach - 14 * k, r: reach },
     zone: { x0: 0, y0: top + 0.3 * (h - top - bottom), x1: 0.42 * w, y1: h },
   };
+}
+
+/** The most a page writes on a button, as the manifest's rule has it (SPEC-8.1.2). */
+const SIGN_MAX = 10;
+/** What stands on the buttons a page has given no text of its own. */
+const PAD_SIGNS = { LEFT: '←', RIGHT: '→', UP: '↑', DOWN: '↓', SELECT: 'Välj', START: 'Meny' };
+
+/**
+ * What a page has of the drawn gamepad, from its manifest's `touch`
+ * (SPEC-8.1.2) or, without one, all of it: the buttons in PAD_BITS' order
+ * with what stands on each, and whether there is a stick and a view.
+ */
+export function padParts(touch) {
+  const given = touch?.buttons ?? {};
+  const names = Object.keys(PAD_BITS).filter((name) => !touch || Object.hasOwn(given, name));
+  return {
+    signs: names.map((name) => [name, (Object.hasOwn(given, name) && [...String(given[name]).trim()].slice(0, SIGN_MAX).join('')) || (PAD_SIGNS[name] ?? name)]),
+    only: touch ? names : null,
+    noStick: touch?.no_stick === true,
+    noLook: touch?.no_look === true,
+  };
+}
+
+/** How big a sign is written on a button of radius `r`: as big as it fits, and never too small to read. */
+export function signSize(sign, r) {
+  const n = [...sign].length;
+  return n <= 2 ? 0.78 * r : between((1.75 * r) / (0.58 * n), 9, 0.62 * r);
 }
 
 /**
@@ -1424,7 +1454,7 @@ export function padLayout(w, h, { left = 0, right = 0, top = 0, bottom = 0 } = {
  * RB is a button others are pressed with, which one thumb cannot do: tapped,
  * it goes down with the next button too, for ARMED_MS.
  */
-export function touchPad() {
+export function touchPad({ noStick = false, noLook = false } = {}) {
   let plan = null;
   let whole = true;
   const fingers = new Map();
@@ -1467,7 +1497,7 @@ export function touchPad() {
         // Whoever holds RB itself has pressed it with another: it is no tap.
         for (const o of fingers.values()) if (o.name === 'RB') o.moved = true;
         armed = null;
-      } else if (!stick() && (whole ? x >= zone.x0 && x < zone.x1 && y >= zone.y0 && y < zone.y1 : ring)) {
+      } else if (!noStick && !stick() && (whole ? x >= zone.x0 && x < zone.x1 && y >= zone.y0 && y < zone.y1 : ring)) {
         f.does = 'stick';
       } else if (whole) {
         f.does = 'view';
@@ -1494,6 +1524,7 @@ export function touchPad() {
           f.turns = true;
           if (f.does === 'view') f.moved = true;
         } else if (f.turns) {
+          if (noLook) return;
           dx += x - f.x;
           dy += y - f.y;
         }
