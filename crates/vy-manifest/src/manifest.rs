@@ -5,6 +5,7 @@ use crate::Error;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -20,6 +21,12 @@ pub const MAX_FALLBACK_BYTES: usize = 16 * 1024;
 pub const MAX_NET_ORIGINS: usize = 16;
 /// Maximum `storage.quota_kb` (SPEC-8.2.1).
 pub const MAX_STORAGE_QUOTA_KB: u32 = 16_384;
+/// The buttons `touch` may name (SPEC-8.1.2): the event's own (SPEC-L.33.1).
+pub const TOUCH_BUTTONS: [&str; 14] = [
+    "A", "B", "X", "Y", "LB", "RB", "SELECT", "START", "LS", "RS", "UP", "DOWN", "LEFT", "RIGHT",
+];
+/// Maximum length of what `touch` writes on a button, in characters.
+pub const TOUCH_LABEL_MAX: usize = 10;
 /// Media type of the module inside a package.
 pub const MIME_WASM: &str = "application/wasm";
 
@@ -293,6 +300,24 @@ impl CapabilityRequests {
     }
 }
 
+/// What a page has of the gamepad the web view draws on a touch screen
+/// (SPEC-8.1.2, SPEC-7.2.10): the buttons that are drawn and what is
+/// written on them, and whether there is a stick and a view to turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Touch {
+    /// The buttons drawn, each one of [`TOUCH_BUTTONS`], and its text:
+    /// the button's own sign when it is empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub buttons: BTreeMap<String, String>,
+    /// No stick is drawn: the left thumb has nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_stick: bool,
+    /// The right thumb turns no view.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_look: bool,
+}
+
 /// Smallest window the module lays out for (SPEC-8.3.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -408,6 +433,10 @@ pub struct Manifest {
     /// started (ABI 1.10, SPEC-M.4.1): that one and those after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub later: Option<u32>,
+    /// What the page has of the gamepad the web view draws on a touch
+    /// screen (ABI 1.9, SPEC-7.2.10); `None` draws all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub touch: Option<Touch>,
     /// Streamed module chunks (1.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chunks: Vec<Blob>,
@@ -547,6 +576,28 @@ impl Manifest {
         if let Some(i) = self.later {
             m.field("later", |e| cbor::uint(e, u64::from(i)));
         }
+        if let Some(t) = &self.touch {
+            m.field("touch", |e| {
+                let mut w = MapWriter::new();
+                if !t.buttons.is_empty() {
+                    w.field("buttons", |e| {
+                        let mut w = MapWriter::new();
+                        for (button, label) in &t.buttons {
+                            w.field(button, |e| cbor::text(e, label));
+                        }
+                        w.finish(e);
+                    });
+                }
+                for (name, without) in [("no_stick", t.no_stick), ("no_look", t.no_look)] {
+                    if without {
+                        w.field(name, |e| {
+                            e.bool(true).expect("writing to a Vec");
+                        });
+                    }
+                }
+                w.finish(e);
+            });
+        }
         if !self.chunks.is_empty() {
             m.field("chunks", |e| {
                 e.array(self.chunks.len() as u64)
@@ -665,6 +716,32 @@ fn encode_capabilities(e: &mut Enc, c: &CapabilityRequests) {
         });
     }
     w.finish(e);
+}
+
+fn decode_touch<'b>(r: &mut Reader<'b>) -> Result<Touch, Error> {
+    let mut t = Touch::default();
+    r.map_fields(|r, key| {
+        match key {
+            "buttons" => {
+                r.map_fields(|r, button| {
+                    t.buttons.insert(button.to_string(), r.text()?.to_string());
+                    Ok(())
+                })?;
+                non_empty_array(r, t.buttons.len() as u64, "touch.buttons")?;
+            }
+            "no_stick" => {
+                r.true_only("touch.no_stick")?;
+                t.no_stick = true;
+            }
+            "no_look" => {
+                r.true_only("touch.no_look")?;
+                t.no_look = true;
+            }
+            other => return Err(Error::UnknownField(format!("touch.{other}"))),
+        }
+        Ok(())
+    })?;
+    Ok(t)
 }
 
 fn decode_blob<'b>(r: &mut Reader<'b>, field: &'static str) -> Result<Blob, Error> {
@@ -816,6 +893,7 @@ fn decode_manifest<'b>(r: &mut Reader<'b>) -> Result<Manifest, Error> {
     let mut source_url = None;
     let mut skeleton = None;
     let mut later = None;
+    let mut touch = None;
     let mut chunks = Vec::new();
     let mut embeds = Vec::new();
     let mut next_key_id = None;
@@ -866,6 +944,7 @@ fn decode_manifest<'b>(r: &mut Reader<'b>) -> Result<Manifest, Error> {
             "source_url" => source_url = Some(r.text()?.to_string()),
             "skeleton" => skeleton = Some(r.u32("skeleton")?),
             "later" => later = Some(r.u32("later")?),
+            "touch" => touch = Some(decode_touch(r)?),
             "chunks" => {
                 let n = r.array()?;
                 non_empty_array(r, n, "chunks")?;
@@ -919,6 +998,7 @@ fn decode_manifest<'b>(r: &mut Reader<'b>) -> Result<Manifest, Error> {
         source_url,
         skeleton,
         later,
+        touch,
         chunks,
         embeds,
         next_key_id,

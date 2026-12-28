@@ -647,7 +647,7 @@ fn load_opened(opened: Result<package::Opened, String>) -> i32 {
     // `key_id` is any text and not signed: escaped like the name
     // (granskning 0128, fynd 2).
     let info = format!(
-        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"storage\":{},\"id\":\"{}\",\"abi\":{}}}",
+        "{{\"name\":{},\"identity\":\"{}\",\"key_id\":{},\"restriction\":\"{}\",\"reason\":{},\"resources\":{},\"net\":{},\"ime\":{},\"storage\":{},\"id\":\"{}\",\"abi\":{},\"touch\":{}}}",
         json_string(&manifest.name),
         identity_of_page.hex(),
         json_string(key_id),
@@ -659,6 +659,7 @@ fn load_opened(opened: Result<package::Opened, String>) -> i32 {
         storage,
         identity,
         manifest.abi.minor,
+        json_touch(manifest.touch.as_ref()),
     );
     let loaded = load(&module, &manifest.module.hash.0, options, Some(info));
     if loaded == 0 {
@@ -1989,6 +1990,25 @@ pub extern "C" fn webb_info() {
     })
     .unwrap_or_else(|| "null".into());
     out(json.into_bytes());
+}
+
+/// A manifest's `touch` (SPEC-8.1.2) as JSON, for the viewer that draws
+/// the gamepad: `null` when the page says nothing of it.
+fn json_touch(touch: Option<&vy_manifest::Touch>) -> String {
+    let Some(t) = touch else {
+        return "null".to_string();
+    };
+    let buttons: Vec<String> = t
+        .buttons
+        .iter()
+        .map(|(button, label)| format!("{}:{}", json_string(button), json_string(label)))
+        .collect();
+    format!(
+        "{{\"buttons\":{{{}}},\"no_stick\":{},\"no_look\":{}}}",
+        buttons.join(","),
+        t.no_stick,
+        t.no_look
+    )
 }
 
 /// `item` as a JSON string.

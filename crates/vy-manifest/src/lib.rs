@@ -25,9 +25,9 @@ pub use draft::{mime_for_path, Draft, DraftResource, ResourceInput};
 pub use log::{KeyLog, LogEntry, LOG_GENESIS, MAX_LOG_BYTES, MAX_LOG_HOST_BYTES};
 pub use manifest::{
     from_hex, hex, AbiVersion, Blob, CapabilityRequests, Empty, Entry, Hash, Manifest,
-    MessagingRequest, MinSize, NetRequest, Resource, SigBytes, Signature, StorageRequest,
+    MessagingRequest, MinSize, NetRequest, Resource, SigBytes, Signature, StorageRequest, Touch,
     MAX_FALLBACK_BYTES, MAX_MANIFEST_BYTES, MAX_NAME_CHARS, MAX_NET_ORIGINS, MAX_STORAGE_QUOTA_KB,
-    MAX_SUMMARY_BYTES, MIME_WASM,
+    MAX_SUMMARY_BYTES, MIME_WASM, TOUCH_BUTTONS, TOUCH_LABEL_MAX,
 };
 pub use package::{
     tar_read, tar_write, Package, PackageError, ENTRY_MANIFEST, ENTRY_MODULE,
@@ -1042,10 +1042,61 @@ mod tests {
         assert_eq!(big.resource_problems(2, b"else").len(), 3);
         assert_eq!(big.resource_problems(3, &two[1]).len(), 1);
 
+        // `touch`: from ABI 1.9, buttons there are, and little text on
+        // them; in both forms, and `false` and an empty list are no form.
+        let mut game = m.clone();
+        let touch = |json: &str| serde_json::from_str::<Touch>(json).unwrap();
+        game.touch = Some(touch(
+            r#"{"buttons": {"X": "Slå", "A": "Hoppa", "START": ""}, "no_look": true}"#,
+        ));
+        game.abi.minor = 8;
+        assert_eq!(
+            game.validate(&wasm, &bytes),
+            [Problem::TouchTooNew { declared: 8 }]
+        );
+        game.abi.minor = 9;
+        assert_eq!(game.validate(&wasm, &bytes), []);
+        game.sign(&test_key());
+        let encoded = game.encode().unwrap();
+        assert_eq!(Manifest::decode(&encoded).unwrap(), game);
+        assert_eq!(Manifest::from_json(&game.to_json()).unwrap(), game);
+        let at = encoded
+            .windows(8)
+            .position(|w| w == b"\x67no_look")
+            .unwrap()
+            + 8;
+        assert_eq!(encoded[at], 0xf5);
+        let mut no = encoded.clone();
+        no[at] = 0xf4;
+        assert!(Manifest::decode(&no).is_err());
+        game.touch = Some(Touch::default());
+        assert_eq!(Manifest::decode(&game.encode().unwrap()).unwrap(), game);
+        for (json, wrong) in [
+            (r#"{"buttons": {"C": "Hopp"}}"#, "\"C\""),
+            (
+                r#"{"buttons": {"A": "Hoppa högt nu"}}"#,
+                "at most 10 characters",
+            ),
+            (r#"{"buttons": {"A": "Hop\npa"}}"#, "none that controls"),
+            // Turned, unseen, and stacked on the letter before.
+            (r#"{"buttons": {"A": "\u202eappoH"}}"#, "none that controls"),
+            (r#"{"buttons": {"A": "Hop\u200bpa"}}"#, "none that controls"),
+            (
+                r#"{"buttons": {"A": "A\u0336\u0336"}}"#,
+                "none that controls",
+            ),
+        ] {
+            game.touch = Some(touch(json));
+            let said = game.validate(&wasm, &bytes);
+            assert_eq!(said.len(), 1, "{json}: {said:?}");
+            assert!(said[0].to_string().contains(wrong), "{}", said[0]);
+        }
+        assert!(serde_json::from_str::<Touch>(r#"{"stick": false}"#).is_err());
+
         // The JSON form of a draft: every optional field, unknown fields
         // refused at any level, `min_size` is {w, h}.
         let d = Draft::from_json(&minimal_json(
-            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "later": 2, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
+            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "later": 2, "touch": {"buttons": {"A": "Hoppa"}, "no_stick": true}, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
         ))
         .unwrap();
         assert_eq!((d.resources[0].w, d.resources[0].h), (Some(320), Some(200)));
@@ -1054,6 +1105,11 @@ mod tests {
         assert_eq!(d.min_size, Some(MinSize { w: 320, h: 240 }));
         assert_eq!((d.icon, d.skeleton), (Some(1), Some(1)));
         assert_eq!(d.later, Some(2));
+        let t = d.touch.unwrap();
+        assert_eq!(
+            (t.buttons["A"].as_str(), t.no_stick, t.no_look),
+            ("Hoppa", true, false)
+        );
         for bad in [
             r#", "colour": "blue""#,
             r#", "resources": [{"path": "a.png", "alt": "x"}]"#,

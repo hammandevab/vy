@@ -3,7 +3,7 @@
 
 use crate::manifest::{
     Manifest, MAX_FALLBACK_BYTES, MAX_MANIFEST_BYTES, MAX_NAME_CHARS, MAX_NET_ORIGINS,
-    MAX_STORAGE_QUOTA_KB, MAX_SUMMARY_BYTES,
+    MAX_STORAGE_QUOTA_KB, MAX_SUMMARY_BYTES, TOUCH_BUTTONS, TOUCH_LABEL_MAX,
 };
 use crate::sign::KEY_ID_HEX_LEN;
 use crate::Hash;
@@ -217,6 +217,21 @@ pub enum Problem {
         /// Field name.
         field: &'static str,
     },
+    /// `touch` in a page of an ABI before 1.9, which has no gamepad
+    /// (SPEC-8.1.2).
+    TouchTooNew {
+        /// The minor version the manifest declares.
+        declared: u32,
+    },
+    /// `touch` names a button there is none of (SPEC-8.1.2).
+    TouchButton(String),
+    /// `touch` writes too much on a button, or what is no text.
+    TouchLabel {
+        /// The button.
+        button: String,
+        /// What the manifest writes on it.
+        label: String,
+    },
     /// `min_size` has a zero side.
     MinSizeZero,
     /// `next_key_id` is not a key id: 16 lower-case hex digits (SPEC-7.4.4).
@@ -385,6 +400,19 @@ impl fmt::Display for Problem {
                     "{field} names a resource that may come later (SPEC-8.1.2)"
                 )
             }
+            Self::TouchTooNew { declared } => write!(
+                f,
+                "touch is ABI 1.9 but the manifest declares 1.{declared} (SPEC-8.1.2)"
+            ),
+            Self::TouchButton(b) => write!(
+                f,
+                "touch names the button {b:?}; the buttons are {} (SPEC-8.1.2)",
+                TOUCH_BUTTONS.join(", ")
+            ),
+            Self::TouchLabel { button, label } => write!(
+                f,
+                "touch writes {label:?} on {button}: at most {TOUCH_LABEL_MAX} characters, and none that controls, is unseen, turns the text or stacks on another (SPEC-8.1.2)"
+            ),
             Self::MinSizeZero => f.write_str("min_size has a zero side"),
             Self::NextKeyIdInvalid(k) => write!(
                 f,
@@ -598,6 +626,28 @@ fn is_url_with(s: &str, schemes: &[&str]) -> bool {
             })
             .unwrap_or(false)
     })
+}
+
+/// Whether `c` is seen and keeps to its own place: no control character,
+/// none that is not seen or turns the direction of the text around it, and
+/// none that is drawn on top of the one before (SPEC-8.1.2). U+FE0F, which
+/// asks for a sign in colour, does neither.
+fn stands_alone(c: char) -> bool {
+    !c.is_control()
+        && !matches!(c,
+            '\u{0300}'..='\u{036F}'
+            | '\u{0483}'..='\u{0489}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E0FFF}')
 }
 
 impl Manifest {
@@ -837,6 +887,24 @@ impl Manifest {
             for (field, index) in named {
                 if index.is_some_and(|index| index >= later) {
                     p.push(Problem::ComesLater { field });
+                }
+            }
+        }
+        if let Some(t) = &self.touch {
+            if self.abi.major == vy_abi::ABI_MAJOR && self.abi.minor < 9 {
+                p.push(Problem::TouchTooNew {
+                    declared: self.abi.minor,
+                });
+            }
+            for (button, label) in &t.buttons {
+                if !TOUCH_BUTTONS.contains(&button.as_str()) {
+                    p.push(Problem::TouchButton(button.clone()));
+                }
+                if label.chars().count() > TOUCH_LABEL_MAX || !label.chars().all(stands_alone) {
+                    p.push(Problem::TouchLabel {
+                        button: button.clone(),
+                        label: label.clone(),
+                    });
                 }
             }
         }

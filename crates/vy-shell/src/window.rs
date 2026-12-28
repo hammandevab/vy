@@ -415,6 +415,12 @@ impl ApplicationHandler<UserEvent> for App {
             // No narrower than a question about identity needs for
             // its two lines (SPEC-11.3.8).
             .with_min_inner_size(LogicalSize::new(crate::chrome::MIN_WINDOW_W, 240.0));
+        // The mark, from the program's own resources (build.rs).
+        #[cfg(all(windows, target_env = "msvc"))]
+        let attributes = {
+            use winit::platform::windows::IconExtWindows;
+            attributes.with_window_icon(winit::window::Icon::from_resource(1, None).ok())
+        };
         let (window, gpu, no_gl) = match gpu::open(el, attributes) {
             Ok((w, g, why)) => (Rc::new(w), g, why),
             Err(e) => {

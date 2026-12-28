@@ -206,10 +206,13 @@ body[data-state="loading"] .stuck {
   border: 1.5px solid rgb(255 255 255 / .42);
   text-shadow: 0 0 3px rgb(0 0 0 / .8);
   line-height: 1;
+  white-space: nowrap;
+  /* What the page wrote stays on its button. */
+  overflow: hidden;
 }
 #vy-pad .key.down { background: rgb(255 255 255 / .42); border-color: #fff; color: #fff; }
 /* RB was tapped and goes with the next button: those it goes with are lit. */
-#vy-pad.armed .key:nth-of-type(-n + 7) { border-color: #ffcf6a; color: #ffdf9a; }
+#vy-pad.armed .key[data-with] { border-color: #ffcf6a; color: #ffdf9a; }
 #vy-pad .base {
   left: 0;
   top: 0;
@@ -217,6 +220,7 @@ body[data-state="loading"] .stuck {
   border: 1.5px solid rgb(255 255 255 / .28);
 }
 #vy-pad .base.down { border-color: rgb(255 255 255 / .6); }
+#vy-pad .base[hidden] { display: none; }
 #vy-pad .knob {
   left: 26%;
   top: 26%;
