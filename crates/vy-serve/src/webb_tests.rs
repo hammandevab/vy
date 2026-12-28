@@ -618,9 +618,12 @@ fn w2_the_files_are_the_prototypes() {
 
 /// SPEC-7.2.7 (docs/webb/W4.md, step C): the viewer is told the host of
 /// the site's ID service, in `<meta name="vy-id">`, only when the site is
-/// one and pairs browsers: with the operator's web issuer key. Without
-/// it, and on a site that is no ID service, nothing is said, and the web
-/// view runs every page as a guest, without `identity` (SPEC-7.2.3).
+/// one: with the operator's web issuer key or one of its own. On a site
+/// that is no ID service nothing is said, and the web view runs every page
+/// as a guest, without `identity` (SPEC-7.2.3). The same sites, and no
+/// other, have the pages where a person logs in (SPEC-7.2.11): with the
+/// viewer's policy, never in another page's frame, and never in place of a
+/// package of that name.
 #[test]
 fn spec_7_2_7_the_viewer_is_told_of_pairing_only_with_a_web_issuer() {
     let (dir, _, _) = site_dir();
@@ -638,12 +641,31 @@ fn spec_7_2_7_the_viewer_is_told_of_pairing_only_with_a_web_issuer() {
         }
         let body = String::from_utf8(get(&site, "/webb/hello", HTML).body).unwrap();
         assert!(body.contains("/webb/assets/"), "the page runs");
+        for (path, title) in [
+            ("/logga-in", "Logga in med Vy-ID"),
+            ("/konto", "Ditt Vy-ID"),
+        ] {
+            let page = get(&site, path, HTML);
+            assert_eq!(page.status, if id { 200 } else { 404 }, "{path}");
+            if id {
+                let html = String::from_utf8(page.body.clone()).unwrap();
+                assert!(html.contains(title) && html.contains("konto.mjs"));
+                assert!(html.contains("<meta name=\"vy-id\" content=\"vy.example\">"));
+                let csp = page
+                    .headers
+                    .iter()
+                    .find(|(n, _)| n == "Content-Security-Policy")
+                    .map(|(_, v)| v.clone())
+                    .unwrap();
+                assert!(csp.contains("frame-ancestors 'none'") && !csp.contains("unsafe-inline"));
+            }
+        }
         let _ = std::fs::remove_dir_all(&data);
         body.split_once("<meta name=\"vy-id\" content=\"")
             .map(|(_, rest)| rest.split('"').next().unwrap().to_string())
     };
     assert_eq!(meta(Some([44; 32]), true).as_deref(), Some("vy.example"));
-    assert_eq!(meta(None, true), None);
+    assert_eq!(meta(None, true).as_deref(), Some("vy.example"));
     assert_eq!(meta(Some([44; 32]), false), None);
     // A key that is not 64 hex digits is none, and none is ever printed.
     assert!(WebbIssuerKey::from_hex("abc").is_none());
