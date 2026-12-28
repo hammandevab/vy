@@ -350,9 +350,12 @@ try {
   await press('Tillåt');
   for (const end = Date.now() + 10000; !asked && Date.now() < end; await sleep(100)) asked = requests.find((u) => u.startsWith(CALLBACK));
   check(/[?&]code=vyac_/.test(asked ?? '') && asked.includes('state=x'), `Tillåt: back to ${asked?.split('=')[0]}=… with its state`);
+  // claude.ai is not reached from here: its error page is in before the next address, or it takes that one's place.
+  for (const end = Date.now() + 5000; Date.now() < end; await sleep(100)) if ((await evaluate('location.protocol').catch(() => '')) === 'chrome-error:') break;
+  await sleep(300);
   await open(await ask('https://evil.example/tillbaka'));
   s = await until((x) => x.state === 'assistent' && x.buttons.includes('Tillåt'));
-  check(s.h1 === 'Koppla en assistent?' && s.text.includes('Vi känner inte igen evil.example'), `one nobody knows is said to be: "${s.said}"`);
+  check(s.h1 === 'Koppla en assistent?' && s.text.includes('Vi känner inte igen evil.example'), `one nobody knows is said to be: "${s.said}" ${s.state} ${s.at}`);
   await open(`http://${hostA}/bygg`);
   s = await until((x) => x.state === 'inne' && x.buttons.includes('Ta bort'));
   check(s.text.includes('claude.ai') && !s.text.includes('evil.example') && s.buttons.filter((b) => b === 'Ta bort').length === 2, `both are listed: ${s.buttons.join(', ')}`);
