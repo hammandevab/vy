@@ -411,7 +411,7 @@ impl fmt::Display for Problem {
             ),
             Self::TouchLabel { button, label } => write!(
                 f,
-                "touch writes {label:?} on {button}: at most {TOUCH_LABEL_MAX} characters, and none that is a control character (SPEC-8.1.2)"
+                "touch writes {label:?} on {button}: at most {TOUCH_LABEL_MAX} characters, and none that controls, is unseen, turns the text or stacks on another (SPEC-8.1.2)"
             ),
             Self::MinSizeZero => f.write_str("min_size has a zero side"),
             Self::NextKeyIdInvalid(k) => write!(
@@ -626,6 +626,28 @@ fn is_url_with(s: &str, schemes: &[&str]) -> bool {
             })
             .unwrap_or(false)
     })
+}
+
+/// Whether `c` is seen and keeps to its own place: no control character,
+/// none that is not seen or turns the direction of the text around it, and
+/// none that is drawn on top of the one before (SPEC-8.1.2). U+FE0F, which
+/// asks for a sign in colour, does neither.
+fn stands_alone(c: char) -> bool {
+    !c.is_control()
+        && !matches!(c,
+            '\u{0300}'..='\u{036F}'
+            | '\u{0483}'..='\u{0489}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}'
+            | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E0FFF}')
 }
 
 impl Manifest {
@@ -878,7 +900,7 @@ impl Manifest {
                 if !TOUCH_BUTTONS.contains(&button.as_str()) {
                     p.push(Problem::TouchButton(button.clone()));
                 }
-                if label.chars().count() > TOUCH_LABEL_MAX || label.chars().any(char::is_control) {
+                if label.chars().count() > TOUCH_LABEL_MAX || !label.chars().all(stands_alone) {
                     p.push(Problem::TouchLabel {
                         button: button.clone(),
                         label: label.clone(),
