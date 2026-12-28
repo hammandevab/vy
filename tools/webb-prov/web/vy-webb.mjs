@@ -2083,7 +2083,7 @@ export function webId({
     async pass(site, code) {
       const n = await nonce();
       const record = await store.get();
-      if (!n || !record?.cert) return null;
+      if (!n || !record?.cert || (account.some(Boolean) && hexOf(certOf(record.cert).uid) !== hexOf(account))) return null;
       const body = joined(u8(ID_VERSION), str8(ascii(site)), ascii(code), n, await signs(record, n));
       const r = await post('pass', body);
       return r.status === 200 ? r.body.slice(1) : null;

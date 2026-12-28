@@ -270,6 +270,7 @@ fn review_0065_a_name_must_wait_also_when_the_table_of_failures_is_full() {
     let room = 16;
     let mut s = service(Limits {
         remembered: room,
+        used: room,
         ..unhurried()
     });
     register(&mut s, "ada");
@@ -315,6 +316,7 @@ fn review_0065_a_name_s_failures_are_not_forgotten_when_other_names_fail() {
     let room = 8;
     let mut s = service(Limits {
         remembered: room,
+        used: room,
         ..unhurried()
     });
     register(&mut s, "ada");
@@ -893,6 +895,7 @@ fn review_0065_what_a_new_account_is_refused_with() {
 fn review_0065_full_tables_refuse_and_do_not_forget() {
     let mut s = service(Limits {
         remembered: 4,
+        used: 4,
         ..unhurried()
     });
     let nonce_refused = Answer {

@@ -688,3 +688,74 @@ fn review_0206_what_a_removed_account_had_is_gone_after_a_restart() {
     drop(site);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Granskning 0206, fynd 18: a line of the accounts' file that cannot be
+/// read is not a removed account: what the person has published stays, the
+/// line is written back as it stood, and once it can be read again the
+/// account is as it was.
+#[test]
+fn review_0206_an_account_that_cannot_be_read_keeps_its_pages() {
+    let (site, dir, package) = world();
+    let ada = register(&site, "ada_l");
+    let key = SigningKey::from_seed(&[48; 32]);
+    assert_eq!(publish(&site, &ada, &package, "spel", &key).status, 200);
+    drop(site);
+    let file = dir.join("id-data").join(vy_id::service::ACCOUNTS_FILE);
+    let whole = std::fs::read_to_string(&file).unwrap();
+    // A field more, as a later version might write.
+    let later = whole.replace('\n', "\tnytt\n");
+    std::fs::write(&file, &later).unwrap();
+    let site = open(&dir, &[]);
+    let pages = dir
+        .join("sidor/accounts")
+        .join(vy_manifest::hex(&ada.who().uid));
+    assert!(pages.join("pages/spel.vyp").exists());
+    let word = client::login(&mut Direct(&site), HOST, "ada_l", PASSWORD, now_ms() / 1000);
+    assert!(word.is_err(), "it opens for nobody");
+    // Whatever has the file written anew.
+    let bo = register(&site, "bo_ek");
+    client::change_password(&mut Direct(&site), &bo, "en annan lång fras om älgar").unwrap();
+    let now = std::fs::read_to_string(&file).unwrap();
+    assert!(now.contains(later.trim_end()), "{}", now.len());
+    drop(site);
+    std::fs::write(&file, now.replace("\tnytt", "")).unwrap();
+    let site = open(&dir, &[]);
+    assert!(pages.join("pages/spel.vyp").exists());
+    client::login(&mut Direct(&site), HOST, "ada_l", PASSWORD, now_ms() / 1000).unwrap();
+    drop(site);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Granskning 0206, fynd 19: a password changed while the site's files
+/// could not be written says so, and the second change writes them.
+#[test]
+fn review_0206_the_second_new_password_writes_what_the_first_could_not() {
+    let (site, dir, _) = world();
+    let ada = register(&site, "ada_l");
+    let b = Browser::new(49);
+    b.login(&site, &ada);
+    let key = b.told(&site, 4, &[], "nyckel")["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let uid = ada.who().uid;
+    let account = dir.join("sidor/accounts").join(vy_manifest::hex(&uid));
+    // What a file is written through is a directory; and the file cannot
+    // be removed either, for it is one.
+    let (file, aside) = (account.join("assistants"), dir.join("aside"));
+    std::fs::rename(&file, &aside).unwrap();
+    std::fs::create_dir_all(file.join("x")).unwrap();
+    assert!(!site.sidor.new_password(&uid));
+    assert!(site.mcp_who(&by(&key), now_ms()).is_err(), "out at once");
+    std::fs::remove_dir_all(&file).unwrap();
+    std::fs::rename(&aside, &file).unwrap();
+    assert!(site.sidor.new_password(&uid));
+    drop(site);
+    let site = open(&dir, &[]);
+    assert!(
+        site.mcp_who(&by(&key), now_ms()).is_err(),
+        "and after a restart"
+    );
+    drop(site);
+    let _ = std::fs::remove_dir_all(dir);
+}

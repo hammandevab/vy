@@ -1390,13 +1390,6 @@ impl Sidor {
         true
     }
 
-    /// Whose pages there are.
-    pub(crate) fn uids(&self) -> Vec<[u8; 16]> {
-        let guard = self.inner();
-        let accounts = guard.as_ref().map(|i| i.accounts.keys().copied().collect());
-        accounts.unwrap_or_default()
-    }
-
     /// Forget the signing key, take back every publishing key, remove
     /// every assistant and every page: the next upload, with a publishing
     /// key made after this, registers a signing key again. Every key is
