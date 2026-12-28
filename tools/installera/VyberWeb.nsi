@@ -5,7 +5,7 @@
 ; Den lägger programmet under användarens egen mapp och ber aldrig om
 ; administratörens lösenord: ett program, en genväg i Start, länkarna vy:// och en rad under
 ; "Installerade appar" som tar bort alltihop. Den hämtar inget från nätet. Med /S går den
-; tyst, som provet i .github/workflows/installerare.yml kör den.
+; tyst, som provet i .github/workflows/windows-prov.yml kör den.
 
 Unicode true
 !ifndef VERSION
