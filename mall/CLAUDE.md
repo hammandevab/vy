@@ -201,6 +201,11 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   Svaret kommer som `Event::IdSigned { request, assertion }`, där `assertion` är `Ok(bytes)` att
   skicka till servern eller `Err(VyError::Denied | Net | Oom)`. Sidan kan inte pröva intyget;
   det gör servern.
+  I en webbläsare visas "Logga in" bara för en sida som når sin egen server: begär både
+  `identity` och `net`, och ha i modulen ett block på 128 byte som börjar `VY-SITE-ORIGIN ` (`ORIGIN` i
+  `modules/arena/src/lib.rs` i Vy:s repo visar hur), så skriver `vy-dev host` in sajtens adress när den startar.
+  Namnet står i intyget (`vy_sdk::id::said`), och `/_vy/keep/<sida>/` sparar åt den som är inloggad
+  (`docs/identitet/README.md`, "Det en sida sparar").
 - Ljus och glas i 3D-lagret (ABI 1.5, från v0.8.0; ingen capability): efter `Frame::scene` och
   alla `Frame::mesh`, i den ordningen, högst en `Frame::look(&m3::Look { exposure, bloom,
   bloom_from, haze })` (bilden i linjärt ljus, med glöd och tonkurva; färgerna räknas då som

@@ -37,5 +37,6 @@ nålen är alltså inte prövat här (jobbet `mallen` i `.github/workflows/mall.
 
 ## Efter granskningen
 
-Texten i `mall/README.md` är rättad av den som skrev ändringen: den säger nu att sidan begär `identity` i
-manifestet för att "Logga in" ska visas, och att det bara är servern som inte behöver ställas in.
+Rättat av den som skrev ändringen: `mall/README.md` säger att man ber Claude om inloggningen, och
+`mall/CLAUDE.md` (och `vy-dev new`) säger vad som krävs för att knappen ska visas i en webbläsare: `identity`,
+`net` och sajtens adress i modulen.
