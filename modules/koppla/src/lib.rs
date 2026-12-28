@@ -279,7 +279,8 @@ enum Status {
     AssistantApproved(Assistant),
     /// The site said no to approving an assistant, with its status.
     AssistantRefused(i32),
-    Listed(usize),
+    /// So many browsers, and so many passkeys.
+    Listed(usize, u8),
     Removed,
     /// The service said no, with its status.
     Service(i32),
@@ -328,7 +329,7 @@ impl Status {
             ),
             Status::Approved => (
                 "Webbläsaren är kopplad",
-                s("Den är du på den här sajtens egna sidor i 30 dagar, eller tills du tar bort den här eller loggar ut i den."),
+                s("Den är du här i 30 dagar, eller tills du tar bort den här eller loggar ut i den. Nu kan den också lägga till en passnyckel."),
             ),
             Status::InspectedAssistant { age, same, assistant } => (
                 "En assistent vill kopplas till ditt konto",
@@ -365,9 +366,16 @@ impl Status {
                 s("Sajten låter inte ditt konto publicera sidor."),
             ),
             Status::AssistantRefused(_) => ("Sajten sa nej", s("Den godtog inte frågan. Försök igen.")),
-            Status::Listed(0) => ("Inga webbläsare", s("Ingen webbläsare är kopplad till ditt konto här.")),
-            Status::Listed(n) => ("Kopplade webbläsare", format!("{n} av högst {PAIRINGS}. Ta bort en som du inte känner igen.")),
-            Status::Removed => ("Borttagen", s("Webbläsaren är inte längre du här. Den får logga in igen med en ny kod.")),
+            Status::Listed(0, 0) => ("Inga webbläsare", s("Ingen webbläsare är kopplad till ditt konto här.")),
+            Status::Listed(0, keys) => ("Inga webbläsare", s(passkeys(*keys).trim_start())),
+            Status::Listed(n, keys) => (
+                "Kopplade webbläsare",
+                format!("{n} av högst {PAIRINGS}. Ta bort en som du inte känner igen.{}", passkeys(*keys)),
+            ),
+            Status::Removed => (
+                "Borttagen",
+                s("Webbläsaren är utloggad. Har den en passnyckel kan den logga in igen: den tar du bort på sajtens sida /konto."),
+            ),
             Status::Service(404) => (
                 "Koden finns inte",
                 s("Den kan vara felskriven, eller så har dess fem minuter gått. Be webbläsaren om en ny."),
@@ -466,7 +474,7 @@ impl Page {
     fn help(&self) -> String {
         let host = host_of(&self.origin);
         format!(
-            "En webbläsare som visar sajtens sidor kan få vara du på {host} i 30 dagar, men bara på sajtens egna sidor, utan ditt lösenord och utan din nyckel. Den visar en kod: skriv den här, granska den och godkänn. {WARNING} Ingen från sajten ber dig om en kod. En webbläsare du tar bort här slutar gälla genast."
+            "En webbläsare som visar sajtens sidor kan få vara du på {host} i 30 dagar, utan ditt lösenord och utan din nyckel, och lägga till en passnyckel att logga in med sedan. Den visar en kod: skriv den här, granska den och godkänn. {WARNING} Ingen från sajten ber dig om en kod."
         )
     }
 
@@ -630,10 +638,10 @@ impl Page {
                 Status::AssistantRefused(s)
             }
             (200, Action::List) => match read_list(body) {
-                Some(list) => {
+                Some((list, keys)) => {
                     let n = list.len();
                     self.paired = Some(list);
-                    Status::Listed(n)
+                    Status::Listed(n, keys)
                 }
                 None => Status::Service(500),
             },
@@ -731,11 +739,23 @@ impl Page {
     }
 }
 
+/// What the list says of the account's passkeys, which log a browser in
+/// without a code and are seen on the site's own page.
+fn passkeys(n: u8) -> String {
+    match n {
+        0 => String::new(),
+        1 => " Kontot har också en passnyckel, som loggar in utan kod. Den ser du på sajtens sida /konto.".into(),
+        n => format!(" Kontot har också {n} passnycklar, som loggar in utan kod. Dem ser du på sajtens sida /konto."),
+    }
+}
+
 /// `webb-list`'s answer: how many, and for each its id, when it was
-/// approved and when its pairing ends.
-fn read_list(body: &[u8]) -> Option<Vec<Paired>> {
+/// approved and when its pairing ends; and last how many passkeys the
+/// account has.
+fn read_list(body: &[u8]) -> Option<(Vec<Paired>, u8)> {
     let (&version, rest) = body.split_first()?;
-    let (&n, mut rest) = rest.split_first()?;
+    let (&n, rest) = rest.split_first()?;
+    let (&keys, mut rest) = rest.split_last()?;
     if version != VERSION || usize::from(n) > PAIRINGS || rest.len() != usize::from(n) * 24 {
         return None;
     }
@@ -751,7 +771,7 @@ fn read_list(body: &[u8]) -> Option<Vec<Paired>> {
         });
         rest = more;
     }
-    Some(out)
+    Some((out, keys))
 }
 
 impl App for Page {

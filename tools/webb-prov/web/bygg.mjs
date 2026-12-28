@@ -53,14 +53,6 @@ async function start() {
     });
     return element('div', { className: 'copy' }, code, b);
   };
-  /** With a login of moments ago: the passkey first, when it was longer since. */
-  const fresh = async (act) => {
-    const r = await act();
-    if (r.why !== 'färsk') return r;
-    const again = await keys.login();
-    return again.ok ? act() : again;
-  };
-
   const shows = (s, made = null) => {
     if (!s.ok) {
       if (s.why === 'nekad') return guest();
@@ -75,11 +67,11 @@ async function start() {
     }
     const row = (text, note, act) => element('li', {}, text, element('span', { className: 'fine', textContent: note }), act);
     const dropped = (byte, args) => async () => {
-      const r = await askSite(id, byte, args);
+      const r = await keys.sure(() => askSite(id, byte, args));
       return r.ok ? shows(r) : r;
     };
     const makes = button(made ? 'Gör en nyckel till' : 'Gör en nyckel', async () => {
-      const r = await fresh(() => askSite(id, ASK.key, { text: 'Claude Code' }));
+      const r = await keys.sure(() => askSite(id, ASK.key, { text: 'Claude Code' }));
       return r.ok ? shows(await askSite(id, ASK.state), r.key) : r;
     }, 'plain');
     show(
@@ -105,12 +97,16 @@ async function start() {
           button('Ta bort', dropped(ASK.dropPage, { text: p.name }), 'link'))))
           : element('p', { className: 'fine', textContent: 'Här hamnar det du bygger.' }),
         s.pages.length && s.mine?.startsWith('http') ? element('p', { className: 'fine' }, 'Alla på ett ställe: ', element('a', { href: s.mine, textContent: s.mine })) : null),
-      s.assistants.length ? element('section', {},
+      s.assistants.length || s.keys.length ? element('section', {},
         element('h2', { textContent: 'Får bygga åt dig' }),
         element('ul', {}, ...s.assistants.map((a) => row(
           element('span', { textContent: a.key ? `Nyckel: ${a.client}` : a.client }),
           a.used ? `använd ${day(a.used)}` : `tillagd ${day(a.created)}`,
-          button('Ta bort', dropped(ASK.dropAssistant, { named: hexBytes(a.id) }), 'link'))))) : null,
+          button('Ta bort', dropped(ASK.dropAssistant, { named: hexBytes(a.id) }), 'link'))),
+        ...s.keys.map((k) => row(
+          element('span', { textContent: 'Publiceringsnyckel från VyberWeb' }),
+          k.used ? `använd ${day(k.used)}` : `tillagd ${day(k.created)}`,
+          button('Ta bort', dropped(ASK.dropKey, { named: hexBytes(k.id) }), 'link'))))) : null,
       element('p', { className: 'fine' }, `Inloggad som ${s.name}. `, element('a', { href: '/konto', textContent: 'Ditt konto' })),
     );
     return null;
@@ -118,7 +114,9 @@ async function start() {
 
   const kept = await id.record();
   const state = kept?.cert ? await id.poll().catch(() => 'net') : 'gone';
-  if (state === 'gone' || state === 'waiting') return guest();
+  const who = await id.who();
+  if (state === 'gone' || state === 'waiting' || !who) return guest();
+  id.speaksFor(who.uid);
   const r = shows(await askSite(id, ASK.state));
   if (r) say(WHY[r.why] ?? WHY.nätet, true);
   return null;

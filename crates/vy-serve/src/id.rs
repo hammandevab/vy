@@ -170,6 +170,28 @@ impl Hosted {
         })
     }
 
+    /// Whether `assertion` is a browser's and not the identity's own
+    /// ([`Service::is_a_browsers`]).
+    pub(crate) fn is_a_browsers(&self, assertion: &[u8]) -> bool {
+        self.service()
+            .as_ref()
+            .is_some_and(|s| s.is_a_browsers(assertion))
+    }
+
+    /// Whose password a `claim` has just replaced ([`Service::replaced`]).
+    pub(crate) fn replaced(&self) -> Vec<[u8; 16]> {
+        let mut service = self.service();
+        service.as_mut().map_or(Vec::new(), Service::replaced)
+    }
+
+    /// Whether `uid` was an account here and is removed
+    /// ([`Service::removed_account`]).
+    pub(crate) fn removed(&self, uid: &[u8; 16]) -> bool {
+        self.service()
+            .as_ref()
+            .is_some_and(|s| s.removed_account(uid))
+    }
+
     /// The key the service signs with, as hex, for the operator: of one
     /// with accounts of its own.
     pub(crate) fn public_key(&self) -> Option<String> {

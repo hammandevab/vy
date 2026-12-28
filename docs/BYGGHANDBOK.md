@@ -2331,7 +2331,8 @@ att läsa ut, och får ett certifikat för ett dygn i taget i högst 30 dagar.
 
 **I programmet VyberWeb** tas ett sådant konto in med en kod (SPEC-7.2.14): `/konto` visar `ada_l+K7QM2RTX`,
 som skrivs som namn i VyberWeb, och där väljer man ett lösenord. Kontot är detsamma och har sedan båda
-vägarna in.
+vägarna in. Samma väg byter ett lösenord som är glömt eller som någon annan har: kontot får då en ny
+identitet, den förra gäller inte, och alla andra webbläsare loggas ut.
 
 **Tills dess öppnas ett konto från en webbläsare bara med sina passnycklar.** Försvinner den enda går det inte
 att öppna igen. Därför ber `/konto` om en till på en annan enhet. (De flesta telefoner och webbläsare sparar passnyckeln i
@@ -2484,19 +2485,22 @@ med versionen 1 (de med passnycklar högst 4 096). Ett svar med annan status än
 | `webb-end` | webbnyckel, nonce, signatur med webbnyckeln | – |
 | `webb-code` | koden, nonce, intyg med identitetens eget certifikat | hur många sekunder sedan koden gjordes (fyra byte), och `1` om den begärdes från samma adress som frågar, annars `0` |
 | `webb-approve` | koden, nonce, intyg med identitetens eget certifikat | – |
-| `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut |
+| `webb-list` | nonce, intyg med identitetens eget certifikat | antal, och för varje webbläsare dess id (8 byte), när den kopplades och när kopplingen tar slut; sist hur många passnycklar kontot har |
 | `webb-remove` | webbläsarens id, nonce, intyg med identitetens eget certifikat | – |
 | `pk-name` | namnet, webbnyckel, nonce, signatur med webbnyckeln | numret kontot får; namnet hålls i fem minuter |
 | `pk-register` | namnet, webbnyckel, nonce, signatur, passnyckelns id och publika halva | – ; webbläsaren är kopplad |
-| `pk-login` | webbnyckel, nonce, passnyckelns id, authenticatorData, clientDataJSON, signatur | – ; webbläsaren är kopplad |
-| `pk-add` | passnyckelns id och publika halva, webbnyckel, nonce, signatur | – |
-| `pk-list` | webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
-| `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, webbnyckel, nonce, signatur | – |
-| `pk-delete` | webbnyckel, nonce, signatur | kontots nummer |
-| `pk-code` | webbnyckel, nonce, signatur | en kod på åtta tecken för programmet, i tio minuter |
+| `pk-login` | vilket konto (16 byte), webbnyckel, passnyckelns id, authenticatorData, clientDataJSON, dess signatur, nonce, signatur med webbnyckeln | – ; webbläsaren är kopplad |
+| `pk-add` | passnyckelns id och publika halva, vilket konto, webbnyckel, nonce, signatur | – |
+| `pk-list` | vilket konto, webbnyckel, nonce, signatur | nivå, om inloggningen är färsk, passnycklarna och de kopplade webbläsarna |
+| `pk-remove` | vad (0 passnyckel, 1 webbläsare, 2 alla andra webbläsare), id, vilket konto, webbnyckel, nonce, signatur | – |
+| `pk-delete` | vilket konto, webbnyckel, nonce, signatur | kontots nummer |
+| `pk-code` | vilket konto, webbnyckel, nonce, signatur | en kod på åtta tecken för programmet, i tio minuter |
 | `claim` | som `register`, med koden före noncen, signerad med den nya identiteten | certifikatet |
 | `pass` | sajtens värd, koden där, nonce, intyg med webbcertifikatet | passet |
 | `pass-in` | webbnyckel, passet; på sajten som tar tjänstens konton | – ; webbläsaren är kopplad där |
+
+"Vilket konto" är numret på det sidan visar, eller nollor för det som är inloggat. Är det ett annat svarar
+tjänsten `409` på en passnyckel och `412` på resten, och gör ingenting.
 
 De som börjar med `webb-` hör till webbvisningen (`docs/webb/W4.md`, steg C, SPEC-7.2.7): en webbläsare kopplas
 till kontot från VyberWeb, på sajtens sida `koppla`, utan lösenord och utan identitetens nyckel.
@@ -2563,10 +2567,10 @@ frågar och visar svaret. Hoten och vad som begränsar dem står i
 
 ### Det som inte är byggt än
 
-- Att byta tjänstens nyckel, och att spärra en identitet som blivit stulen: i dag kan den som har
-  identitetsfilen förnya certifikatet för alltid, och ett nytt lösenord hjälper inte, för nyckeln
-  är densamma (steg 2).
-- Återställning av ett glömt lösenord eller en förlorad passnyckel (steg 3).
+- Att byta tjänstens nyckel.
+- Återställning för den som varken har lösenordet eller en passnyckel. Den som bara har ett lösenord och
+  tappar det kommer inte in. En stulen identitet spärras från `/konto`, och det kräver också en passnyckel;
+  `vy-cli id password` byter bara lösenordet.
 - Att en server litar på flera ID-tjänster går i funktionen ovan, men `vy-serve`s egen `check` litar
   på en: sig själv, eller den i `VY_ID_TRUST`.
 - Arena sparar inställningar och tangenter under kontot, men ingen statistik än.

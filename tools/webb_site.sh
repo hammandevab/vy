@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The web view's files into <out-dir>/webb/, where vy-serve serves them under /webb/<page>
 # (docs/webb/W2.md, docs/webb/W3.md): the core, tools/webb-prov built for wasm32, and the
-# seven files around it, each with its gzip beside it (`gzip -9 -n`, no name or time in it).
+# ten files around it, each with its gzip beside it (`gzip -9 -n`, no name or time in it).
 # tools/publish_site.sh runs it for the public site, after it has seen that the core is
 # current; a project's own Dockerfile (`vy-dev new`, docs/RAILWAY.md) runs it with the core
 # it has just built.

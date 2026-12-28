@@ -270,12 +270,13 @@ fn spec_7_2_7_the_browsers_are_listed_and_removed() {
         listed.extend(at.to_le_bytes());
         listed.extend((at + 30 * 86_400).to_le_bytes());
     }
+    listed.push(1);
     let sent = answer(&mut p, "webb-list", 200, listed);
     let mut want = vec![VERSION];
     want.extend([2u8; NONCE]);
     want.extend(b"VYA1 list");
     assert_eq!(sent, want);
-    assert_eq!(p.status, Status::Listed(2));
+    assert_eq!(p.status, Status::Listed(2, 1));
     let l = p.layout().unwrap();
     assert_eq!(l.rows.len(), 2);
     assert_eq!(l.rows[0].2, "Kopplad 2026-12-19, gäller till 2027-01-18");
@@ -351,7 +352,7 @@ fn review_0146_finding_2_the_code_is_granskad_before_it_is_approved() {
     assert_eq!(p.primary(), INSPECT);
     // The warning stands on the page from the start too.
     assert!(texts(&page())[1].contains(WARNING));
-    assert!(texts(&page())[1].contains("En webbläsare du tar bort här slutar gälla genast."));
+    assert!(texts(&page())[1].contains("lägga till en passnyckel att logga in med sedan"));
 }
 
 /// Granskning 0146, fynd 6: in the web view the page says plainly to open

@@ -684,9 +684,25 @@ impl Site {
                 "users' pages need the site to be an ID service".into(),
             ));
         }
-        self.sidor
+        let opened = self
+            .sidor
             .open(dir, zone, blocked, removed, max_bytes)
-            .map_err(Error::Io)
+            .map_err(Error::Io)?;
+        // A server that died between an account's removal and that of what it
+        // had finishes the work now (granskning 0206, fynd 6).
+        for uid in self.sidor.uids() {
+            if self.id.removed(&uid) {
+                self.forget(uid);
+            }
+        }
+        Ok(opened)
+    }
+
+    /// What the site keeps for the removed account `uid`, gone.
+    fn forget(&self, uid: [u8; 16]) {
+        self.kept.forget(uid);
+        self.relay.forget(uid);
+        self.sidor.forget(uid);
     }
 
     /// Let the site's accounts build pages on the site with the build
@@ -1204,16 +1220,22 @@ impl Site {
                 }
             }
             let reply = self.id.reply(&req.method, verb, &req.body, req.from);
-            // A new password: the account's assistants go, as its paired
-            // browsers do (docs/bygg/README.md, steg 3).
-            if verb == "password" && reply.status == 200 {
-                if let Some(uid) = req
-                    .body
-                    .get(1..17)
-                    .and_then(|u| <[u8; 16]>::try_from(u).ok())
-                {
-                    self.sidor.assistants_forget(&uid);
-                }
+            // A new password: the account's sessions, publishing keys and
+            // assistants go, as its paired browsers do.
+            let of = |body: &[u8]| body.get(1..17)?.try_into().ok();
+            let changed: Vec<[u8; 16]> = match verb {
+                "password" if reply.status == 200 => of(&req.body).into_iter().collect(),
+                "claim" => self.id.replaced(),
+                _ => Vec::new(),
+            };
+            // Every one of them, whether or not one before it could be kept.
+            let left = changed.iter().filter(|u| !self.sidor.new_password(u));
+            if left.count() > 0 {
+                let why = "the password is changed, but a key or an assistant could not be \
+                           removed for good: change it once more\n";
+                let reply = Reply::new(500, why.into(), "text/plain; charset=utf-8")
+                    .header("Cache-Control", "no-store");
+                return (reply, Counted::Id);
             }
             // A deleted account: what pages kept for it goes too. One that
             // its passkey deleted says its number in the answer.
@@ -1224,9 +1246,7 @@ impl Site {
                     &reply.body
                 };
                 if let Some(uid) = said.get(1..17).and_then(|u| <[u8; 16]>::try_from(u).ok()) {
-                    self.kept.forget(uid);
-                    self.relay.forget(uid);
-                    self.sidor.forget(uid);
+                    self.forget(uid);
                 }
             }
             return (reply, Counted::Id);
@@ -1554,7 +1574,7 @@ impl Site {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as u64);
-            let reply = self.sidor.report(label, page, &why, now);
+            let reply = self.sidor.report(label, page, &why, req.from, now);
             let reply = match reply.status {
                 200 => users_html(sidor::reported()),
                 _ => reply,
@@ -2016,7 +2036,9 @@ fn serve_one(site: &Arc<Site>, mut request: tiny_http::Request, log: bool, behin
         eprintln!(
             "{} {} {} {}",
             info.method,
-            info.url,
+            // Without the query: which site somebody logs in to, a code, an
+            // assistant's request (granskning 0206, fynd 13).
+            info.url.split('?').next().unwrap_or_default(),
             reply.status,
             reply.body.len()
         );

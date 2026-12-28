@@ -201,10 +201,30 @@ impl Browser {
     }
 
     fn login(&self, s: &mut Service, device: &Device, now: u64) -> Answer {
+        let body = self.login_as(s, device, &[0; 16], now);
+        s.reply("pk-login", &body, now, None)
+    }
+
+    /// A login that is to be `want`'s: the request.
+    fn login_as(&self, s: &mut Service, device: &Device, want: &Uid, now: u64) -> Vec<u8> {
         let n = nonce(s, now);
         let answer = device.answer(&[&n[..], &self.public()].concat());
-        let body = [&[VERSION][..], &self.public(), &n, &answer].concat();
-        s.reply("pk-login", &body, now, None)
+        self.brings(want, &answer, &n)
+    }
+
+    /// The passkey's `answer` over the nonce `n`, brought by this browser.
+    fn brings(&self, want: &Uid, answer: &[u8], n: &[u8]) -> Vec<u8> {
+        let mut body = [&[VERSION][..], want, &self.public(), answer, n].concat();
+        let host = b8(self.host.as_bytes());
+        let sig = self.key.sign(&[tag::PK_LOGIN, &host, &body].concat());
+        body.extend(sig.to_bytes());
+        body
+    }
+
+    /// As [`Browser::ask`], for what is the account's of whoever is
+    /// logged in here.
+    fn mine(&self, s: &mut Service, verb: &str, tag: &[u8], before: &[u8], now: u64) -> Answer {
+        self.ask(s, verb, tag, &[before, &[0; 16]].concat(), now)
     }
 
     fn ask(&self, s: &mut Service, verb: &str, tag: &[u8], before: &[u8], now: u64) -> Answer {
@@ -213,16 +233,16 @@ impl Browser {
     }
 
     fn add(&self, s: &mut Service, device: &Device, now: u64) -> Answer {
-        self.ask(s, "pk-add", tag::PK_ADD, &device.public(), now)
+        self.mine(s, "pk-add", tag::PK_ADD, &device.public(), now)
     }
 
     fn list(&self, s: &mut Service, now: u64) -> Answer {
-        self.ask(s, "pk-list", tag::PK_LIST, &[], now)
+        self.mine(s, "pk-list", tag::PK_LIST, &[], now)
     }
 
     fn remove(&self, s: &mut Service, what: u8, id: &[u8], now: u64) -> Answer {
         let before = [&[what], id].concat();
-        self.ask(s, "pk-remove", tag::PK_REMOVE, &before, now)
+        self.mine(s, "pk-remove", tag::PK_REMOVE, &before, now)
     }
 
     fn cert(&self, s: &mut Service, now: u64) -> Option<Vec<u8>> {
@@ -389,20 +409,24 @@ fn spec_7_2_11_nothing_but_the_persons_own_answer_opens_the_account() {
     let phone = Browser::at(HOST, 2);
     let n = nonce(s, NOW);
     let answer = own.answer(&[&n[..], &phone.public()].concat());
-    let theirs = [&[VERSION][..], &thief.public(), &n, &answer].concat();
+    let theirs = thief.brings(&[0; 16], &answer, &n);
     assert_eq!(s.reply("pk-login", &theirs, NOW, None).status, 403);
     let n = nonce(s, NOW);
     let answer = own.answer(&[&n[..], &phone.public()].concat());
-    let right = [&[VERSION][..], &phone.public(), &n, &answer].concat();
+    let right = phone.brings(&[0; 16], &answer, &n);
     assert_eq!(s.reply("pk-login", &right, NOW, None).status, 200);
     assert_eq!(s.reply("pk-login", &right, NOW, None).status, 403, "twice");
     // Not every byte of it can be changed, wherever.
     let n = nonce(s, NOW);
     let answer = own.answer(&[&n[..], &phone.public()].concat());
-    let right = [&[VERSION][..], &phone.public(), &n, &answer].concat();
-    for at in (33..right.len()).step_by(7) {
-        let mut wrong = right.clone();
+    let right = phone.brings(&[0; 16], &answer, &n);
+    // Signed by the browser as it is: what is tried is the passkey's answer.
+    let end = right.len() - 64;
+    for at in (49..end).step_by(7) {
+        let mut wrong = right[..end].to_vec();
         wrong[at] ^= 1;
+        let own = [tag::PK_LOGIN, &b8(HOST.as_bytes()), &wrong].concat();
+        wrong.extend(phone.key.sign(&own).to_bytes());
         let a = s.reply(
             "pk-login",
             &wrong,
@@ -436,7 +460,7 @@ fn spec_7_2_11_what_could_lock_the_person_out_asks_for_the_passkey_again() {
     assert_eq!(b.add(s, &more, later).status, 401);
     let first: [u8; 8] = Sha256::digest(b"1")[..8].try_into().unwrap();
     assert_eq!(b.remove(s, 0, &first, later).status, 401);
-    let gone = b.ask(s, "pk-delete", tag::PK_DELETE, &[], later);
+    let gone = b.mine(s, "pk-delete", tag::PK_DELETE, &[], later);
     assert_eq!(gone.status, 401);
     // With the passkey again it is as at first, in the same browser and
     // under the same pairing.
@@ -500,7 +524,7 @@ fn spec_7_2_11_the_person_sees_and_ends_what_is_open() {
     assert_eq!(eva.remove(s, 1, &mine, now).status, 200);
     assert!(last.who(s, now).is_some());
     // The account removed: nothing opens it, and nobody else gets the name.
-    let gone = last.ask(s, "pk-delete", tag::PK_DELETE, &[], now);
+    let gone = last.mine(s, "pk-delete", tag::PK_DELETE, &[], now);
     assert_eq!((gone.status, gone.body.len()), (200, 17));
     assert!(last.who(s, now).is_none());
     assert_eq!(last.login(s, &d, now).status, 403);
@@ -532,7 +556,7 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     made(s, "ada", &b, &d);
     let uid = b.who(s, NOW).unwrap().uid;
     let code = |s: &mut Service, now: u64| {
-        let a = b.ask(s, "pk-code", tag::PK_CODE, &[], now);
+        let a = b.mine(s, "pk-code", tag::PK_CODE, &[], now);
         assert_eq!(a.status, 200, "{}", said(&a));
         String::from_utf8(a.body[1..].to_vec()).unwrap()
     };
@@ -572,7 +596,7 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     let mut old = ada;
     let gone = client::renew(&mut T(s, NOW), &mut old, NOW / 1000);
     assert!(gone.is_err(), "the old identity was renewed");
-    let mut check = |s: &mut Service, who: &client::Identity| {
+    let check = |s: &mut Service, who: &client::Identity| {
         let n = client::challenge(&mut T(s, NOW)).unwrap();
         let a = who.assert(&format!("vy://{HOST}"), &n).unwrap();
         client::check(&mut T(s, NOW), &n, &a)
@@ -583,13 +607,13 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     assert_eq!(old_word.unwrap_err(), client::Failure::Wrong);
     assert!(client::login(&mut T(s, NOW), HOST, "ada", another, NOW / 1000).is_ok());
     assert_eq!(b.who(s, NOW).unwrap().uid, uid);
-    assert!(other.who(s, NOW).is_err(), "another browser is still in");
+    assert!(other.who(s, NOW).is_none(), "another browser is still in");
 
     // Five wrong ones end a code; ten minutes do; and it takes a login of
     // moments ago to get one.
     let (b, d) = (Browser::at(HOST, 32), Device::new(b"32"));
     made(s, "eva", &b, &d);
-    let ask = |s: &mut Service, now: u64| b.ask(s, "pk-code", tag::PK_CODE, &[], now);
+    let ask = |s: &mut Service, now: u64| b.mine(s, "pk-code", tag::PK_CODE, &[], now);
     let a = ask(s, NOW);
     let c = String::from_utf8(a.body[1..].to_vec()).unwrap();
     for _ in 0..5 {
@@ -605,7 +629,7 @@ fn spec_7_2_14_the_program_takes_an_account_with_a_code() {
     assert_eq!(b.login(s, &d, late).status, 200);
     let a = ask(s, late);
     let c = String::from_utf8(a.body[1..].to_vec()).unwrap();
-    let gone = b.ask(s, "pk-delete", tag::PK_DELETE, &[], late);
+    let gone = b.mine(s, "pk-delete", tag::PK_DELETE, &[], late);
     assert_eq!(gone.status, 200);
     assert!(take(s, &format!("eva+{c}"), late).is_err(), "removed");
 }
@@ -819,4 +843,68 @@ fn bodies_are_held_to_their_size() {
             assert!((400..500).contains(&a.status), "{verb} {n}: {}", said(&a));
         }
     }
+}
+
+/// Granskning 0206, fynd 2 and 9: a login that is to be one account's is
+/// not another's passkey's, a request for one account does nothing with
+/// another's, and nobody logs in a browser but itself.
+#[test]
+fn review_0206_a_page_of_one_account_is_not_another_s() {
+    let s = &mut home();
+    let (b, d) = (Browser::at(HOST, 61), Device::new(b"61"));
+    let (bo, bos) = (Browser::at(HOST, 62), Device::new(b"62"));
+    let ada = made(s, "ada", &b, &d);
+    let bo_ek = made(s, "bo_ek", &bo, &bos);
+    // Ada's page asks for her passkey again and is answered with Bo's.
+    let body = b.login_as(s, &bos, &ada, NOW);
+    let a = s.reply("pk-login", &body, NOW, None);
+    assert_eq!(a.status, 409, "{}", said(&a));
+    assert_eq!(b.who(s, NOW).unwrap().uid, ada, "still Ada's");
+    let body = b.login_as(s, &d, &ada, NOW);
+    assert_eq!(s.reply("pk-login", &body, NOW, None).status, 200);
+    // Somebody logged in there in another tab.
+    assert_eq!(b.login(s, &bos, NOW).status, 200);
+    for (verb, tag, before) in [
+        ("pk-delete", tag::PK_DELETE, vec![]),
+        ("pk-list", tag::PK_LIST, vec![]),
+        ("pk-remove", tag::PK_REMOVE, vec![0; 9]),
+        ("pk-add", tag::PK_ADD, Device::new(b"63").public()),
+    ] {
+        let a = b.ask(s, verb, tag, &[&before[..], &ada].concat(), NOW);
+        assert_eq!(a.status, 412, "{verb}: {}", said(&a));
+    }
+    let a = b.ask(s, "pk-delete", tag::PK_DELETE, &bo_ek, NOW);
+    assert_eq!((a.status, &a.body[1..17]), (200, &bo_ek[..]));
+
+    // A login another key has signed, and one with no signature.
+    let mut body = b.login_as(s, &d, &ada, NOW);
+    let end = body.len() - 64;
+    let forged = bo
+        .key
+        .sign(&[tag::PK_LOGIN, &b8(HOST.as_bytes()), &body[..end]].concat());
+    body[end..].copy_from_slice(&forged.to_bytes());
+    assert_eq!(s.reply("pk-login", &body, NOW, None).status, 403);
+    assert_eq!(s.reply("pk-login", &body[..end], NOW, None).status, 400);
+}
+
+/// Granskning 0206, fynd 7: an address that has made its accounts for the
+/// day is told so before anybody makes a passkey for one more.
+#[test]
+fn review_0206_an_address_with_its_accounts_is_told_before_the_passkey() {
+    let s = &mut home();
+    let from = Some(IpAddr::from([10, 1, 2, 3]));
+    let most = limits().registers_per_address_day;
+    for n in 0..most as u8 {
+        let (b, d) = (Browser::at(HOST, 100 + n), Device::new(&[n, 1]));
+        let name = format!("namn_{n}");
+        assert_eq!(b.name(s, &name, NOW, from).status, 200);
+        let (named, device) = (b8(name.as_bytes()), d.public());
+        let body = b.signed(s, tag::PK_REGISTER, &named, &device, NOW);
+        assert_eq!(s.reply("pk-register", &body, NOW, from).status, 200);
+    }
+    let b = Browser::at(HOST, 90);
+    assert_eq!(b.name(s, "en_till", NOW, from).status, 429);
+    let other = Some(IpAddr::from([10, 1, 9, 3]));
+    assert_eq!(b.name(s, "en_till", NOW, other).status, 200);
+    assert_eq!(b.name(s, "en_till", NOW + 86_400_000, from).status, 200);
 }

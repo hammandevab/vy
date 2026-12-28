@@ -331,7 +331,8 @@ impl Site {
                     .map(|p| {
                         json!({
                             "page": p.name,
-                            "address": self.sidor.addresses(&label, &p.name),
+                            "address": self.sidor.addresses(&label, &p.name).first(),
+                            "addresses": self.sidor.addresses(&label, &p.name),
                             "title": p.title,
                             "summary": p.summary,
                             "bytes": p.size,
@@ -346,7 +347,7 @@ impl Site {
                 };
                 let answer = json!({
                     "host": l.host,
-                    "address": self.sidor.addresses(&label, ""),
+                    "address": self.sidor.addresses(&label, "").first(),
                     "signing": signing,
                     "blocked": l.blocked,
                     "pages": pages,

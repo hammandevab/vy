@@ -20,7 +20,7 @@
 //! directory (`assistants`), so that the tokens hold across a restart. An
 //! account has at most [`MAX_ASSISTANTS`]. `publicera` lists them and
 //! removes one ([`Sidor::assistant_remove`]); "Börja om", a new password
-//! ([`Sidor::assistants_forget`]) and a removed account remove them all.
+//! ([`Sidor::new_password`]) and a removed account remove them all.
 //! A token of an assistant is taken nowhere but at the connector: not
 //! under `/_vy/bygg/`, `/_vy/sidor/`, `/_vy/keep/`, `/_vy/id/` or Brev's
 //! relay, which know only their own keys.
@@ -562,19 +562,34 @@ impl Sidor {
         true
     }
 
-    /// Remove every assistant of `uid`: a new password, "Börja om".
-    pub(crate) fn assistants_forget(&self, uid: &[u8; 16]) {
+    /// `uid` has a new password, which is what a person does who thinks
+    /// somebody else is them: every session, every publishing key and every
+    /// assistant of the account is out, whatever the disk says. `false`
+    /// when that could not be written down, so that they would be back
+    /// after a restart (granskning 0206, fynd 1 and 6).
+    pub(crate) fn new_password(&self, uid: &[u8; 16]) -> bool {
         let mut guard = self.inner();
         let Some(inner) = guard.as_mut() else {
-            return;
+            return true;
         };
-        if let Some(account) = inner.accounts.get_mut(uid) {
-            if account.assistants.is_empty() {
-                return;
-            }
-            account.assistants.clear();
-            inner.keep_assistants(*uid);
+        inner.tickets.retain(|_, t| t.uid != *uid);
+        let dir = inner.dir.clone();
+        let Some(account) = inner.accounts.get_mut(uid) else {
+            return true;
+        };
+        let tokens: Vec<[u8; 32]> = account.tokens.drain(..).map(|t| t.hash).collect();
+        let had = !account.assistants.is_empty();
+        account.assistants.clear();
+        let mut kept = tokens.is_empty() || super::write_account(&dir, uid, account).is_ok();
+        if had {
+            kept &= write(&dir, uid, &[]).is_ok()
+                || std::fs::remove_file(account_dir(&dir, uid).join("assistants")).is_ok();
         }
+        for hash in tokens {
+            inner.by_token.remove(&hash);
+        }
+        inner.unindex_assistants(uid);
+        kept
     }
 
     /// Every time of the assistants of `uid` `by_ms` earlier, for the

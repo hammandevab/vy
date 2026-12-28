@@ -66,7 +66,9 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
   är låset webbläsarens igen och raden på sin plats.
 - **Ljudets märke** (SPEC-F.2.8) står i hörnet när raden är dold, och tystar sidan därifrån.
 - **Lite text, på en knapp.** Sidan får skriva högst tio tecken på var och en av de fjorton knapparna, utan
-  styrtecken, som text och aldrig som HTML (`textContent`), på knappens vanliga plats och i dess form. Den
+  styrtecken och utan tecken som inte syns, vänder textens riktning eller staplas på ett annat, som text och
+  aldrig som HTML (`textContent`), på knappens vanliga plats och i dess form. Det som inte får plats klipps vid
+  knappens kant (`served.mjs` mäter det med tio W). Den
   kan inte flytta en knapp, göra en egen eller skriva utanför dem, och aldrig i raden, där allt som
   webbvisningen frågar står. Hörnets knapp är inte sidans och ritas alltid. En knapp som sidan har valt bort
   finns inte, så den kan inte tryckas av misstag.

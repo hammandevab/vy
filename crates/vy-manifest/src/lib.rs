@@ -1077,7 +1077,14 @@ mod tests {
                 r#"{"buttons": {"A": "Hoppa högt nu"}}"#,
                 "at most 10 characters",
             ),
-            (r#"{"buttons": {"A": "Hop\npa"}}"#, "control character"),
+            (r#"{"buttons": {"A": "Hop\npa"}}"#, "none that controls"),
+            // Turned, unseen, and stacked on the letter before.
+            (r#"{"buttons": {"A": "\u202eappoH"}}"#, "none that controls"),
+            (r#"{"buttons": {"A": "Hop\u200bpa"}}"#, "none that controls"),
+            (
+                r#"{"buttons": {"A": "A\u0336\u0336"}}"#,
+                "none that controls",
+            ),
         ] {
             game.touch = Some(touch(json));
             let said = game.validate(&wasm, &bytes);

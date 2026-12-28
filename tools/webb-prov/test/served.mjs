@@ -890,6 +890,26 @@ export async function servedViewer({ send, evaluate }) {
       `"${padsOn}" without a lock: the pad "${t6.pad}", the thumb PAD b over ${steers[2]}, and the next finger is the page's: it asks for the lock (POINTER_LOCK ${tb[6]})`);
     await lift(2);
     await lift(1);
+    // Granskning 0205, fynd 1: the widest text a page may write on the
+    // smallest button is cut at the button's edge, all around it.
+    const wide = await evaluate(`(() => {
+      const keys = [...document.querySelectorAll('#vy-pad .key')];
+      const key = keys.reduce((a, b) => (b.offsetWidth < a.offsetWidth ? b : a));
+      const was = [key.textContent, key.style.fontSize];
+      key.textContent = 'WWWWWWWWWW';
+      key.style.fontSize = '9px';
+      const r = key.getBoundingClientRect();
+      const words = document.createRange();
+      words.selectNodeContents(key);
+      const of = words.getBoundingClientRect();
+      const y = r.top + r.height / 2;
+      const seen = [r.left - 3, r.right + 3].map((x) => document.elementFromPoint(x, y) === key);
+      const inside = document.elementFromPoint(r.left + r.width / 2, y) === key;
+      [key.textContent, key.style.fontSize] = was;
+      return { button: r.width, text: of.width, seen, inside };
+    })()`);
+    check(wide.text > wide.button + 6 && wide.inside && !wide.seen.includes(true),
+      `ten W are ${Math.round(wide.text)} px on a button of ${Math.round(wide.button)}, and nothing of them is outside it`);
     // The window loses the focus under a short press: the lock ends with
     // b = 2, and the finger's lift is no click in the middle of the page.
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ id: 9, x: 480, y: 100 }] });

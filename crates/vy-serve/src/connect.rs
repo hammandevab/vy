@@ -5,13 +5,15 @@
 //!
 //! `POST /_vy/sidor/browser`: the version, what is asked (one byte), 16
 //! bytes that name something, a text with its length in one byte first,
-//! and then the browser's web key, a nonce of the ID service's and the
+//! the number of the account the page shows (412 when somebody else has
+//! logged in there since), and then the browser's web key, a nonce of the ID service's and the
 //! key's signature over it all ([`vy_id::tag::SITE`]). So every request is
 //! the browser's own and works once, and no other site's page can make one.
 //! What would let somebody who only borrows the computer stay in the
-//! account (approving an assistant, making a key) needs a browser that was
-//! logged in within ten minutes ([`vy_id::service::FRESH_S`]): 401
-//! otherwise, and the page asks for the passkey again.
+//! account (approving an assistant, making a key), and what cannot be
+//! undone (removing a page), needs a browser that was logged in within ten
+//! minutes ([`vy_id::service::FRESH_S`]): 401 otherwise, and the page asks
+//! for the passkey again.
 //!
 //! Approving is done in the browser that the assistant's own page was
 //! opened in, and that browser is sent on with the code, as an OAuth
@@ -36,6 +38,7 @@ const NEW_KEY: u8 = 4;
 const STATE: u8 = 5;
 const REMOVE_ASSISTANT: u8 = 6;
 const REMOVE_PAGE: u8 = 7;
+const REMOVE_KEY: u8 = 8;
 
 /// The most characters of a key's name.
 const LABEL: usize = 40;
@@ -72,14 +75,19 @@ impl Site {
             Ok((uid, name, fresh)) => (Who { uid, name }, fresh),
             Err(no) => return no,
         };
-        if matches!(what, ALLOW | NEW_KEY) && !fresh {
+        if matches!(what, ALLOW | NEW_KEY | REMOVE_PAGE) && !fresh {
             return text(401, "log in again first");
         }
         match what {
-            LOOK => match self.mcp.inner().asks(&arg, now) {
-                Some(client) => answer(&json!({ "client": client, "name": who.name })),
-                None => text(410, "the request is over: begin again in the assistant"),
-            },
+            LOOK => {
+                let mut inner = self.mcp.inner();
+                match (inner.asks(&arg, now), inner.callback(&arg)) {
+                    (Some(client), Some(at)) => {
+                        answer(&json!({ "client": client, "at": at, "name": who.name }))
+                    }
+                    _ => text(410, "the request is over: begin again in the assistant"),
+                }
+            }
             ALLOW => self.allow(&who, &arg, now),
             DENY => {
                 let Some(server) = self.mcp.server() else {
@@ -108,6 +116,14 @@ impl Site {
                     self.browser_state(&who, now)
                 } else {
                     text(404, "no such assistant")
+                }
+            }
+            REMOVE_KEY => {
+                let id: [u8; 8] = arg[..8].try_into().expect("8 of 16");
+                if self.sidor.key_remove(&who.uid, &id) {
+                    self.browser_state(&who, now)
+                } else {
+                    text(404, "no such key")
                 }
             }
             REMOVE_PAGE => {
@@ -162,6 +178,13 @@ impl Site {
                 })
             })
             .collect();
+        // Keys made in VyberWeb, on the page `publicera`: they publish too.
+        let keys: Vec<Value> = self
+            .sidor
+            .keys_of(&who.uid)
+            .iter()
+            .map(|(id, created, used)| json!({ "id": hex(id), "created": created, "used": used }))
+            .collect();
         let pages: Vec<Value> = self
             .sidor
             .listing(who)
@@ -181,6 +204,7 @@ impl Site {
             "may": self.sidor.refusal(&who.name).is_none(),
             "link": self.mcp.server().map(|s| s.resource()),
             "assistants": assistants,
+            "keys": keys,
             "pages": pages,
             "mine": self.sidor.addresses(&label, "").first(),
         }))

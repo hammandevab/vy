@@ -73,6 +73,11 @@ const RESERVED: &[&str] = &[
     "system",
     "vy",
     "vyid",
+    "vy_id",
+    "vyber",
+    "vyberweb",
+    "vyber_web",
+    "viberand",
 ];
 
 /// What a service allows.
@@ -335,6 +340,8 @@ pub struct Service {
     held_names: HashMap<String, passkey::Held>,
     /// The codes that give the program an account made in a browser.
     claims: HashMap<Uid, passkey::Claim>,
+    /// Whose password a `claim` has replaced ([`Service::replaced`]).
+    replaced: Vec<Uid>,
     /// Each address's `webb-wait`s this minute: a limit of their own, so
     /// that a browser waiting for its code takes nothing from what the
     /// address may ask of the service else.
@@ -432,6 +439,7 @@ impl Service {
             passkeys: Vec::new(),
             held_names: HashMap::new(),
             claims: HashMap::new(),
+            replaced: Vec::new(),
             waited: HashMap::new(),
             trusted: None,
             _lock: None,
@@ -793,7 +801,7 @@ impl Service {
             "webb-remove" => self.webb_remove(r, now),
             "pk-name" => self.pk_name(body, r, now, from),
             "pk-register" => self.pk_register(body, r, now, from),
-            "pk-login" => self.pk_login(r, now),
+            "pk-login" => self.pk_login(body, r, now),
             "pk-add" => self.pk_add(body, r, now),
             "pk-list" => self.pk_list(body, r, now),
             "pk-remove" => self.pk_remove(body, r, now),
@@ -1230,6 +1238,25 @@ impl Service {
             return Err(refuse(403, "the nonce does not hold"));
         }
         Ok(cert)
+    }
+
+    /// Whether `uid` had an account here that is removed: one whose number
+    /// and name are kept so that nobody gets them again. Of a number this
+    /// service has never given it says nothing.
+    pub fn removed_account(&self, uid: &Uid) -> bool {
+        self.trusted.is_none() && self.accounts.get(uid).is_some_and(|a| a.live.is_none())
+    }
+
+    /// Whether `assertion` says it is a browser's: its certificate names
+    /// this service's web host ([`Service::webb_host`]) and not the service.
+    /// Whether it holds is [`Service::reply`]'s to say.
+    pub fn is_a_browsers(&self, assertion: &[u8]) -> bool {
+        let cert = assertion.strip_prefix(b"VYA1").and_then(|rest| {
+            let (len, rest) = rest.split_first_chunk::<2>()?;
+            rest.get(..usize::from(u16::from_le_bytes(*len)))
+        });
+        cert.and_then(|c| Cert::parse(c).ok())
+            .is_some_and(|(cert, _, _)| cert.issuer == self.webb_host())
     }
 }
 

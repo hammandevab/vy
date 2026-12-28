@@ -930,6 +930,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
         "vy-webb-worker.mjs",
         "vy-webb-gl.mjs",
         "webb.css",
+        "konto.mjs",
+        "konto.css",
+        "bygg.mjs",
     ] {
         std::fs::write(dir.join("tools/webb-prov/web").join(f), f).unwrap();
     }
@@ -987,6 +990,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     files.sort();
     let all = [
         "LICENSE-SADIE-II.txt",
+        "bygg.mjs",
+        "konto.css",
+        "konto.mjs",
         "viewer.mjs",
         "vy-webb-gl.mjs",
         "vy-webb-worker.mjs",
@@ -1136,11 +1142,13 @@ fn the_windows_test_build_tries_vy_id_and_ships_no_key() {
 fn the_windows_test_build_is_published_as_a_pre_release_with_no_key() {
     let text = workflow("windows-prov.yml");
     let all = code(&text);
-    assert_eq!(jobs(&text), ["prov", "publicera"]);
+    // Nothing is published before the installer has been run on Windows.
+    let names = ["prov", "installerare", "prova-installeraren", "publicera"];
+    assert_eq!(jobs(&text), names);
     let (_, publish) = all
         .split_once("\n  publicera:\n")
         .expect("the job publicera");
-    assert!(publish.contains("needs: prov"));
+    assert!(publish.contains("needs: [prov, prova-installeraren]"));
     assert!(publish.contains("if: github.ref == 'refs/heads/main'"));
     assert!(publish.contains("contents: write"));
     // The workflow as a whole reads only; the build job writes nothing.

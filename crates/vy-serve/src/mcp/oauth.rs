@@ -955,6 +955,17 @@ impl Inner {
         Some(self.client_of(handle, now)?.0)
     }
 
+    /// Where on that host its answer goes: what tells the assistant itself
+    /// from another page of its host's (granskning 0206, fynd 12).
+    pub(crate) fn callback(&self, handle: &[u8; 16]) -> Option<String> {
+        let uri = &self.pending.get(handle)?.redirect;
+        let (_, rest) = uri.split_once("://")?;
+        Some(
+            rest.find('/')
+                .map_or(String::new(), |at| rest[at..].to_string()),
+        )
+    }
+
     /// That, and the client's id.
     pub(crate) fn client_of(&mut self, handle: &[u8; 16], now: u64) -> Option<(String, String)> {
         self.prune(now);
