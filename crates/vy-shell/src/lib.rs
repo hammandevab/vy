@@ -394,7 +394,16 @@ mod tests {
             Vec::<String>::new(),
             "the ABI crate stands alone"
         );
-        assert_eq!(deps("vy-sdk"), vec!["vy-abi"], "the SDK sees only the ABI");
+        assert_eq!(
+            deps("vy-sdk"),
+            vec!["vy-abi", "vy-rules"],
+            "the SDK sees only the ABI and the rules' own crate"
+        );
+        assert_eq!(
+            deps("vy-rules"),
+            Vec::<String>::new(),
+            "a game's rules know nothing of Vy: a server runs them"
+        );
         assert!(!deps("vy-render").contains(&"vy-runtime".to_string()));
     }
 

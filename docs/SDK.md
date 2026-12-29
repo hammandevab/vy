@@ -789,6 +789,97 @@ något eget att trycka på medan man spelar. Spelet får samma
 händelse som av en riktig handkontroll, så ingen kod behövs. Utan `touch` ritas alla fjorton. Fältet kräver
 ABI 1.9, och en klient som är äldre än det säger nej till sidan (SPEC-8.1.2).
 
+### Ladda utan att räkna: `store` och `load`
+
+Ett spel med flera platser når två gränser: 8 ms per frame och 64 MiB modeller. `vy_sdk::store` håller reda på båda för
+kroppar ur `vy-dev import`:
+
+```rust
+use vy_sdk::{load::ALL, store::{Store, Ware}};
+
+const TOWN: u32 = 0;
+const CAVE: u32 = 1;
+static WARES: [Ware; 3] = [
+    Ware::file("hero", HERO_VYT, HERO_PNG, ALL),          // behövs överallt
+    Ware::file("house", HOUSE_VYT, HOUSE_PNG, 1 << TOWN),
+    Ware::file("rock", ROCK_VYT, ROCK_PNG, 1 << CAVE),
+];
+// I init: store: Store::new(&WARES)
+```
+
+- `store.goes(plats)` säger var man är. `store.frame(använt)` gör så mycket som framen rymmer och svarar vad den nu har tagit
+  på sig, `is_there()` om allt är framme och `share()` hur långt det är kvar, 0 till 1.
+- `store.body("hero")` ger kroppen när den är läst. `Figure::of`, `Crowd::of` och `Things::of` gör något av den, och det
+  gäller så länge sidan lever: medan kroppen är undanlagd ritas inget, och sedan ritas den som förut.
+- `store.ahead(plats, använt)` laddar nästa plats medan man spelar, om det finns plats, och släpper aldrig något för den.
+- Svara på `Event::Budget` med `store.too_much()`.
+- `m3::held()` är hur många byte modeller klienten håller just nu, dina egna också.
+
+Det sidan bygger själv blir arbeten i `vy_sdk::load::Loader`: `Job::file` och `Job::model` med namn, platser och vad de görs
+av. Vikterna mäts ur en körning av sidan, byggd med tillvalet `spans`:
+
+```sh
+vy-cli conformance --frames ut.jsonl ladda
+vy-cli weigh ut.jsonl --out src/weights.rs
+```
+
+I varje frame säger sidan först vad den redan har tagit på sig, `loader.begins(ritat)`, och frågar sedan `loader.next(plats, ..)` tills
+det är slut. En frame kommer alltid ett steg på vägen, hur mycket sidan än ritar, och aldrig två i rad över budgeten. Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör laddningen längre men stoppar aldrig sidan. Lägg ett
+prov som säger att `loader.unweighed()` och `loader.too_heavy()` är tomma innan du ger ut. Talen bakom står i
+`docs/notes/laddaren.md`.
+
+### Ensam eller flera vid samma bord: `Rules` och `Table`
+
+Reglerna är en egen crate, `no_std`, som bara beror på `vy-rules`. Sidan och servern kör samma kod.
+
+```rust
+// rules/src/lib.rs
+use vy_rules::{room::Rules, walk::{Ask as Step, Gait, Walker}, wire};
+
+pub struct Game;
+#[derive(Clone, Debug, Default)]
+pub struct World { pub heroes: [Walker; 4], pub here: [bool; 4], pub count: u32, pub happened: Vec<(u32, What)> }
+wire!(struct World { heroes, here, count, happened });
+// Ask är vad en spelare ber om i ett steg, Order det man ber om en gång.
+
+impl Rules<4> for Game {
+    const VERSION: u8 = 1; // höj den när ett steg eller en struct ändras
+    // opens, step, joins, leaves, does, held, both, count, news
+}
+```
+
+```rust
+// room/src/lib.rs, en cdylib: hela regelmodulen
+vy_rules::room!(rules::Game, 4);
+```
+
+```rust
+// Sidan
+let table = Table::<Game, 4>::new("mitt-spel");   // man är ensam härifrån
+self.table.joins("", b"Bo")?;                     // tills man vill ha sällskap: ett öppet rum, eller en kod
+self.table.frame(dt, false, |_| self.asks());     // steg i 60 Hz, och allt som går över nätet
+self.table.seat();                                // Alone, Joins, Plays, Waits eller Lost(varför)
+```
+
+- Manifestet ska be om `net` till sidans egen sajt. Adressen skrivs in i sidan när den ges ut (`vy_sdk::site::origin`).
+- `table.says_who()` i trycket på en knapp låter rummet veta vems konto det är. Servern kontrollerar det, och reglerna får det
+  i `Rules::knows`. Det kräver `identity`. Svarar tjänsten inte just då försöker bordet igen av sig självt.
+- `table.undone()` är beställningar som var på väg när platsen tappades. Ingen vet om rummet hann göra dem, så de görs inte
+  om av sig själva: titta i världen, eller fråga spelaren.
+- Det en sida frågar om är vad som helst som ryms i en `Ask`. Se till att inget av det ger ett tal som inte är ändligt eller
+  en lista utan slut: då kan ingen i rummet läsa världen. `vy_sdk::room::fits(&värld)` i ett prov säger ifrån, och säger också
+  när världen är större än de 64 KiB ett svar får vara.
+- Är det en hemlighet vad de andra trycker på sätter spelet `const TELLS_ASKS: bool = false`, tillsammans med sin egen `put_world`.
+- Medan en plats läses in: `table.frame(dt, true, …)`. Världen står still och man behåller sin plats i rummet.
+- `frame` ger tillbaka världen som den var när rummet har rättat gissningen. Låt det som flyttade sig glida dit med
+  `room::Slide`.
+- `vy_sdk::walk` är en kropp som går, glider längs väggar, kliver, hoppar och faller på en mark som du beskriver som höjder
+  (`Land`). Den ger samma bitar på båda sidor.
+- Inget i reglerna får vara maskinens eget: ta `vy_rules::math` för sinus och rot, slump ur världen, och aldrig en klocka.
+
+`vy-dev host` och `vy-serve` ger sidan rum när `<namn>.room.wasm` ligger bredvid `<namn>.vyp`
+(`docs/multiplayer/README.md`).
+
 ## 5. Determinism
 
 Samma modul, samma indata och samma fönster ger samma display list, byte för byte (SPEC-2.1.5).

@@ -180,8 +180,12 @@ fn native_tests_pass(project: &Path) {
 }
 
 /// Most bytes the starter page's module may be: it was 30 421 when the
-/// ceiling was set.
-const STARTER_MAX_BYTES: usize = 31_100;
+/// ceiling was first set and 30 973 before the rounding moved to `vy-rules`,
+/// which the page then carries as 31 135: the same code (the data is the
+/// same to the byte), with one small function fewer and its body in the
+/// places that called it, since the compiler weighs what comes out of
+/// another crate differently.
+const STARTER_MAX_BYTES: usize = 31_300;
 
 #[test]
 fn scaffold_builds_to_wasm_and_passes_check_abi() {

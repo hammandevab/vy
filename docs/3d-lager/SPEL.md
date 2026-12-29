@@ -52,12 +52,26 @@ vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till
   bort omkring 1 000.
 - En figur med samma ledernas namn kan låna en annans klipp. Björnen i Ängen går med svärdsmannens steg.
 
-## 3. Laddningen: ett arbete per frame
+## 3. Laddningen: så mycket en frame rymmer, plats för plats
 
-En frame får kosta 8 000 000 bränsle, också medan sidan laddar. Läs därför en fil per frame, bygg en
-del av världen per frame, ta isär en figur per frame, ladda upp en del per frame och räkna ett ljud i
-bitar. `frame` i `modules/angen/src/lib.rs` är hela mönstret, och på omkring hundra frames är scenen
-klar.
+En frame får kosta 8 000 000 bränsle, också medan sidan laddar, och klienten håller högst 64 MiB modeller. Låt SDK:t hålla
+räkningen på båda:
+
+- **Kroppar ur `vy-dev import`** lägger du i ett förråd, `vy_sdk::store::Store`, med namn och vilka platser som behöver dem.
+  Förrådet läser och lämnar över så mycket varje frame rymmer, släpper det som bara andra platser behöver när det blir fullt,
+  och vet själv vad varje steg kostar. En `Figure` eller `Things` som är gjord av en kropp gäller så länge sidan lever.
+- **Det sidan bygger själv** (mark, murar, en egen fil) blir arbeten i `vy_sdk::load::Loader`. Vikterna mäter
+  `vy-cli weigh` ur en körning. Skriv dem aldrig för hand.
+
+```rust
+self.store.goes(CAVE);                       // någon går dit
+let spent = self.store.frame(0)?;            // varje frame: så mycket som ryms
+if !self.store.is_there() { return self.curtain(f, self.store.share()); }
+self.store.ahead(TOWN, spent + drawn)?;      // och medan man spelar: nästa plats i förväg
+```
+
+Ge en laddande frame inget annat att göra än ridån. Har sidan bara en plats och några få föremål räcker det gamla mönstret,
+ett arbete per frame: `frame` i `modules/angen/src/lib.rs`.
 
 ## 4. Figurerna
 

@@ -5,7 +5,7 @@
 # CI runs this on every platform next to tools/build_modules.sh.
 #
 # Last, a size ceiling for a page that has one-line text fields only (granskning 0014:7):
-# target/wasm/form.wasm, as tools/build_modules.sh built it, is at most 33 300 bytes; and one
+# target/wasm/form.wasm, as tools/build_modules.sh built it, is at most 33 500 bytes; and one
 # for Arena, the largest page, well under what a module may be (granskning 0099, fynd 5).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -32,7 +32,7 @@ done
 # compiler folds it and drops the multi-line half (wrapping, the vertical keys, the wheel, the
 # scroll bar). Nothing else says that it does, so the size of such a page is the check.
 form=target/wasm/form.wasm
-form_max=33300
+form_max=33500
 if [ ! -f "$form" ]; then
   printf 'error: %s is missing; run tools/build_modules.sh first\n' "$form" >&2
   status=1

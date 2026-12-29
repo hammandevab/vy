@@ -126,6 +126,8 @@ const RESERVED: &[&str] = &[
     "vy_sdk",
     "vy-abi",
     "vy_abi",
+    "vy-rules",
+    "vy_rules",
     "con",
     "prn",
     "aux",

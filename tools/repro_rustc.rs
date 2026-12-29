@@ -2,7 +2,7 @@
 //! same commit gives the same `.wasm` bytes in any checkout (SPEC-9.7.1).
 //!
 //! Every module is a cargo workspace of its own, which makes `crates/vy-sdk`
-//! and `crates/vy-abi` path dependencies outside the workspace, and for those
+//! `crates/vy-rules` and `crates/vy-abi` path dependencies outside the workspace, and for those
 //! cargo hashes the absolute path of the package into `-C metadata`. That value
 //! is the crate's StableCrateId: it is part of every symbol name, and rustc
 //! orders the SDK's generic functions instantiated in a module by symbol name,

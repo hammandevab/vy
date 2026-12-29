@@ -199,6 +199,13 @@ impl Part<'_> {
         }
     }
 
+    /// The bytes it takes with the client when it is uploaded, the `len`
+    /// SPEC-D.4.4 counts.
+    pub fn bytes(&self) -> usize {
+        // A skin has a word more in its head and eight bytes more a vertex.
+        self.model.len() + self.skin_bytes.map_or(0, |s| s.len() + 4)
+    }
+
     /// Its vertices.
     pub fn vertices(&self) -> usize {
         u32::from_le_bytes(self.model[..4].try_into().unwrap()) as usize
@@ -240,6 +247,17 @@ fn f32_at(b: &[u8], i: usize) -> f32 {
     f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap())
 }
 
+/// Whether every number in `b` is one. By its bits: all of a number's
+/// exponent is set in those that are infinite or none.
+fn finite(b: &[u8]) -> bool {
+    let mut bad = false;
+    for b in b.as_chunks::<4>().0 {
+        let v = u32::from_le_bytes(*b);
+        bad |= v & 0x7F80_0000 == 0x7F80_0000;
+    }
+    !bad
+}
+
 impl Channel<'_> {
     /// Number of keys.
     pub fn keys(&self) -> usize {
@@ -261,8 +279,9 @@ impl Channel<'_> {
         let w = self.width();
         let value = |k: usize| -> [f32; 4] {
             let mut v = [0.0, 0.0, 0.0, 1.0];
-            for (i, x) in v.iter_mut().take(w).enumerate() {
-                *x = f32_at(self.values, k * w + i);
+            let key = &self.values[4 * k * w..][..4 * w];
+            for (x, b) in v.iter_mut().zip(key.as_chunks::<4>().0) {
+                *x = f32::from_le_bytes(*b);
             }
             v
         };
@@ -484,14 +503,27 @@ impl<'a> Asset<'a> {
             let skin_bytes = match skin {
                 Some(s) => {
                     let b = r.take(8 * n)?;
-                    let joints = a.skins[s as usize].joints.len();
-                    for v in b.chunks_exact(8) {
-                        let sum: u32 = v[4..].iter().map(|&w| u32::from(w)).sum();
-                        if sum != 255 || v[..4].iter().any(|&j| j as usize >= joints) {
-                            return Err(AssetError(
-                                "a vertex whose weights do not sum to 255 or whose joint is not the skin's",
-                            ));
-                        }
+                    let joints = a.skins[s as usize].joints.len() as u32;
+                    // Eight bytes at a time and one answer for all: a
+                    // figure has ten thousand of them, and it is read in a
+                    // frame.
+                    let mut wrong = false;
+                    for v in b.as_chunks::<8>().0 {
+                        let v = u64::from_le_bytes(*v);
+                        let (j, w) = (v as u32, (v >> 32) as u32);
+                        let two = (w & 0x00FF_00FF) + (w >> 8 & 0x00FF_00FF);
+                        wrong |= (two & 0xFFFF) + (two >> 16) != 255;
+                        // Written out: a page is built small, and there a
+                        // loop of four stays a loop.
+                        wrong |= (j & 0xFF) >= joints;
+                        wrong |= (j >> 8 & 0xFF) >= joints;
+                        wrong |= (j >> 16 & 0xFF) >= joints;
+                        wrong |= (j >> 24) >= joints;
+                    }
+                    if wrong {
+                        return Err(AssetError(
+                            "a vertex whose weights do not sum to 255 or whose joint is not the skin's",
+                        ));
                     }
                     Some(b)
                 }
@@ -534,11 +566,17 @@ impl<'a> Asset<'a> {
                     keys.checked_mul(4 * width)
                         .ok_or(AssetError("too many keys"))?,
                 )?;
-                let finite = |b: &[u8]| (0..b.len() / 4).all(|i| f32_at(b, i).is_finite());
                 if !finite(times) || !finite(values) {
                     return Err(AssetError("a number that is not finite"));
                 }
-                if (1..keys).any(|i| f32_at(times, i) < f32_at(times, i - 1)) {
+                let mut last = f32::NEG_INFINITY;
+                let mut falls = false;
+                for b in times.as_chunks::<4>().0 {
+                    let t = f32::from_le_bytes(*b);
+                    falls |= t < last;
+                    last = t;
+                }
+                if falls {
                     return Err(AssetError("a channel whose times do not rise"));
                 }
                 clip.channels.push(Channel {

@@ -100,6 +100,9 @@ ett `now` som inte är mindre än det förra.
 | `room_info(now: i64) -> i64` | får saknas: vad rummet är nu, i spelets egna byte, för listan av rum (`list`); svaret är `ptr << 32 \| len`, högst 32 byte (`vy_room::MAX_INFO`). Arena räknar inte rummet vidare för den, så en lista kostar nästan inget |
 | `room_who(now: i64, slot: i32, ptr: i32, len: i32)` | får saknas: vem spelaren på platsen är, när servern har kontrollerat det: kontots nummer (16 byte) och efter det namnet (UTF-8). En gång för varje plats, efter `room_join` |
 
+Ett nytt spel skriver inte de här funktionerna själv: `vy_rules::room!(spelets regler, antal platser)` gör alla åtta, och
+`vy_sdk::table::Table` är sidans halva (guiden, "Ensam eller flera vid samma bord").
+
 Utan importer kan modulen inte nå klocka, slump, nät, disk eller någon annan sida. Allt den vet
 kommer genom anropen. Samma följd av anrop ger därför samma svar, byte för byte, på vilken server
 som helst (princip 5). Testet `the_module_on_a_server_and_the_rules_at_home_give_the_same_bytes`

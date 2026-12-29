@@ -8,6 +8,7 @@ pub mod bench;
 pub mod conformance;
 pub mod id;
 pub mod sound;
+pub mod weigh;
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::fs;

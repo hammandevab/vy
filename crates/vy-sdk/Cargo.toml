@@ -14,6 +14,7 @@ spans = []
 
 [dependencies]
 vy-abi.workspace = true
+vy-rules.workspace = true
 
 [lints.clippy]
 # The SDK is linked into every module; a missing doc is a missing contract.

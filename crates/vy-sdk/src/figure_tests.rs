@@ -159,7 +159,7 @@ fn djupet(name: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-fn scene() -> Scene {
+pub(crate) fn scene() -> Scene {
     Scene {
         view: Mesh::IDENTITY,
         focal: 100.0,
