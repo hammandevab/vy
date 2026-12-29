@@ -169,11 +169,11 @@ impl Drawing {
         Ok(())
     }
 
-    /// What it is called when it is left.
-    fn name(&self) -> &'static str {
+    /// What is said of it when it is left.
+    fn left(&self) -> &'static str {
         match self {
-            Drawing::Gl(_) => "GL",
-            Drawing::Own(_) => "the painter given",
+            Drawing::Gl(_) => "GL failed",
+            Drawing::Own(_) => "the painter given failed",
         }
     }
 
@@ -476,7 +476,7 @@ impl App {
         let left = self.gpu.take();
         let why = format!(
             "{} failed ({why})",
-            left.as_ref().map_or("GL", Drawing::name)
+            left.as_ref().map_or("GL failed", Drawing::left)
         );
         eprintln!("vy-shell: {why}; presenting on the CPU");
         if let Some(d) = left {
