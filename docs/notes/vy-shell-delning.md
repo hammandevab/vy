@@ -59,3 +59,6 @@ beroende.
 `crates/vy-shell/src/pace.rs` (16 999 byte) är nu `crates/vy-pace`, som inte beror på något: mätaren bakom
 "Bildtid" i devtools, och `PageDraw` och `Drawer`, som är det en tecknare svarar med. Den är oförändrad utom
 `#![deny(missing_docs)]` och en länk i dokumentationen, och `vy_shell::pace` är den. Inget nytt externt beroende.
+
+`vy-render` stod också nära taket. `layer_time.rs` (4 127 byte), som tar tiden på ett 3D-lager på grafikkortet, ligger
+därför i samma låda, och `vy_render::layer_time` är den.

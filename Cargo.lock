@@ -3578,6 +3578,7 @@ dependencies = [
  "vy-dl",
  "vy-gles",
  "vy-glsl",
+ "vy-pace",
  "vy-text",
 ]
 

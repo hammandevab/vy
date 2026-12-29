@@ -18,6 +18,8 @@
 //! every frame of a page that moves (granskning 0025:1).
 #![deny(missing_docs)]
 
+pub mod layer_time;
+
 use std::collections::VecDeque;
 use std::time::Duration;
 

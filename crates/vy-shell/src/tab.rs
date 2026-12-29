@@ -802,6 +802,18 @@ impl<T: IpcTransport> TabLoop<T> {
     }
 }
 
+/// A tab's own process, whole: what a program that opens the window
+/// ([`crate::window::run`]) does, and nothing before it, when its first
+/// argument is `--tab`. The OS sandbox comes before anything from the shell
+/// is read (SPEC-9.1.3); `name` begins the lines it says of it on stderr.
+pub fn process(name: &str) -> io::Result<()> {
+    let report = crate::sandbox::lockdown(crate::sandbox::Mode::from_env());
+    for w in &report.warnings {
+        eprintln!("{name} --tab: sandbox not applied: {w}");
+    }
+    main()
+}
+
 /// The `--tab` entry point: serve the parent over stdin and stdout.
 /// Stdout carries frames only; the parent reads nothing else from it. A
 /// tab process opens no file after its lockdown (SPEC-9.1.3): recording

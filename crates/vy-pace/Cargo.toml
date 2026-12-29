@@ -4,6 +4,6 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Where a frame's time goes in a Vy client's window"
+description = "Where a frame's time goes in a Vy client: in the window, and on the graphics card"
 
 [dependencies]

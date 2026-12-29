@@ -41,8 +41,8 @@ fn main() -> ExitCode {
         // The probe tries to read and start this executable: the same
         // image every self-spawn names (`process::self_exe`).
         let exe = vy_shell::process::self_exe().unwrap_or_default();
-        let report = vy_shell::sandbox::lockdown(vy_shell::sandbox::Mode::from_env());
         if probe {
+            let report = vy_shell::sandbox::lockdown(vy_shell::sandbox::Mode::from_env());
             let attempts = vy_shell::sandbox::probe(&exe);
             print!("{}", vy_shell::sandbox::probe_text(&report, &attempts));
             return if attempts.iter().all(|a| a.outcome.is_err()) {
@@ -51,10 +51,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             };
         }
-        for w in &report.warnings {
-            eprintln!("vy-shell --tab: sandbox not applied: {w}");
-        }
-        return match vy_shell::tab::main() {
+        return match vy_shell::tab::process("vy-shell") {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("vy-shell --tab: {e}");

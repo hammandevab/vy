@@ -394,11 +394,7 @@ pub(crate) fn guarded<T>(
             Err("the GL display offers no configuration".into())
         }
         Err(payload) => {
-            let said = payload
-                .downcast_ref::<&str>()
-                .map(|s| (*s).to_owned())
-                .or_else(|| payload.downcast_ref::<String>().cloned())
-                .unwrap_or_else(|| "no message".into());
+            let said = crate::window::said(&*payload);
             Err(format!("the GL {what} panicked: {said}"))
         }
     }
