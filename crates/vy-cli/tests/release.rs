@@ -384,11 +384,11 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // where the owner plays it with a test build of the client.
     // Brev needs ABI 1.8, under work too (SPEC appendix J and K), and
     // Däcket, Djupet, Hamnen and Ängen ABI 1.9 (SPEC appendix L), and
-    // Ljud i rymden ABI 1.10 (SPEC appendix M).
+    // Ljud i rymden and Kullen ABI 1.10 (SPEC appendix M).
     ahead.sort();
     assert_eq!(
         ahead,
-        ["angen", "arena", "brev", "dacket", "djupet", "hamnen", "ljud"]
+        ["angen", "arena", "brev", "dacket", "djupet", "hamnen", "kulle", "ljud"]
     );
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
