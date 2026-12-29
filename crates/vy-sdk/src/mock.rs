@@ -9,6 +9,8 @@
 //! wrapped greedily at word boundaries. Pixels are never produced; that is
 //! what `vy-cli render` and the conformance suite are for.
 
+mod crowds;
+
 use crate::app::App;
 use crate::error::VyError;
 use crate::frame::Frame;

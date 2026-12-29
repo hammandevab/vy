@@ -1,0 +1,10 @@
+[package]
+name = "kulle-rules"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Kullen's rules, the same to the bit in the page and in its room: no picture, no clock and no call to Vy"
+
+[dependencies]
+vy-rules = { path = "../../../crates/vy-rules" }

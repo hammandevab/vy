@@ -1,0 +1,11 @@
+# The pictures of the game: `vy-cli shots page.vyp shots.txt --out bilder`
+# name       window        what is done
+title        1280x800      until:Spela wait20
+title-tel    844x390@2     until:Spela wait20
+begins       1280x800      until:Spela tap:Spela wait40
+path         1280x800      until:Spela tap:Spela wait5 mouse:300,0 down:W wait110
+fight        1280x800      until:Spela tap:Spela wait5 mouse:235,0 down:W wait265 up:W wait20 press:E wait12 shot
+pause        1280x800      until:Spela tap:Spela wait30 press:escape wait3
+pause-tel    844x390@2     until:Spela tap:Spela wait30 press:escape wait3
+tel          844x390@2     until:Spela pad:START wait2 pad:left=0.3,-1 wait150
+upright      390x844@2     until:Spela tap:Spela wait30

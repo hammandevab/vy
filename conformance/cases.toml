@@ -11717,3 +11717,47 @@ events = [
   {kind = "pointer_up", x = 842, y = 120, after_frames = 2},
   {kind = "key_up", code = 7, after_frames = 20},
 ]
+
+# kulle: exempelspelet som spelmallen görs av (modules/kulle, `vy-dev new --game`) – en kulle, en svärdsman och tre
+# vakter, ritat genom 3D-lagret (ABI 1.10). Sidan läser sina två figurer, bygger kullen och räknar sina ljud under
+# de första 120 framesen; knappen Spela (eller Start på en handkontroll) börjar. Reglerna är en egen crate
+# (modules/kulle/rules), och samma tangenter ger samma strid.
+
+[[case]]
+name = "kulle-1280x800@1"
+module = "kulle"
+width = 1280
+height = 800
+scale = 1
+frames = 300
+semantic = "kulle"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/svardsman.vyt"},
+  {path = "modules/hamnen/res/skugga.vyt"},
+]
+events = [
+  {kind = "pointer_down", x = 640, y = 440, after_frames = 160},
+  {kind = "pointer_up", x = 640, y = 440, after_frames = 2},
+  {kind = "key_down", code = 26, after_frames = 10},
+  {kind = "key_down", code = 79, after_frames = 6},
+  {kind = "key_up", code = 79, after_frames = 13},
+]
+
+[[case]]
+name = "kulle-1280x800@1-start"
+module = "kulle"
+width = 1280
+height = 800
+scale = 1
+frames = 200
+semantic = "kulle-start"
+resources = [
+  {path = "modules/dacket/res/gnista.png", w = 64, h = 64},
+  {path = "modules/dacket/res/svardsman-0.png", w = 1024, h = 1024},
+  {path = "modules/hamnen/res/skugga-0.png", w = 512, h = 512},
+  {path = "modules/djupet/res/svardsman.vyt"},
+  {path = "modules/hamnen/res/skugga.vyt"},
+]

@@ -311,6 +311,17 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
         &self.world
     }
 
+    /// Makes the world as `f` leaves it, for a picture, a test or one who
+    /// tries the game out: life back, the next place, a guard beaten. Only
+    /// alone; false in a room, whose world is the room's.
+    pub fn alters(&mut self, f: impl FnOnce(&mut R::World)) -> bool {
+        let alone = matches!(self.state, State::Alone);
+        if alone {
+            f(&mut self.world);
+        }
+        alone
+    }
+
     /// The seat that is this player's.
     pub fn me(&self) -> usize {
         self.me
