@@ -205,6 +205,9 @@ djupbuffert, fyra prover per pixel, ljus, solens skuggor och dimma; sidan sorter
 - **Lagret räknas också mot bildens budget i pixlar** (SPEC-D.4.1; hur klienten räknar står i
   SPEC-9.3.3). Det som inte ryms ritas inte,
   och bilden räknas som för dyr.
+- **`m3::RawModel` är en `Model` vars hörn ligger som klienten läser dem** från början. Ta den för mark, murar och annat
+  stort som sidan bygger själv, och för att lägga många av samma modell i en (`RawModel::add`): samma byte ut, för en
+  bråkdel av bränslet.
 - **`m3::upload` tar modellens byte** som SPEC-D.5.1 lägger dem: `Model::to_bytes`, eller byte
   som sidan skriver själv. Att skriva dem direkt sparar en kopia, vilket märks när en värld om
   miljontals hörn byggs inom budget, som i `modules/hopp3d`.
@@ -780,7 +783,9 @@ manifestet vilka knappar ditt spel använder och vad som ska stå på dem, så s
 Bara de knappar du nämner ritas. Knapparna är `A`, `B`, `X`, `Y`, `LB`, `RB`, `SELECT`, `START`, `LS`, `RS`,
 `UP`, `DOWN`, `LEFT` och `RIGHT`, och texten är högst tio tecken; en tom text ger knappens eget tecken.
 De stora knapparna `A`, `B`, `X` och `Y` rymmer omkring sju tecken och de små omkring fem; det som inte får plats klipps.
-`"no_stick": true` tar bort spaken och `"no_look": true` att höger tumme vrider blicken. Spelet får samma
+`"no_stick": true` tar bort spaken och `"no_look": true` att höger tumme vrider blicken. Ett kort tryck bredvid
+knapparna är ett klick mitt i sidan, som av en låst mus; med `"taps": true` är det där fingret var, för ett spel som har
+något eget att trycka på medan man spelar. Spelet får samma
 händelse som av en riktig handkontroll, så ingen kod behövs. Utan `touch` ritas alla fjorton. Fältet kräver
 ABI 1.9, och en klient som är äldre än det säger nej till sidan (SPEC-8.1.2).
 
@@ -808,6 +813,32 @@ rad kostar mer än du tror. `vy-dev build` mäter de första framen och varnar i
   händelse) och återanvänd den.
 - Allokera inte obegränsat per frame: bygg inte strängar för tusentals rader, sätt tak på listor
   och fält (`with_max_len`).
+
+**Hur mycket som är kvar.** Varje bygge slutar med en rad om alla gränser en klient håller sidan till, och varnar
+när något har nått 85 %:
+
+```text
+room left: resources 147.7 of 192 MB (77 %), manifest 49.5 of 64 KB (78 %), module 5.1 of 8 MB (64 %), branches 117037 of 131072 (90 %), …
+warning: branches 117037 of 131072 (90 %); above it a client refuses the page (SPEC-9.3.9): …
+```
+
+En sida över en gräns vägras den dagen den kommer dit, och säger inget innan. Ta varningen när den kommer. Minnet,
+modellerna och framen är bara det som syntes i de första framen; har sidan fler platser än den första mäts de med
+raden nedan.
+
+**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl angen` skriver en rad JSON för varje frame i Ängens fall:
+bränsle, värdens del av det, levande modeller med deras byte och minnet. Samma fall ger samma tal till sista enheten, så
+två filer går att jämföra rad för rad. Vill du veta *vad* i framen som kostar, märk ut delarna:
+
+```rust
+vy_sdk::span!("gräset");
+self.grass.draw_seen(f, &sight)?;
+vy_sdk::span!("figurerna");
+```
+
+En del går från sitt `span!` till nästa, och alla tillsammans är framens bränsle. Märkena finns bara i ett bygge med
+SDK:ts tillval `spans` (`vy-sdk = { …, features = ["spans"] }`); utan det är de ingen kod alls, så de får stå kvar.
+Mät i det skarpa bygget (`--release`), för ett snabbt bygge är dyrare och ger falska larm.
 
 ## 7. Tillgänglighet
 

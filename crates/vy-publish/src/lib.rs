@@ -5,6 +5,9 @@
 //! call; `main.rs` is the command line over it.
 #![deny(missing_docs)]
 
+mod room;
+pub use room::{room_left, said as room_said, Limit, WARN_AT};
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 use vy_manifest::{
@@ -365,6 +368,12 @@ pub struct FrameCost {
     pub frame: String,
     /// Fuel it consumed, host work included (`vy_runtime::FrameStats::fuel`).
     pub fuel: u64,
+    /// The page's memory after it, in wasm pages of 64 KiB.
+    pub memory_pages: u64,
+    /// Its living models after it.
+    pub models: u32,
+    /// Their bytes, as SPEC-D.4.4 counts them.
+    pub model_bytes: u64,
 }
 
 /// The most lines [`try_frames`] gives of what went wrong.
@@ -439,6 +448,9 @@ pub fn try_frames(package: &Package) -> Result<(Vec<FrameCost>, Vec<String>), Bu
         let cost = FrameCost {
             frame: format!("frame {n} ({after})"),
             fuel,
+            memory_pages: rt.memory_pages(),
+            models: rt.models().0,
+            model_bytes: rt.models().1,
         };
         if fuel > vy_runtime::FRAME_BUDGET_FUEL {
             return Err(BuildError::OverBudget {
@@ -676,6 +688,52 @@ mod tests {
         assert_eq!(said[1], "itbroke");
         let fine = build(&draft(), module(), vec![], &key).unwrap();
         assert!(try_frames(&fine).unwrap().1.is_empty());
+    }
+
+    /// SPEC-9.3.9: a module just under the client's limit is warned of with
+    /// the functions to blame, and the numbers are those the client counts.
+    #[test]
+    fn room_left_is_what_the_client_counts() {
+        let key = SigningKey::from_seed(&SEED);
+        let branchy = |n: usize| {
+            wat::parse_str(format!(
+                r#"(module (memory (export "memory") 2)
+                (func $many (param i32) {})
+                (func (export "vy_init") (param i32 i32 i32 f32) (result i32) i32.const 0)
+                (func (export "vy_frame") (param i32) (result i32) i32.const 0)
+                (func (export "vy_event") (param i32 i32 i32 i32 i32) (result i32) i32.const 0)
+                (func (export "vy_resize") (param i32 i32 f32))
+                (func (export "vy_suspend") (result i32) i32.const 0)
+                (func (export "vy_alloc") (param i32) (result i32) i32.const 0))"#,
+                "(if (local.get 0) (then nop))".repeat(n)
+            ))
+            .unwrap()
+        };
+        let most = vy_runtime::compile_limit::MAX_FUNCTION_BRANCHES as usize;
+        let near = build(&draft(), branchy(most), vec![], &key).unwrap();
+        let (costs, _) = try_frames(&near).unwrap();
+        let limits = room_left(&near, &costs);
+        let of = |what: &str| limits.iter().find(|l| l.what == what).unwrap();
+        assert_eq!(of("branches in one function").used, most as u64);
+        assert_eq!(of("branches").used, most as u64);
+        assert_eq!(of("module").used, near.module.len() as u64);
+        assert_eq!(of("memory").used, 2);
+        assert_eq!(
+            of("frame").used,
+            costs.iter().map(|c| c.fuel).max().unwrap()
+        );
+        assert!(!limits.iter().any(|l| l.what.contains("models")));
+        let said = room_said(&limits);
+        let warned: Vec<&String> = said.iter().filter(|l| l.starts_with("warning: ")).collect();
+        assert_eq!(warned.len(), 1, "{said:?}");
+        assert!(warned[0].contains("branches in one function 4096 of 4096 (100 %)"));
+        assert!(warned[0].contains("many 4096"), "{warned:?}");
+        // One more, and the client refuses the page.
+        let over = build(&draft(), branchy(most + 1), vec![], &key).unwrap();
+        assert!(matches!(try_frames(&over), Err(BuildError::Run(_))));
+        assert!(room_left(&over, &[])
+            .iter()
+            .any(|l| l.what == "branches in one function" && l.percent() == 101));
     }
 
     /// SPEC-4.3.4: the build's check refuses a package whose module

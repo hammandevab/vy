@@ -1096,7 +1096,7 @@ mod tests {
         // The JSON form of a draft: every optional field, unknown fields
         // refused at any level, `min_size` is {w, h}.
         let d = Draft::from_json(&minimal_json(
-            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "later": 2, "touch": {"buttons": {"A": "Hoppa"}, "no_stick": true}, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
+            r##", "resources": [{"path": "a.png", "mime": "image/png", "w": 320, "h": 200}, {"path": "b.bin"}], "links": ["vy://x/"], "fallback": "# x", "min_size": {"w": 320, "h": 240}, "icon": 1, "source_url": "https://x/", "skeleton": 1, "later": 2, "touch": {"buttons": {"A": "Hoppa"}, "no_stick": true, "taps": true}, "embeds": ["vy://y/"], "next_key_id": "0123456789abcdef""##,
         ))
         .unwrap();
         assert_eq!((d.resources[0].w, d.resources[0].h), (Some(320), Some(200)));
@@ -1107,8 +1107,8 @@ mod tests {
         assert_eq!(d.later, Some(2));
         let t = d.touch.unwrap();
         assert_eq!(
-            (t.buttons["A"].as_str(), t.no_stick, t.no_look),
-            ("Hoppa", true, false)
+            (t.buttons["A"].as_str(), t.no_stick, t.no_look, t.taps),
+            ("Hoppa", true, false, true)
         );
         for bad in [
             r#", "colour": "blue""#,

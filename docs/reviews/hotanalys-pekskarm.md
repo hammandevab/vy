@@ -83,6 +83,21 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
   i webbläsaren för den sidan. Helskärm slår bara användaren på.
 - **CSP:n är oförändrad**, och inga nya filer serveras.
 
+## Helskärm och raden som ligger dold (SPEC-7.2.15)
+
+- **Vad en sida skulle vilja göra med det:** rita en egen rad som ser ut som webbläsarens eller sajtens, när ingen riktig
+  syns. Den kan inte ta sig till helskärm själv: bara webbvisningens egen knapp och webbläsarens F11 gör det.
+- **Vad som alltid syns:** webbvisningens knapp i hörnet när musen inte är låst, svagt men aldrig borta, i ett lager som
+  sidan inte kan rita över; och sajtens värd med orden om låset när den är det. Frågan om vem användaren är tar alltid fram
+  raden, och ett ja räknas som i SPEC-11.3.8.
+- **Escape.** Webbvisningen ber om tangenten bara i en helskärm som användaren gick till med knappen. Den släpper alltid
+  muslåset. Hålls den ned lämnar webbläsaren helskärmen, och det avgör webbläsaren själv. Sidan får aldrig den Escape som
+  släppte låset (SPEC-E.2.4).
+- **Vägen till ett annat fönster är aldrig sidans.** Tab, Alt, Meta och F-tangenterna bes det aldrig om: med Tab hade
+  webbläsaren i Windows tagit Alt+Tab.
+- **Var fingret trycker** får en sida veta bara när dess manifest ber om det (`taps`), och bara för ett kort tryck utanför
+  knapparna. Det är detsamma som ett klick utan lås redan säger.
+
 ## Test som bevisar begränsningen
 
 | Begränsning | Test |
@@ -98,6 +113,9 @@ ny capability. Skriven av byggagenten. Det som gäller handkontrollen i sig stå
 | Hörnets knapp överst, också över koden under låset | `served.mjs` |
 | En mus efter ett finger: låset och raden | `served.mjs` |
 | Ett finger som webbläsaren tar lyfter knappen | `pad.mjs` och `served.mjs` |
+| Vilka tangenter webbvisningen ber om, och aldrig dem till ett annat fönster | `pad.mjs`, SPEC-7.2.15 |
+| Raden, hörnet och orden om låset i helskärm, och Escape ur låset | `served.mjs` |
+| Var ett tryck är: mitt i sidan om sidan inte har bett om annat | `spec_7_2_10_a_tap_is_where_the_page_asked_for_it` och `served.mjs` |
 
 ## Vad som inte är prövat
 

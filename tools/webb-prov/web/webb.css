@@ -58,6 +58,7 @@ body[data-lock="held"] .brand,
 body[data-lock="held"] .name,
 body[data-lock="held"] .by,
 body[data-lock="held"] .exit,
+body[data-lock="held"] :is(#vy-full, #vy-pads),
 body[data-lock="held"] .open { display: none; }
 body[data-lock="held"] #vy-status {
   color: var(--ink);
@@ -227,9 +228,10 @@ body[data-state="loading"] .stuck {
   background: rgb(255 255 255 / .22);
   border: 1.5px solid rgb(255 255 255 / .5);
 }
-/* The corner, on a telephone in play: out of the lock, and the sound. */
+/* The corner, on a telephone in play and on the whole screen: out of the
+   lock or to the row, the whole screen, and the sound. */
 #vy-corner { display: none; }
-body[data-phone="1"] #vy-corner {
+body:is([data-phone="1"], [data-full="1"]) #vy-corner {
   position: absolute;
   z-index: 3;
   left: calc(8px + env(safe-area-inset-left, 0px));
@@ -249,9 +251,21 @@ body[data-phone="1"] #vy-corner {
 }
 #vy-corner button[hidden] { display: none; }
 #vy-corner #vy-menu { font-size: 20px; }
+#vy-corner #vy-whole { font-size: 18px; }
+/* At a computer (SPEC-7.2.15) it is small and faint until the pointer is
+   there, and never gone: it is the web view's own on a screen that is
+   otherwise all the page's. */
+body[data-full="1"]:not([data-phone="1"]) #vy-corner { opacity: .4; }
+body[data-full="1"]:not([data-phone="1"]) #vy-corner:is(:hover, :focus-within),
+body[data-full="1"][data-row="1"]:not([data-phone="1"]) #vy-corner { opacity: 1; }
+body[data-full="1"]:not([data-phone="1"]) #vy-corner button { min-width: 32px; height: 28px; font-size: 15px; }
+/* While the mouse is locked there it cannot be pressed: in its place, over
+   the page's upper edge, a line with the site, the lock and the way out
+   (SPEC-E.2.5), and the mark of a page that sounds (SPEC-F.2.8). */
+body[data-full="1"][data-lock="held"] #vy-corner { display: none; }
 /* The page has the whole screen then, and the row lies over it when it is
    asked for, asks something itself, or says that the page has stopped. */
-body[data-phone="1"] {
+body:is([data-phone="1"], [data-full="1"]) {
   grid-template-rows: minmax(0, 1fr);
   position: fixed;
   inset: 0;
@@ -259,12 +273,12 @@ body[data-phone="1"] {
   overscroll-behavior: none;
   touch-action: none;
 }
-body[data-phone="1"] main { background: #000; }
-body[data-phone="1"] .bar { display: none; }
-body[data-phone="1"][data-row="1"] .bar,
-body[data-phone="1"][data-asking="1"] .bar,
-body[data-phone="1"][data-state="failed"] .bar,
-body[data-phone="1"][data-state="stopped"] .bar {
+body:is([data-phone="1"], [data-full="1"]) main { background: #000; }
+body:is([data-phone="1"], [data-full="1"]) .bar { display: none; }
+body:is([data-phone="1"], [data-full="1"])[data-row="1"] .bar,
+body:is([data-phone="1"], [data-full="1"])[data-asking="1"] .bar,
+body:is([data-phone="1"], [data-full="1"])[data-state="failed"] .bar,
+body:is([data-phone="1"], [data-full="1"])[data-state="stopped"] .bar {
   display: flex;
   position: absolute;
   z-index: 4;
@@ -274,16 +288,37 @@ body[data-phone="1"][data-state="stopped"] .bar {
   padding-left: calc(64px + env(safe-area-inset-left, 0px));
   background: var(--paper);
 }
-body[data-phone="1"][data-row="1"] .bar { overflow-x: auto; touch-action: pan-x; }
+body:is([data-phone="1"], [data-full="1"])[data-row="1"] .bar { overflow-x: auto; touch-action: pan-x; }
+body[data-full="1"][data-lock="held"] .bar {
+  display: flex;
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 100%;
+  height: auto;
+  gap: .6rem;
+  padding: .2rem .7rem;
+  border: 0;
+  border-radius: 0 0 8px 8px;
+  background: rgb(20 20 18 / .66);
+  font-size: 12.5px;
+  pointer-events: none;
+}
+body[data-full="1"][data-lock="held"] .bar > :not(#vy-status, #vy-sound) { display: none; }
+body[data-full="1"][data-lock="held"] #vy-status { color: #fff; font-weight: 600; }
+body[data-full="1"][data-lock="held"] #vy-sound { padding: 0 .4rem; font-size: 12px; }
 /* The corner is over it, so that the way out of the lock never is under it. */
-body[data-phone="1"]:is([data-row="1"], [data-asking="1"]) #vy-corner { z-index: 5; }
-body[data-phone="1"]:is([data-row="1"], [data-asking="1"]) #vy-menu {
+body:is([data-phone="1"], [data-full="1"]):is([data-row="1"], [data-asking="1"]) #vy-corner { z-index: 5; }
+body:is([data-phone="1"], [data-full="1"]):is([data-row="1"], [data-asking="1"]) #vy-menu {
   color: var(--ink);
   background: var(--paper);
   border-color: var(--rule);
 }
-body[data-phone="1"]:is([data-row="1"], [data-asking="1"]) #vy-quiet { display: none; }
-body[data-phone="1"] .brand, body[data-phone="1"] .exit { display: none; }
+body:is([data-phone="1"], [data-full="1"]):is([data-row="1"], [data-asking="1"]) :is(#vy-quiet, #vy-whole) { display: none; }
+body:is([data-phone="1"], [data-full="1"]) .brand, body:is([data-phone="1"], [data-full="1"]) .exit { display: none; }
 #vy-pads, #vy-full, #vy-turn button {
   flex-shrink: 0;
   font: inherit;
@@ -312,5 +347,5 @@ body[data-phone="1"] .brand, body[data-phone="1"] .exit { display: none; }
     background: var(--paper);
     border-bottom: 1px solid var(--rule);
   }
-  body[data-phone="1"] #vy-turn { top: calc(54px + env(safe-area-inset-top, 0px)); }
+  body:is([data-phone="1"], [data-full="1"]) #vy-turn { top: calc(54px + env(safe-area-inset-top, 0px)); }
 }

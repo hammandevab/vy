@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use vy_manifest::parse_key_file;
 use vy_publish::{
-    build, inspect, keygen, load_resources, read_key, try_frames, write_key, BuildError,
-    SignatureStatus,
+    build, inspect, keygen, load_resources, read_key, room_left, room_said, try_frames, write_key,
+    BuildError, SignatureStatus,
 };
 
 fn usage() -> ExitCode {
@@ -184,6 +184,13 @@ fn cmd_build(args: &[String]) -> Result<ExitCode, String> {
                 costs.len(),
                 vy_runtime::FRAME_BUDGET_FUEL
             );
+            for line in room_said(&room_left(&package, &costs)) {
+                if line.starts_with("warning: ") {
+                    eprintln!("{line}");
+                } else {
+                    println!("{line}");
+                }
+            }
         }
         Err(e @ BuildError::OverBudget { .. }) if a.value("allow-slow").is_some() => {
             eprintln!("warning: {e}");

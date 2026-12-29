@@ -42,7 +42,7 @@ import {
   openWorkerParts, readCapped, physical, Stopped, OverBudget,
   MAX_MANIFEST_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
   textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, YES_AFTER_MS,
-  PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, padParts, signSize, touchPad, finePixels,
+  PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, padParts, signSize, touchPad, finePixels, chordOf, keysToKeep,
 } from './vy-webb.mjs';
 
 /** The media type of a page's bare manifest (SPEC-7.2.1). */
@@ -66,6 +66,8 @@ const MAX_PIXELS = 1_600_000;
 const TOUCH_PIXELS = [1_100_000, 800_000, 560_000, 400_000];
 /** So long a tap on the view is held down for the page. */
 const CLICK_MS = 60;
+/** So long the row stands before it goes away on a telephone (SPEC-7.2.10). */
+const ROW_READ_MS = 4000;
 /** The drawn view turns by so much of a mouse's way for each pixel a finger goes. */
 const FINGER_TURNS = 2.6;
 /** How long a page rests after its forced vy_suspend (SPEC-11.3.10). */
@@ -328,6 +330,7 @@ async function main() {
     page.close();
     // A page that has stopped holds no lock and plays nothing (SPEC-E.2.4, SPEC-F.2.6).
     if (document.pointerLockElement === canvas) document.exitPointerLock();
+    lockAway();
     padAway();
     silenceAll();
     const why = e instanceof Stopped ? 'den svarade inte i tid och stoppades'
@@ -339,6 +342,8 @@ async function main() {
   const send = (p) => p.catch(stop);
   // Set with the sound below; until then there is nothing to silence.
   let silenceAll = () => {};
+  // With the mouse lock: a page that has stopped holds none, whatever the browser says after.
+  let lockAway = () => {};
   // And with the drawn gamepad: until then it is not there.
   let padAway = () => {};
 
@@ -539,8 +544,29 @@ async function main() {
   let keysUsed = false;
   const lockRow = () => {
     const locked = rules.held() && !ownLock;
-    say(locked ? 'Musen är låst. Escape släpper den.' : rowText, 'running');
+    // On the whole screen these words are all there is of the browser and
+    // the row, so they say whose page it is too (SPEC-7.2.15).
+    const whose = document.body.dataset.full === '1' ? `${location.host}: ` : '';
+    say(locked ? `${whose}Musen är låst. Escape släpper den.` : rowText, 'running');
     document.body.dataset.lock = locked ? 'held' : '';
+    keepKeys();
+  };
+  /** The keys of the whole screen, as the lock is now (keysToKeep). F11 is the browser's own and gives none. */
+  let kept = '';
+  const keepKeys = () => {
+    // While the row asks something the keys are the browser's again, and so
+    // they are when the page has stopped.
+    const locked = rules.held() && !ownLock && document.body.dataset.asking !== '1';
+    const keys = stopped ? null : keysToKeep({ whole: document.fullscreenElement !== null, locked });
+    if (kept === String(keys)) return;
+    kept = String(keys);
+    if (keys) navigator.keyboard?.lock?.(keys)?.catch(() => {});
+    else navigator.keyboard?.unlock?.();
+  };
+  lockAway = () => {
+    if (rules.held()) rules.released(true, false);
+    document.body.dataset.lock = '';
+    keepKeys();
   };
   const refuse = (why) => {
     rules.refused();
@@ -873,6 +899,7 @@ async function main() {
     });
     document.body.dataset.asking = '1';
     document.body.dataset.lock = '';
+    keepKeys();
     canvas.dataset.idState = 'asking';
     rowText = `${idHost} vill veta vem du är. Den får ditt namn (${who?.name ?? '?'}), ditt kontonummer och din ID-tjänst (${idHost}).`;
     say(rowText, 'running');
@@ -1025,14 +1052,15 @@ async function main() {
     if (audioGesture('pointerup', e)) audio.gesture();
     // The lock may have ended under the finger: then it is no click.
     if (what !== 'tap' || !ownLock) return;
-    // A tap where the view is turned is a click, as one of a locked mouse.
+    // A tap where the view is turned is a click, as one of a locked mouse;
+    // the core says where, as the page's manifest has it.
     idr.pressed(clock());
-    const click = { x: 0.5 * canvas.clientWidth, y: 0.5 * canvas.clientHeight, button: 0 };
-    const given = page.pointer('down', { ...click, ms: clock() });
+    const [, x, y] = finger(e);
+    const given = page.tap(true, { x, y, ms: clock() });
     rules.pressed(clock(), given);
     send(given);
     setTimeout(() => {
-      if (!stopped) send(page.pointer('up', { ...click, ms: clock() }));
+      if (!stopped) send(page.tap(false, { x, y, ms: clock() }));
     }, CLICK_MS);
   });
   layer.addEventListener('pointercancel', (e) => drawn.lost(e.pointerId));
@@ -1042,11 +1070,14 @@ async function main() {
   document.addEventListener('gesturestart', (e) => {
     if (document.body.dataset.phone === '1') e.preventDefault();
   }, { passive: false });
+  /** A mouse or a key has been used here: the row does not go away by itself. */
+  let computer = false;
   // Whoever takes a mouse or a key is at a computer, with a touch screen
   // perhaps: the lock is the browser's own from there on, and the row is
   // back in its place. A mouse has nothing to do under the drawn gamepad:
   // its press lets go of the lock.
   const atComputer = () => {
+    computer = true;
     if (!touching && document.body.dataset.phone !== '1') return;
     touching = false;
     if (ownLock) lockEnds(2);
@@ -1067,6 +1098,7 @@ async function main() {
     const drawnKey = !e.code || e.code === 'Unidentified' || e.keyCode === 229;
     if (!e.isTrusted || drawnKey) return;
     keysUsed = true;
+    computer = true;
     // Where the browser has no lock of its own, the web view's is the only one.
     if (!ownLock && typeof canvas.requestPointerLock === 'function') atComputer();
   }, { capture: true, passive: true });
@@ -1086,7 +1118,11 @@ async function main() {
     setMuted(!muted);
     canvas.focus();
   });
-  main_.append(element('div', { id: 'vy-corner' }, menuButton, quietButton));
+  // The whole screen in one press on a telephone, where the row is away.
+  const cornerFull = element('button', { type: 'button', id: 'vy-whole', textContent: '⛶' });
+  cornerFull.setAttribute('aria-label', 'Helskärm');
+  cornerFull.addEventListener('click', () => wholeScreen());
+  main_.append(element('div', { id: 'vy-corner' }, menuButton, cornerFull, quietButton));
   // In the row: the drawn gamepad on or off, and the whole screen, which
   // the user alone asks for (SPEC-11.3.9). On an iPhone a page cannot have it.
   const padButton = button('', () => {
@@ -1114,10 +1150,47 @@ async function main() {
   };
   const fullButtons = [button('Helskärm', wholeScreen), button('Helskärm', wholeScreen)];
   const byHand = takesPad && matchMedia('(any-pointer: coarse)').matches;
-  for (const b of fullButtons) b.hidden = document.fullscreenEnabled !== true;
+  const mayWhole = document.fullscreenEnabled === true;
+  for (const b of fullButtons) b.hidden = !mayWhole;
   padButton.hidden = !byHand;
   fullButtons[0].id = 'vy-full';
-  if (byHand) document.getElementById('vy-exit')?.before(padButton, fullButtons[0]);
+  document.getElementById('vy-exit')?.before(...(byHand ? [padButton] : []), fullButtons[0]);
+  // On the whole screen, by the button or by the browser's own F11, the
+  // page has all of it, and the row is behind the corner's button
+  // (SPEC-7.2.15). The row comes by itself when it asks something, when the
+  // page has stopped, and as a line of its own words while the mouse is
+  // locked.
+  const byF11 = matchMedia('(display-mode: fullscreen)');
+  const wholeSeen = () => {
+    const whole = document.fullscreenElement !== null || byF11.matches;
+    document.body.dataset.full = whole ? '1' : '';
+    document.body.dataset.row = '';
+    cornerFull.hidden = whole || !mayWhole;
+    fullButtons[0].textContent = document.fullscreenElement ? 'Lämna helskärm' : 'Helskärm';
+    // The browser leaves its own whole screen with F11 alone.
+    fullButtons[0].hidden = !mayWhole || (whole && !document.fullscreenElement);
+    keepKeys();
+    if (!stopped && rules.held() && !ownLock) lockRow();
+  };
+  document.addEventListener('fullscreenchange', wholeSeen);
+  byF11.addEventListener?.('change', wholeSeen);
+  wholeSeen();
+  // A telephone's screen is small: a page made to be played there has all
+  // of it once the row has been read, and the row is behind the corner.
+  // Not while a finger is down: the page would move under it.
+  if (byHand && gpu && matchMedia('(pointer: coarse) and (hover: none)').matches) {
+    let down = 0;
+    const counts = (by) => () => { down = Math.max(0, down + by); };
+    window.addEventListener('pointerdown', counts(1), { capture: true, passive: true });
+    for (const up of ['pointerup', 'pointercancel']) window.addEventListener(up, counts(-1), { capture: true, passive: true });
+    const away = () => {
+      // Nor for one who has put the drawn gamepad away.
+      if (stopped || computer || choice === 'off' || document.body.dataset.phone === '1') return;
+      if (down > 0 || idr.asking()) setTimeout(away, 300);
+      else document.body.dataset.phone = '1';
+    };
+    setTimeout(away, ROW_READ_MS);
+  }
   // A page with the 3D layer that takes a gamepad is made for a lying screen.
   const turn = element('p', { id: 'vy-turn' }, element('span', { textContent: 'Vänd telefonen: sidan är gjord för en liggande skärm.' }),
     fullButtons[1], button('Stäng', () => { turn.remove(); canvas.focus(); }));
@@ -1321,6 +1394,10 @@ async function main() {
   };
   canvas.addEventListener('pointermove', (e) => {
     if (stopped || second(e)) return;
+    // A second button, pressed or let go while the first is held.
+    const chord = chordOf(e);
+    if (chord === 'down') press(e);
+    else if (chord === 'up') lift(e);
     if (rules.held()) {
       // The locked mouse: its movement, not where the pointer is.
       delta.x += e.movementX;
@@ -1329,27 +1406,35 @@ async function main() {
       sendDelta();
       return;
     }
-    move(at(e));
+    if (chord === null) move(at(e));
   });
-  // The page has one pointer: of several fingers on it it is told of the
-  // first, whatever fingers are on the drawn gamepad.
-  let first = null;
-  const second = (e) => e.pointerType === 'touch' && first !== e.pointerId;
-  canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch' && (first === null || e.isPrimary)) first = e.pointerId;
-    if (stopped || second(e)) return;
+  // A button that goes down, and one that comes up. Each says where the
+  // pointer is: a move that waits is older, with another set of buttons.
+  const press = (e) => {
+    nextMove = null;
     canvas.focus();
     idr.pressed(clock());
     if (audioGesture('pointerdown', e)) audio.gesture();
     const given = page.pointer('down', at(e));
     rules.pressed(clock(), given);
     send(given);
-  });
-  canvas.addEventListener('pointerup', (e) => {
-    if (stopped || second(e)) return;
+  };
+  const lift = (e) => {
+    nextMove = null;
     // A finger or a pen lifted is the browser's gesture, not its touch.
     if (audioGesture('pointerup', e)) audio.gesture();
     send(page.pointer('up', at(e)));
+  };
+  // The page has one pointer: of several fingers on it it is told of the
+  // first, whatever fingers are on the drawn gamepad.
+  let first = null;
+  const second = (e) => e.pointerType === 'touch' && first !== e.pointerId;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && (first === null || e.isPrimary)) first = e.pointerId;
+    if (!stopped && !second(e)) press(e);
+  });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!stopped && !second(e)) lift(e);
   });
   // A finger the browser took is let go outside the page: no click there.
   canvas.addEventListener('pointercancel', (e) => {

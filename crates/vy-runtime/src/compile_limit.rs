@@ -89,6 +89,23 @@ pub fn check(found: &Branches, wasm: &[u8]) -> Result<(), Error> {
     Ok(())
 }
 
+/// The functions of [`Branches::largest`] with the names the module gives
+/// them: `page::event 1912`, or `function 88 1912` where it gives none.
+/// The page wrote the names, so what is not a plain character is left out.
+pub fn largest(found: &Branches, wasm: &[u8]) -> Vec<String> {
+    found
+        .largest
+        .iter()
+        .map(|(index, n)| match function_name(wasm, *index) {
+            Some(name) => {
+                let name: String = name.chars().filter(|c| !c.is_control()).collect();
+                format!("{name} {n}")
+            }
+            None => format!("function {index} {n}"),
+        })
+        .collect()
+}
+
 /// The name the module's name section gives function `index`, if it has
 /// one: the first 80 characters, for an error. The page wrote it, so the
 /// error shows it quoted.

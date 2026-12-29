@@ -72,7 +72,42 @@ pub fn snap(v: f32, scale: f32) -> f32 {
 // nearest f32 over the ranges the tests hold them to.
 
 /// The square root of `v`; NaN for a negative one.
+///
+/// A page has an instruction for it, which rounds as IEEE 754 says and so
+/// gives every machine the same bits; elsewhere (tests, tools) it is worked
+/// out, to the same ones.
+#[inline]
 pub fn sqrt(v: f32) -> f32 {
+    #[cfg(target_arch = "wasm32")]
+    let r = instruction::sqrt(v);
+    #[cfg(not(target_arch = "wasm32"))]
+    let r = worked_out(v);
+    // Which NaN is up to the machine; this one is not.
+    if r.is_nan() {
+        f32::NAN
+    } else {
+        r
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+mod instruction {
+    extern "C" {
+        // `core` has no name for `f32.sqrt` in stable Rust. The compiler
+        // knows this one, and puts the instruction where it is called.
+        fn sqrtf(v: f32) -> f32;
+    }
+
+    #[inline]
+    pub fn sqrt(v: f32) -> f32 {
+        // SAFETY: a function of a number, without memory or state.
+        unsafe { sqrtf(v) }
+    }
+}
+
+/// The nearest f32 to the root of `v`, by the four operations.
+#[cfg(any(test, not(target_arch = "wasm32")))]
+pub(crate) fn worked_out(v: f32) -> f32 {
     if v == 0.0 || v.is_infinite() && v > 0.0 {
         return v;
     }
@@ -89,33 +124,57 @@ pub fn sqrt(v: f32) -> f32 {
     r as f32
 }
 
+/// The furthest from 0 that an angle is told apart from the next at all.
+const FURTHEST: f64 = 2_147_483_648.0;
+
+/// Which quarter turn `x` is nearest to, and what is left: at most an
+/// eighth.
+#[inline(always)]
+fn quarter(x: f64) -> (i64, f64) {
+    use core::f64::consts::FRAC_PI_2;
+    let q = x / FRAC_PI_2;
+    let k = (if q < 0.0 { q - 0.5 } else { q + 0.5 }) as i64;
+    (k, x - k as f64 * FRAC_PI_2)
+}
+
+/// The sine and the cosine of what is no angle one can tell: past
+/// [`FURTHEST`] 0 and 1, and NaN for what is no number.
+#[cold]
+fn no_angle(v: f32) -> (f32, f32) {
+    if v.is_finite() {
+        (0.0, 1.0)
+    } else {
+        (f32::NAN, f32::NAN)
+    }
+}
+
+/// The sine of `r` over `r`, for an `r` of at most an eighth of a turn and
+/// `z` its square.
+#[inline(always)]
+fn sine_over(z: f64) -> f64 {
+    1.0 + z
+        * (-1.0 / 6.0
+            + z * (1.0 / 120.0 + z * (-1.0 / 5_040.0 + z * (1.0 / 362_880.0 - z / 39_916_800.0))))
+}
+
+/// The cosine of such an `r`.
+#[inline(always)]
+fn cosine_of(z: f64) -> f64 {
+    1.0 + z
+        * (-0.5 + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40_320.0 - z / 3_628_800.0))))
+}
+
 /// The sine and the cosine of `v` radians. For a `v` past a million it
 /// loses digits, and past 2^31 it is 0 and 1.
 pub fn sin_cos(v: f32) -> (f32, f32) {
-    use core::f64::consts::FRAC_PI_2;
     let x = f64::from(v);
-    if x.is_nan() || x.abs() > 2_147_483_648.0 {
-        return if x.is_finite() {
-            (0.0, 1.0)
-        } else {
-            (f32::NAN, f32::NAN)
-        };
+    if x.is_nan() || x.abs() > FURTHEST {
+        return no_angle(v);
     }
-    // The nearest quarter turn, and what is left: at most an eighth.
-    let k = {
-        let q = x / FRAC_PI_2;
-        (if q < 0.0 { q - 0.5 } else { q + 0.5 }) as i64
-    };
-    let r = x - k as f64 * FRAC_PI_2;
+    let (k, r) = quarter(x);
     let z = r * r;
-    let s = r
-        * (1.0
-            + z * (-1.0 / 6.0
-                + z * (1.0 / 120.0
-                    + z * (-1.0 / 5_040.0 + z * (1.0 / 362_880.0 - z / 39_916_800.0)))));
-    let c = 1.0
-        + z * (-0.5
-            + z * (1.0 / 24.0 + z * (-1.0 / 720.0 + z * (1.0 / 40_320.0 - z / 3_628_800.0))));
+    let s = r * sine_over(z);
+    let c = cosine_of(z);
     let (s, c) = match k & 3 {
         0 => (s, c),
         1 => (c, -s),
@@ -125,14 +184,37 @@ pub fn sin_cos(v: f32) -> (f32, f32) {
     (s as f32, c as f32)
 }
 
-/// The sine of `v` radians.
+/// The sine of `v` radians: the one of [`sin_cos`] to the bit, for half of
+/// what both cost.
 pub fn sin(v: f32) -> f32 {
-    sin_cos(v).0
+    let x = f64::from(v);
+    if x.is_nan() || x.abs() > FURTHEST {
+        return no_angle(v).0;
+    }
+    let (k, r) = quarter(x);
+    let z = r * r;
+    (match k & 3 {
+        0 => r * sine_over(z),
+        1 => cosine_of(z),
+        2 => -(r * sine_over(z)),
+        _ => -cosine_of(z),
+    }) as f32
 }
 
-/// The cosine of `v` radians.
+/// The cosine of `v` radians, as [`sin`].
 pub fn cos(v: f32) -> f32 {
-    sin_cos(v).1
+    let x = f64::from(v);
+    if x.is_nan() || x.abs() > FURTHEST {
+        return no_angle(v).1;
+    }
+    let (k, r) = quarter(x);
+    let z = r * r;
+    (match k & 3 {
+        0 => cosine_of(z),
+        1 => -(r * sine_over(z)),
+        2 => -cosine_of(z),
+        _ => r * sine_over(z),
+    }) as f32
 }
 
 /// The angle of the point `(x, y)` from the x axis towards the y axis, −π

@@ -284,6 +284,8 @@ struct Page {
     /// Keys whose press was the browser's ([`browsers_key`]): their
     /// release is not the page's either.
     kept: Vec<i32>,
+    /// The manifest says `taps` ([`webb_tap`]).
+    taps: bool,
     /// The page's module imports `dl_scene`: it draws with the 3D layer,
     /// which the web view draws with WebGL 2 (W3, [`webb_scene`]).
     scene: bool,
@@ -362,6 +364,7 @@ impl Page {
 /// What came for a page while it rested (SPEC-11.3.10).
 enum Held {
     Event([i32; 5]),
+    Tap(bool, i32, i32),
     Text(String),
     Fetched(i32, i32, Vec<u8>),
     Signed(i32, i32, Vec<u8>),
@@ -663,6 +666,8 @@ fn load_opened(opened: Result<package::Opened, String>) -> i32 {
     );
     let loaded = load(&module, &manifest.module.hash.0, options, Some(info));
     if loaded == 0 {
+        let taps = manifest.touch.as_ref().is_some_and(|t| t.taps);
+        with_page(|p| p.taps = taps);
         with_page(|p| {
             p.rooms = rooms;
             p.ime = ime;
@@ -808,6 +813,7 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     resting: Vec::new(),
                     renderer: None,
                     kept: Vec::new(),
+                    taps: false,
                     scene,
                     #[cfg(target_arch = "wasm32")]
                     gpu: None,
@@ -941,6 +947,33 @@ pub extern "C" fn webb_event(kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
         let locked = p.rt.locked();
         let delivered = p.rt.event(kind, a, b, c, d);
         lock_moved(p, locked);
+        match delivered.and_then(|redraw| Ok(settle(p)? || redraw)) {
+            Ok(redraw) => i32::from(redraw),
+            Err(e) => failed(e),
+        }
+    })
+    .unwrap_or(-1)
+}
+
+/// A finger's tap beside the drawn gamepad's buttons, at `x`, `y` in
+/// logical pixels (SPEC-7.2.10): `down` 1, and 0 when it is let go. A
+/// click for the page, in its middle as a locked mouse's (SPEC-E.2.3), or
+/// where the finger was when its manifest says `taps` (SPEC-8.1.2). As
+/// [`webb_event`].
+#[no_mangle]
+pub extern "C" fn webb_tap(down: i32, x: f32, y: f32) -> i32 {
+    tap(down != 0, x100(x), x100(y))
+}
+
+fn tap(down: bool, x: i32, y: i32) -> i32 {
+    with_page(|p| {
+        if p.live && p.rt.is_suspended() {
+            if p.resting.len() < MAX_RESTING_EVENTS {
+                p.resting.push(Held::Tap(down, x, y));
+            }
+            return 0;
+        }
+        let delivered = p.rt.tapped(down, x, y, p.taps);
         match delivered.and_then(|redraw| Ok(settle(p)? || redraw)) {
             Ok(redraw) => i32::from(redraw),
             Err(e) => failed(e),
@@ -1417,6 +1450,7 @@ pub extern "C" fn webb_wake() -> i32 {
     for h in held {
         let s = match h {
             Held::Event([kind, a, b, c, d]) => webb_event(kind, a, b, c, d),
+            Held::Tap(down, x, y) => tap(down, x, y),
             // SAFETY: the bytes are this call's own.
             Held::Text(text) => unsafe { webb_text(text.as_ptr(), text.len() as u32) },
             Held::Fetched(id, status, body) => unsafe {
@@ -2004,10 +2038,11 @@ fn json_touch(touch: Option<&vy_manifest::Touch>) -> String {
         .map(|(button, label)| format!("{}:{}", json_string(button), json_string(label)))
         .collect();
     format!(
-        "{{\"buttons\":{{{}}},\"no_stick\":{},\"no_look\":{}}}",
+        "{{\"buttons\":{{{}}},\"no_stick\":{},\"no_look\":{},\"taps\":{}}}",
         buttons.join(","),
         t.no_stick,
-        t.no_look
+        t.no_look,
+        t.taps
     )
 }
 

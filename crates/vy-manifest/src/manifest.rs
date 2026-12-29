@@ -316,6 +316,11 @@ pub struct Touch {
     /// The right thumb turns no view.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_look: bool,
+    /// A tap beside the buttons is a click where the finger was, and not in
+    /// the page's middle as a locked mouse's: the page has something of its
+    /// own to press there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub taps: bool,
 }
 
 /// Smallest window the module lays out for (SPEC-8.3.1).
@@ -588,8 +593,12 @@ impl Manifest {
                         w.finish(e);
                     });
                 }
-                for (name, without) in [("no_stick", t.no_stick), ("no_look", t.no_look)] {
-                    if without {
+                for (name, said) in [
+                    ("no_stick", t.no_stick),
+                    ("no_look", t.no_look),
+                    ("taps", t.taps),
+                ] {
+                    if said {
                         w.field(name, |e| {
                             e.bool(true).expect("writing to a Vec");
                         });
@@ -736,6 +745,10 @@ fn decode_touch<'b>(r: &mut Reader<'b>) -> Result<Touch, Error> {
             "no_look" => {
                 r.true_only("touch.no_look")?;
                 t.no_look = true;
+            }
+            "taps" => {
+                r.true_only("touch.taps")?;
+                t.taps = true;
             }
             other => return Err(Error::UnknownField(format!("touch.{other}"))),
         }

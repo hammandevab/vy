@@ -164,7 +164,7 @@ impl Wasmtime {
     }
 
     /// The size of the page's memory in pages.
-    pub(crate) fn memory_pages(&mut self) -> u64 {
+    pub(crate) fn memory_pages(&self) -> u64 {
         let memory = self.store.data().memory.expect("memory");
         memory.size(&self.store)
     }
@@ -323,7 +323,14 @@ pub(crate) fn link_imports(linker: &mut Linker<Wasm>) -> wasmtime::Result<()> {
         m,
         "log",
         |mut c: Caller<'_, Wasm>, lvl: i32, ptr: i32, len: i32| -> wasmtime::Result<i32> {
-            with_memory(&mut c, |mem, host| host::log(host, mem, lvl, ptr, len))
+            let spent = |c: &Caller<'_, Wasm>| CALL_HARD_LIMIT_FUEL - c.get_fuel().unwrap_or(0);
+            let called = spent(&c);
+            let r = with_memory(&mut c, |mem, host| host::log(host, mem, lvl, ptr, len));
+            let back = spent(&c);
+            if let Some(mark) = c.data_mut().host.new_mark() {
+                (mark.called, mark.back) = (called, back);
+            }
+            r
         },
     )?;
     linker.func_wrap(m, "request_frame", |mut c: Caller<'_, Wasm>| {

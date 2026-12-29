@@ -64,7 +64,13 @@ pub struct Branches {
     pub squared: u64,
     /// All of them, in every function.
     pub total: u64,
+    /// The [`LARGEST`] functions with the most, the most first: each one's
+    /// index and count. For whoever must make the module smaller.
+    pub largest: Vec<(u32, u64)>,
 }
+
+/// So many of the functions with the most branches are told of.
+pub const LARGEST: usize = 10;
 
 impl Branches {
     /// Count function `function`'s `n`.
@@ -77,6 +83,12 @@ impl Branches {
         // saturating all the same.
         self.squared = self.squared.saturating_add(n.saturating_mul(n));
         self.total = self.total.saturating_add(n);
+        if n > 0 && (self.largest.len() < LARGEST || self.largest[LARGEST - 1].1 < n) {
+            // After those with as many, so that the order is the module's.
+            let at = self.largest.partition_point(|(_, m)| *m >= n);
+            self.largest.insert(at, (function, n));
+            self.largest.truncate(LARGEST);
+        }
     }
 }
 

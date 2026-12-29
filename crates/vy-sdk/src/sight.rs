@@ -128,29 +128,41 @@ pub fn ball(model: &[u8]) -> (V3, f32) {
             .unwrap_or_default()
             .chunks_exact(36)
             .take(n)
+            // The twelve bytes in one go: a page counts its fuel, and a
+            // bound looked at for every byte cost more than the rest.
+            .filter_map(|c| c.first_chunk::<12>())
             .map(|c| -> V3 {
-                core::array::from_fn(|k| {
-                    f32::from_le_bytes([c[4 * k], c[4 * k + 1], c[4 * k + 2], c[4 * k + 3]])
-                })
+                let [a, b, d, e, f, g, h, i, j, k, l, m] = *c;
+                [
+                    f32::from_le_bytes([a, b, d, e]),
+                    f32::from_le_bytes([f, g, h, i]),
+                    f32::from_le_bytes([j, k, l, m]),
+                ]
             })
     };
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for p in corners() {
         for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
+            if p[k] < lo[k] {
+                lo[k] = p[k];
+            }
+            if p[k] > hi[k] {
+                hi[k] = p[k];
+            }
         }
     }
     if n == 0 || lo[0] > hi[0] {
         return ([0.0; 3], 0.0);
     }
     let mid = scale(add(lo, hi), 0.5);
-    let far = corners()
-        .map(|p| {
-            let d = sub(p, mid);
-            dot(d, d)
-        })
-        .fold(0.0, f32::max);
+    let mut far = 0.0;
+    for p in corners() {
+        let d = sub(p, mid);
+        let d = dot(d, d);
+        if d > far {
+            far = d;
+        }
+    }
     (mid, sqrt(far))
 }
 

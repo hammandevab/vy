@@ -525,6 +525,15 @@ async function start(core, load) {
       x.webb_pad_drawn();
     },
     /**
+     * A finger's tap beside the drawn gamepad's buttons at `x`, `y` in
+     * logical pixels (SPEC-7.2.10), `down` and then not: a click for the
+     * page, in its middle, or there when its manifest says `taps`.
+     */
+    tap(down, { x: at, y: over, ms } = {}) {
+      if (ms !== undefined) x.webb_set_clock(ms);
+      return checked('tap', x.webb_tap(down ? 1 : 0, at, over)) === 1;
+    },
+    /**
      * A key of the browser's keyboard (W2): `e` has the KeyboardEvent's
      * code, repeat and modifier keys, `down`, and for a live page `ms`,
      * the browser's clock as tick() takes it. The core looks the code
@@ -1060,6 +1069,7 @@ async function startWorker(opening, options, caller, onHost = null, rest = null)
     frame: call('frame'),
     event: call('event'),
     padDrawn: call('padDrawn'),
+    tap: call('tap'),
     key: call('key'),
     pointer: call('pointer'),
     wheel: call('wheel'),
@@ -1356,6 +1366,37 @@ export function padWatch() {
     /** The id of the gamepad that is the page's, or null. */
     whose: () => who,
   };
+}
+
+/** A mouse's buttons in a PointerEvent's `buttons`, by its `button`. */
+const BUTTON_BITS = [1, 4, 2, 8, 16];
+
+/**
+ * What a `pointermove` says of a button: 'down' or 'up', or null for one
+ * that only moved. A browser says `pointerdown` of the first button alone
+ * and `pointerup` of the last; one pressed or let go while another is held
+ * is a `pointermove` with that button in `button`, and the page is to hear
+ * of each (SPEC-A.2.2). A move has `button` -1.
+ */
+export function chordOf(e) {
+  const bit = BUTTON_BITS[e.button];
+  if (bit === undefined) return null;
+  return (e.buttons & bit) !== 0 ? 'down' : 'up';
+}
+
+/** The keys a whole screen's page has under the lock, that a browser else keeps (SPEC-7.2.15). */
+const CHORDS = ['KeyW', 'KeyT', 'KeyN'];
+
+/**
+ * Which keys the web view asks the browser for (its Keyboard Lock), or null
+ * for none: Escape on the whole screen the user asked it for, so that it
+ * lets go of the mouse and does not leave the screen too, and the chords
+ * that close a tab while the mouse is locked. Never Tab or Meta: with them
+ * the browser would take the system's own way to another window.
+ */
+export function keysToKeep({ whole, locked }) {
+  if (!whole) return null;
+  return locked ? ['Escape', ...CHORDS] : ['Escape'];
 }
 
 /** How far a finger goes from where it was laid to the end of the drawn stick, in CSS pixels. */

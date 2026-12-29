@@ -299,6 +299,21 @@ pub struct LogEntry {
     pub message: String,
 }
 
+/// What a line of the page's log begins with when it is a mark: the name
+/// of the part of the frame that begins there (`vy_sdk::span!`).
+pub const MARK: &str = "span: ";
+/// The most marks of one frame that are kept.
+const MAX_MARKS: usize = 1024;
+
+/// Where in a call the page put a mark, in fuel spent: when it called, and
+/// when it got the word back. What lies between is what the mark cost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Mark {
+    pub name: String,
+    pub called: u64,
+    pub back: u64,
+}
+
 /// A node of the semantic tree (SPEC-10.1.1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SemNode {
@@ -359,6 +374,11 @@ pub struct Host {
     pub(crate) sem_text_bytes: usize,
     pub(crate) links: Vec<Link>,
     pub(crate) log: Vec<LogEntry>,
+    /// The marks of the frame that runs, when they are kept
+    /// ([`crate::Options::marks`]).
+    pub(crate) marks: Option<Vec<Mark>>,
+    /// The last call to `log` made a mark.
+    marked: bool,
     pub(crate) clock_ms: i64,
     /// Start of the current network minute and the bytes counted in it
     /// (SPEC-9.3.1).
@@ -500,6 +520,7 @@ impl Host {
             identity,
             messaging,
             sealing,
+            marks,
         } = options;
         // Raw data is the page's to read and never an image: its bytes go
         // here, and what the images keep of it has none.
@@ -526,6 +547,8 @@ impl Host {
             sem_text_bytes: 0,
             links: Vec::new(),
             log: Vec::new(),
+            marks: marks.then(Vec::new),
+            marked: false,
             clock_ms: 0,
             net_minute: (0, 0),
             clock,
@@ -623,6 +646,37 @@ impl Host {
                 message,
             });
         }
+    }
+
+    /// The name in `text` when marks are kept ([`crate::Options::marks`])
+    /// and it is one: it is then no line of the log.
+    /// Only what is said at the lowest level: an error is a line whatever it
+    /// begins with, and so is a mark past the most there is room for.
+    fn is_mark(&mut self, lvl: i32, text: &str) -> bool {
+        let (Some(marks), Some(name)) = (&mut self.marks, text.strip_prefix(MARK)) else {
+            return false;
+        };
+        if lvl != level::DEBUG || marks.len() >= MAX_MARKS {
+            return false;
+        }
+        marks.push(Mark {
+            name: name.to_string(),
+            called: 0,
+            back: 0,
+        });
+        self.marked = true;
+        true
+    }
+
+    /// The mark the last call to `log` made, for the engine to say when it
+    /// was: only it knows the fuel.
+    // Only the client's own engine calls it; the web view builds without.
+    #[allow(dead_code)]
+    pub(crate) fn new_mark(&mut self) -> Option<&mut Mark> {
+        if !std::mem::take(&mut self.marked) {
+            return None;
+        }
+        self.marks.as_mut()?.last_mut()
     }
 
     pub(crate) fn host_log(&mut self, message: String) {
@@ -1331,9 +1385,11 @@ pub(crate) fn log(host: &mut Host, mem: &mut dyn PageMemory, lvl: i32, ptr: i32,
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes).into_owned();
             host.charge(text.len());
-            // A level outside 0..=3 is recorded as error; the
-            // call itself never fails on its level (SPEC-5.2.1).
-            host.log(LogSource::Module, level::clamp(lvl), text);
+            if !host.is_mark(level::clamp(lvl), &text) {
+                // A level outside 0..=3 is recorded as error; the
+                // call itself never fails on its level (SPEC-5.2.1).
+                host.log(LogSource::Module, level::clamp(lvl), text);
+            }
             err::OK
         }
         Err(fault) => host.refuse("log", &fault),

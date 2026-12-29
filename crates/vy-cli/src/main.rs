@@ -13,7 +13,8 @@ fn usage() -> ExitCode {
          vy-cli check-abi <module.wasm>\n  \
          vy-cli render <file.wasm> --out <png> --size WxH [--scale S] [--frames MAX] [--grant cap,..]\n           \
          [--resource <file> [--resource-size WxH]].. [--dump-semantic <json>]\n  \
-         vy-cli conformance [--update] [--stats] [--root <dir>] [case-prefix..]   (--stats: what each case's frames cost, SPEC-12.2.4;\n  \
+         vy-cli conformance [--update] [--stats] [--frames <jsonl>] [--root <dir>] [case-prefix..]   (--stats: what each case's frames cost, SPEC-12.2.4;\n  \
+         \x20   --frames: a line of JSON for every frame: fuel, living models, memory, and each part marked with vy_sdk::span!;\n  \
          \x20   under <dir>: conformance/cases.toml, conformance/manifests/<module>.json, target/wasm/<module>.wasm)\n  \
          vy-cli sound <case> [--headphones] [--out <wav>] [--root <dir>]   (what a conformance case sounds like, mixed as the client does, SPEC-11.3.6)\n  \
          vy-cli abi-dump [1.1|1.2|1.3|1.4] (the frozen ABI 1.0 listing, docs/ABI-1.0.md; with 1.1 to 1.4 what it adds)\n  \
@@ -144,6 +145,10 @@ fn check_abi(args: &[String]) -> Result<ExitCode> {
         vy_runtime::compile_limit::MAX_MODULE_BRANCHES_SQUARED,
         vy_runtime::compile_limit::MAX_MODULE_BRANCHES
     );
+    let largest = vy_runtime::compile_limit::largest(b, &std::fs::read(path)?);
+    if !largest.is_empty() {
+        println!("most branches: {}", largest.join(", "));
+    }
     let report = checked.report.to_string();
     match &checked.compiles {
         Ok(()) => print!("{report}"),
@@ -365,7 +370,7 @@ fn find_root(explicit: Option<&str>) -> Result<PathBuf> {
 }
 
 fn conformance(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &["root"], &["update", "stats"])?;
+    let a = Args::parse(args, &["root", "frames"], &["update", "stats"])?;
     let root = find_root(a.value("root"))?;
     let results = vy_cli::conformance::run(&root, a.has("update"), &a.positional)?;
     let stats = a.has("stats");
@@ -413,6 +418,19 @@ fn conformance(args: &[String]) -> Result<ExitCode> {
                 fuel as f64 * 100.0 / vy_runtime::FRAME_BUDGET_FUEL as f64
             );
         }
+    }
+    if let Some(to) = a.value("frames") {
+        // A line a frame, also of a case that failed: that is when one
+        // wants to see them.
+        let mut lines = String::new();
+        for r in &results {
+            for (k, frame) in r.stats.iter().flat_map(|s| &s.each).enumerate() {
+                lines.push_str(&frame.line(&r.name, k + 1));
+                lines.push('\n');
+            }
+        }
+        std::fs::write(to, &lines).with_context(|| format!("writing {to}"))?;
+        println!("{} frame(s) written to {to}", lines.lines().count());
     }
     if a.has("update") {
         // A case that failed wrote nothing (granskning 0018:3).

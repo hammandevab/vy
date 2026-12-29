@@ -38,7 +38,7 @@ pub use compile_cache::{
 pub use host::{
     origin_of, plain_http_allowed, CannedResponse, Capabilities, FetchRequest, IdGrant, IdRequest,
     Link, LogEntry, LogSource, MsgKind, MsgRequest, Navigation, SemNode, Sound, Storage,
-    DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS, NET_BYTES_PER_MINUTE,
+    DEFAULT_STORAGE_QUOTA_BYTES, GESTURE_WINDOW_MS, MARK, NET_BYTES_PER_MINUTE,
 };
 pub use rng::RandomSource;
 pub use sealed::{SealedBox, Sealing};
@@ -383,6 +383,10 @@ pub struct Options {
     /// client the main process holds the cache and hands a tab process
     /// the code it has for the module ([`CompileCache::Host`]).
     pub compile_cache: CompileCache,
+    /// Lines of the page's log at the lowest level (debug) that begin with
+    /// [`MARK`] are marks and not lines: [`Runtime::parts`] says what lies between them. For tools
+    /// that weigh a page; off in a client, which has no use for them.
+    pub marks: bool,
 }
 
 impl Default for Options {
@@ -406,6 +410,7 @@ impl Default for Options {
             transport: Transport::Canned,
             navigation: false,
             compile_cache: CompileCache::Off,
+            marks: false,
         }
     }
 }
@@ -511,6 +516,8 @@ pub struct Runtime<
     /// The locked mouse's movement since the last frame, its buttons and
     /// modifiers (SPEC-E.2.3).
     delta: Option<(i64, i64, i32, i32)>,
+    /// Where the finger is that taps right now ([`Runtime::tapped`]).
+    tap_at: Option<(i32, i32)>,
     /// The gamepad, as the page is told of it (SPEC-L.33).
     pad: Pad,
     /// The next frame is reported as over budget whatever it cost
@@ -562,7 +569,7 @@ impl Runtime<Wasmtime> {
     }
 
     /// Current size of the module's linear memory in pages.
-    pub fn memory_pages(&mut self) -> u64 {
+    pub fn memory_pages(&self) -> u64 {
         self.engine.memory_pages()
     }
 }
@@ -628,6 +635,7 @@ impl<E: Engine> Runtime<E> {
             boxes: Vec::new(),
             typing: None,
             delta: None,
+            tap_at: None,
             pad: Pad {
                 wanted: pads,
                 ..Pad::default()
@@ -781,6 +789,9 @@ impl<E: Engine> Runtime<E> {
         {
             let host = self.host_mut();
             host.wants_frame = false;
+            if let Some(marks) = &mut host.marks {
+                marks.clear();
+            }
             // The plays of a frame are counted from where it begins
             // (SPEC-F.2.4).
             host.sounds.plays = 0;
@@ -1030,7 +1041,7 @@ impl<E: Engine> Runtime<E> {
             }
             // Clicks carry the page's middle and move no focus (SPEC-E.2.3).
             event::POINTER_DOWN | event::POINTER_UP if locked => {
-                let (x, y) = self.middle();
+                let (x, y) = self.tap_at.take().unwrap_or_else(|| self.middle());
                 self.gesture();
                 return self.deliver(kind, x, y, c, d);
             }
@@ -1050,6 +1061,30 @@ impl<E: Engine> Runtime<E> {
             _ => {}
         }
         self.event_unlocked(kind, a, b, c, d)
+    }
+
+    /// A finger's tap at `x`, `y` (× 100) under a lock that a client gave
+    /// itself because it draws the gamepad (SPEC-7.2.10): `down`, and later
+    /// not. A press as a click is, with the finger's place in it, for a page
+    /// whose manifest asked for that (`touch.taps`, SPEC-8.1.2); any other
+    /// page gets the middle, as SPEC-E.2.3 says of a click. When the lock
+    /// has ended meanwhile it is let go where it was, as any pointer.
+    pub fn tapped(
+        &mut self,
+        down: bool,
+        x: i32,
+        y: i32,
+        where_it_was: bool,
+    ) -> Result<bool, Error> {
+        self.tap_at = where_it_was.then_some((x, y));
+        let kind = if down {
+            event::POINTER_DOWN
+        } else {
+            event::POINTER_UP
+        };
+        let redraw = self.event(kind, x, y, vy_abi::button::PRIMARY, 0);
+        self.tap_at = None;
+        redraw
     }
 
     /// The page's middle, × 100, as `POINTER_DOWN` and `POINTER_UP` carry
@@ -1814,6 +1849,42 @@ impl<E: Engine> Runtime<E> {
         self.host().exited
     }
 
+    /// What the parts of the last frame cost, in the order they first
+    /// came: from each mark ([`Options::marks`]) to the next, those of one
+    /// name together. Before the first mark the part is `""`, and what the
+    /// marks cost themselves is `"(marks)"`, so that all of them are the
+    /// frame's [`FrameStats::fuel`]. Empty for a frame without marks.
+    pub fn parts(&self) -> Vec<(String, u64)> {
+        let marks = self.host().marks.as_deref().unwrap_or_default();
+        let Some(first) = marks.first() else {
+            return Vec::new();
+        };
+        let mut parts = vec![(String::new(), first.called)];
+        let mut own = 0;
+        for (k, mark) in marks.iter().enumerate() {
+            let until = marks.get(k + 1).map_or(self.last_frame.fuel, |m| m.called);
+            let cost = until.saturating_sub(mark.back);
+            own += mark.back - mark.called;
+            match parts
+                .iter_mut()
+                .skip(1)
+                .find(|(name, _)| *name == mark.name)
+            {
+                Some((_, sum)) => *sum += cost,
+                None => parts.push((mark.name.clone(), cost)),
+            }
+        }
+        parts.push(("(marks)".into(), own));
+        parts
+    }
+
+    /// The living models: how many, and their bytes as SPEC-D.4.4 counts
+    /// them.
+    pub fn models(&self) -> (u32, u64) {
+        let models = &self.host().images.models;
+        (models.len() as u32, models.bytes())
+    }
+
     /// Fuel and budget outcome of the last frame.
     pub fn last_frame(&self) -> FrameStats {
         self.last_frame
@@ -2169,6 +2240,8 @@ mod mirror_tests;
 mod pad_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod page_tests;
+#[cfg(all(test, feature = "wasmtime"))]
+mod parts_tests;
 #[cfg(all(test, feature = "wasmtime"))]
 mod review_0093;
 #[cfg(all(test, feature = "wasmtime"))]
