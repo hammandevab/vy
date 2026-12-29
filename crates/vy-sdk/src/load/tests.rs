@@ -384,3 +384,16 @@ fn ahead_leaves_room_for_what_is_on_its_way() {
     takes(&mut l, TOWN);
     assert!(l.held() <= LIMITS.held);
 }
+
+/// One that forgets to say that a frame begins comes there all the same.
+#[test]
+fn a_page_that_says_nothing_of_its_frames_comes_there() {
+    let mut l = loader();
+    l.goes(TOWER);
+    for _ in 0..200 {
+        while let Some(step) = l.next(TOWER, |_| true) {
+            l.did(step);
+        }
+    }
+    assert!(l.is_there(TOWER));
+}

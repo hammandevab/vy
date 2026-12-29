@@ -628,6 +628,7 @@ fn one_who_comes_again_takes_along_what_is_in_the_old_seat() {
     let mut out = Vec::new();
     let question = [7u8, 1, 1, 0, 1, 0, 0, 0, 1, 1, 1];
     room.sync(20, seat, &question, &mut out);
+    assert!(matches!(Page::new(&out), Err(Heard::Gone)));
     room.advance(100);
     assert_eq!((room.world.begun, room.world.all[seat].struck), (0, 0));
     // The server lets go of it at last: that takes nothing from the new one.
@@ -777,4 +778,35 @@ fn what_the_others_ask_for_may_be_a_secret() {
     let asks = &out[1 + 1 + 1 + 4 + 4 + 4..];
     assert_eq!(asks[0], 3);
     assert_eq!(fits::<Game, 3>(&room.world), Ok(out.len()));
+}
+
+/// Loaded anew so quickly that the old seat did not look left: what was in it
+/// comes when the server lets go of it. Two devices that both play are two.
+#[test]
+fn a_quick_reload_loses_nothing() {
+    let account = Account {
+        id: [1; 16],
+        name: "Åsa".into(),
+    };
+    for (plays_on, life) in [(false, 40), (true, 100)] {
+        let mut room = Room::<Game, 3>::new(World::default());
+        let old = room.joins(0, 42, &[]).unwrap();
+        room.knows(0, old, &account);
+        room.world.all[old].life = 40;
+        let mut out = Vec::new();
+        room.sync(1_000, old, &Page::first(), &mut out);
+        let new = room.joins(1_300, 7, &[]).unwrap();
+        room.knows(1_400, new, &account);
+        assert_eq!(room.world.all[new].life, 100);
+        if plays_on {
+            room.sync(3_000, old, &Page::first(), &mut out);
+        }
+        room.leaves(11_000, old);
+        assert_eq!(room.world.all[new].life, life, "{plays_on}");
+        // And it is the account's afterwards, once.
+        room.leaves(12_000, new);
+        let back = room.joins(13_000, 8, &[]).unwrap();
+        room.knows(13_000, back, &account);
+        assert_eq!(room.world.all[back].life, life);
+    }
 }

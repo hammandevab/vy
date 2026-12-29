@@ -35,6 +35,10 @@ use crate::{fetch_begin, fetch_read, id, Event, Method, VyError};
 const CATCHES_UP: f32 = 0.1;
 /// Seconds before one says who one is again, when nothing answered.
 const SAYS_AGAIN: f32 = 3.0;
+/// One who comes back to a full room asks again so many times, so many seconds
+/// apart: the old seat is let go of within ten.
+const RETURNS: u8 = 8;
+const RETURN_AFTER: f32 = 1.5;
 /// So many answers in a row that are no world, and one is out: a second of
 /// them.
 const BROKEN: u32 = 30;
@@ -78,6 +82,9 @@ pub enum Why {
     Version(u8),
     /// The seat was lost twice in a short while.
     Dropped,
+    /// The same player has come to the room from another page, or another
+    /// device, and has the seat's things there.
+    Elsewhere,
     /// The room answers with what is no world: a number in it is not finite,
     /// or a field is not written ([`fits`](crate::room::fits) finds it in a
     /// test).
@@ -123,6 +130,10 @@ pub struct Table<R: Rules<N>, const N: usize> {
     signs: Vec<i32>,
     /// Answers in a row that are no world.
     broken: u32,
+    /// Seconds before one asks to come in again, and how many times yet: one
+    /// who comes back may find the room full of their own old seat.
+    waits: f32,
+    tries: u8,
     /// Orders that were given when the seat was lost.
     undone: Vec<R::Order>,
     ticket: [u8; TICKET],
@@ -151,6 +162,8 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             quits: Vec::new(),
             signs: Vec::new(),
             broken: 0,
+            waits: 0.0,
+            tries: 0,
             undone: Vec::new(),
             ticket: [0; TICKET],
             code: String::new(),
@@ -199,13 +212,24 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             self.who = u64::from_le_bytes(drawn).max(1);
         }
         self.link.begins();
-        self.comes_in();
+        (self.waits, self.tries) = (0.0, 0);
+        self.enters();
         Ok(())
     }
 
     fn url(&self, what: &str) -> String {
         let origin = crate::site::origin();
         alloc::format!("{origin}/_vy/room/{}/{what}", self.page)
+    }
+
+    /// Comes in when nothing is in the way: one who asked twice waits for the
+    /// first answer, for the two may get there in any order.
+    fn enters(&mut self) {
+        if self.quits.is_empty() && self.waits <= 0.0 {
+            self.comes_in();
+        } else {
+            self.state = State::Joins(None);
+        }
     }
 
     fn comes_in(&mut self) {
@@ -396,7 +420,8 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
     fn wire(&mut self, dt: f32, loads: bool) -> Option<R::World> {
         match &mut self.state {
             State::Joins(None) => {
-                self.comes_in();
+                self.waits -= dt;
+                self.enters();
                 return None;
             }
             State::First | State::Plays(_) => {}
@@ -447,7 +472,12 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             self.undone.append(&mut mirror.undone());
         }
         match now {
-            Now::Return => self.comes_in(),
+            Now::Return => {
+                // The server may not have seen that the old one is left.
+                self.gives_back(self.ticket);
+                (self.waits, self.tries) = (0.0, RETURNS);
+                self.enters();
+            }
             _ => self.state = State::Lost(Why::Dropped),
         }
     }
@@ -525,6 +555,11 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
                 State::First
             }
             (404, _) => State::Lost(Why::NoRooms),
+            (503, _) if self.tries > 0 => {
+                self.tries -= 1;
+                self.waits = RETURN_AFTER;
+                State::Joins(None)
+            }
             (503, _) => State::Lost(Why::Full),
             (s, _) if s < 0 => State::Lost(Why::Silent),
             (s, _) => State::Lost(Why::Status(s)),
@@ -557,6 +592,7 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
         };
         let why = match refused {
             Heard::Version(v) => Why::Version(v),
+            Heard::Gone => Why::Elsewhere,
             Heard::Broken if self.broken >= BROKEN => Why::Broken,
             _ => return,
         };

@@ -177,6 +177,8 @@ pub struct Loader {
     spent: u32,
     steps: u32,
     over: bool,
+    /// How many times it has said that the frame is full, and been asked again.
+    full: u8,
     /// All jobs before this one are done or not for `on`: they are not looked
     /// through for every step.
     on: Places,
@@ -237,6 +239,7 @@ impl Loader {
             spent: 0,
             steps: 0,
             over: false,
+            full: 0,
             on: 0,
             passed: 0,
         })
@@ -337,7 +340,7 @@ impl Loader {
     /// page draws and plays while it loads.
     pub fn begins(&mut self, drawn: u32) {
         self.over = self.spent > BUDGET;
-        (self.spent, self.steps) = (drawn, 0);
+        (self.spent, self.steps, self.full) = (drawn, 0, 0);
     }
 
     /// What this frame has taken on, all of it.
@@ -352,8 +355,16 @@ impl Loader {
     /// A frame always comes a step on the way, or a place where much is drawn
     /// would never be there: a job heavier than what is left is done alone,
     /// and when it takes the frame past what one has, then no two in a row.
+    ///
+    /// A page that never says [`Loader::begins`] would stand still for ever;
+    /// asked for the third time after it has said that a frame is full it
+    /// takes it to be another one.
     pub fn next(&mut self, place: u32, ready: impl Fn(usize) -> bool) -> Option<Do> {
+        if self.full > 1 {
+            self.begins(0);
+        }
         let found = self.choose(place, self.steps == 0, u64::MAX, ready);
+        self.full = if found.is_none() { self.full + 1 } else { 0 };
         self.marks(found)
     }
 

@@ -48,6 +48,8 @@ const WAIT: usize = 12;
 const ORDERS: usize = 16;
 /// So many who have gone out are remembered.
 const GONE: usize = 16;
+/// In place of a seat's number: it is no one's any more.
+const NOBODY: u8 = 255;
 /// Ms without a question after which a seat is one that somebody left.
 const SILENT: i64 = 1_500;
 
@@ -100,6 +102,12 @@ pub trait Rules<const N: usize> {
     /// What is still asked for when no new ask has come: what is held stays,
     /// what was pressed is not pressed again.
     fn held(ask: Self::Ask) -> Self::Ask;
+    /// What is asked for by one who has said nothing for a quarter of a second:
+    /// nobody holds a key down over a wire that is broken. A game whose ask
+    /// has more than keys in it, the way one looks, keeps that.
+    fn released(_held: Self::Ask) -> Self::Ask {
+        Self::Ask::default()
+    }
     /// Two steps' asks as one: the later's way, and what was pressed in
     /// either.
     fn both(first: Self::Ask, then: Self::Ask) -> Self::Ask;
@@ -157,6 +165,8 @@ struct Seat<A> {
     answers: u32,
     /// Steps since an ask of its own was used.
     idle: i64,
+    /// The account the server has seen, and when it did.
+    known: Option<(Account, i64)>,
     /// Asks not yet used, with their numbers.
     waits: VecDeque<(u32, A)>,
     last: A,
@@ -216,6 +226,7 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
             asked: now,
             answers: 0,
             idle: 0,
+            known: None,
             waits: VecDeque::new(),
             last: R::Ask::default(),
             done: 0,
@@ -244,9 +255,20 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
         if core::mem::replace(&mut s.empty, true) {
             return;
         }
-        let who = s.who;
+        let (who, asked) = (s.who, s.asked);
         s.waits.clear();
         let kept = R::leaves(&mut self.world, seat);
+        // One who loaded the page anew so quickly that the seat they left did
+        // not look left yet: what was in it is theirs, where they are now.
+        let after = |s: &Option<Seat<R::Ask>>| {
+            let new = s.as_ref().filter(|s| s.who == who && !s.empty)?;
+            let (account, at) = new.known.as_ref()?;
+            (*at >= asked).then(|| account.clone())
+        };
+        let found = self.seats.iter().enumerate();
+        if let Some((new, account)) = found.filter_map(|(k, s)| Some((k, after(s)?))).next() {
+            return R::knows(&mut self.world, new, &account, Some(kept));
+        }
         if who == Who::No {
             return;
         }
@@ -279,13 +301,15 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
         }
         let who = Who::Account(account.id);
         s.who = who;
+        s.known = Some((account.clone(), now));
         let left = |(k, s): (usize, &Option<Seat<R::Ask>>)| {
             let old = s.as_ref()?;
             let silent = now - old.asked > SILENT;
             (k != seat && old.who == who && !old.empty && silent).then_some(k)
         };
         if let Some(old) = self.seats.iter().enumerate().find_map(left) {
-            self.empties(old);
+            // It gives what it has to this one.
+            return self.empties(old);
         }
         let back = self.kept(who);
         R::knows(&mut self.world, seat, account, back);
@@ -328,7 +352,7 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
             seat.fewest = 0;
             seat.idle += 1;
             seat.last = if seat.idle > R::HZ / 4 {
-                R::Ask::default()
+                R::released(seat.last)
             } else {
                 R::held(seat.last)
             };
@@ -366,6 +390,11 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
         }
         out.clear();
         out.push(R::VERSION);
+        if matches!(self.seats.get(seat), Some(Some(s)) if s.empty) {
+            // Somebody else has what was in it: go away.
+            out.push(NOBODY);
+            return;
+        }
         out.push(seat as u8);
         let of = |i: usize| self.seats.get(i).and_then(Option::as_ref);
         out.push(of(seat).map_or(0, |s| s.order));
@@ -458,6 +487,9 @@ pub enum Heard {
     Taken,
     /// Older than what is known, or an earlier one is not caught up with yet.
     Passed,
+    /// The seat has been taken over: the same player is in another one, from
+    /// another page or this one loaded anew. There is nothing more to ask.
+    Gone,
     /// The other end is of this version: the player has to get the new page.
     Version(u8),
     /// It cannot be read.
@@ -497,6 +529,9 @@ fn told<R: Rules<N>, const N: usize>(answer: &[u8]) -> Result<Told<R, N>, Heard>
     let version = from.read::<u8>().ok_or(Heard::Broken)?;
     if version != R::VERSION {
         return Err(Heard::Version(version));
+    }
+    if from.0.first() == Some(&NOBODY) {
+        return Err(Heard::Gone);
     }
     let mut read = || {
         let me = usize::from(from.read::<u8>()?);

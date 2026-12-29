@@ -480,3 +480,30 @@ fn a_room_without_a_world_is_left() {
     }
     assert_eq!(table.seat(), Seat::Lost(Why::Broken));
 }
+
+/// Back in a room that is full of one's own old seat: it waits until the
+/// server has let go of that.
+#[test]
+fn one_who_comes_back_to_a_full_room_waits_a_little() {
+    let mut server = Server::new();
+    let mut table = Table::<Game, 2>::new("game");
+    table.joins("", b"one").unwrap();
+    server.plays(&mut table, 4, STILL);
+    // The seat is lost, and the room says that it is full for a while.
+    server.refuses = Some(410);
+    while table.seat() == Seat::Plays {
+        server.plays(&mut table, 1, STILL);
+    }
+    server.refuses = Some(503);
+    server.plays(&mut table, 300, STILL);
+    assert_eq!(table.seat(), Seat::Joins);
+    server.refuses = None;
+    server.plays(&mut table, 120, STILL);
+    assert_eq!(table.seat(), Seat::Plays);
+    // One who never was there is told at once.
+    let mut other = Table::<Game, 2>::new("game");
+    other.joins("", b"two").unwrap();
+    server.refuses = Some(503);
+    server.plays(&mut other, 3, STILL);
+    assert_eq!(other.seat(), Seat::Lost(Why::Full));
+}
