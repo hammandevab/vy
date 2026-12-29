@@ -319,6 +319,9 @@ impl<const N: usize> Acts<N> {
             Event::KeyUp { code, .. } => {
                 self.down.keys.retain(|k| k != code);
                 self.old.keys.retain(|k| k != code);
+                if !self.binds.iter().any(|b| b.keys.contains(code)) {
+                    return false;
+                }
                 last = self.last;
             }
             Event::PointerDown { button, .. } => self.down.mouse |= button::mask(*button),

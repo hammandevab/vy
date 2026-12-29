@@ -382,7 +382,9 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
 
     /// One frame, `dt` seconds after the last: the world's steps, each with
     /// what `ask` gives for it, and all that goes over the wire. Give what
-    /// was pressed in one ask alone. `loads` while a place is read in and
+    /// was pressed in one ask alone, and keep it until it has been asked for:
+    /// a screen with more than sixty pictures a second has frames without a
+    /// step, in which `ask` is not called. `loads` while a place is read in and
     /// nothing is played: the world stands still, and the seat is kept.
     ///
     /// When the room has put the page's guess right, the world as it was and

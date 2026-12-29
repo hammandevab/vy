@@ -154,7 +154,8 @@ en gång, också när rummet rättar den, och `Takes` väljer en annan inspelnin
 handkontrollen: `Act::mouse("hew", button::PRIMARY).or(key::E).pad(pad::WEST)`. Sidan frågar efter handlingen och
 aldrig efter knappen: `takes` en gång för varje tryck, `holds` så länge den hålls, `way` för åt vilket håll och
 `looks` för musen eller spaken. `rests` när en meny öppnas gör att det som hölls då inte räknas förrän det släppts
-och tryckts igen. `sign` ger knappens namn, för det spelaren använde sist, så att skärmen säger rätt. Spelaren kan
+och tryckts igen. En skärm som visar mer än sextio bilder i sekunden har bilder utan ett steg i reglerna: det som
+trycktes ska vänta tills `Table::frame` har frågat efter det (`press` i Kullens `src/lib.rs`). `sign` ger knappens namn, för det spelaren använde sist, så att skärmen säger rätt. Spelaren kan
 byta knappar (`sets`), och `kept` är vad som ska sparas av det. Telefonens knappar är handkontrollens
 (`docs/SDK.md`, "Handkontroll").
 
@@ -162,7 +163,7 @@ byta knappar (`sets`), och `kept` är vad som ska sparas av det. Telefonens knap
 
 `vy_sdk::keep::Saves` skriver ett nummer före det som sparas, som säger vilken form det har. Nästa gång formen ändras
 får den ett nytt nummer, och en funktion läser den gamla. Det som ingen kan läsa läggs åt sidan under ett eget namn
-och skrivs aldrig över; `takes_up` låter det gå vidare när mer var gjort i det än i det nya. `Shelf` håller samma sak under spelarens Vy-ID på sidans egen sajt, så att den som byter dator
+och skrivs aldrig över; finns ingen plats att lägga det på sparas inget nytt, och `Loaded::Stays` säger det. `takes_up` låter det gå vidare när mer var gjort i det än i det nya. `Shelf` håller samma sak under spelarens Vy-ID på sidans egen sajt, så att den som byter dator
 hittar sitt spel. Har båda ställena gått vidare var för sig frågar den vilket som ska gälla och rör inget tills den
 fått svar. Manifestet ska begära `storage`, och för Vy-ID `identity` och `net` mot den egna sajten.
 

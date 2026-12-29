@@ -54,6 +54,8 @@ värden bygger och kontrollerar resten (`Dockerfile`).
 - **En annan figur:** `vy-dev import figur.glb res` gör filerna, `vy-dev gait res/figur.vyt --out
   src/steg.rs` mäter stegen. Skriv in dem i `manifest.json` och `WARES`. Rörelserna heter som i filen
   du köpte eller gjorde; namnen står i `src/people.rs`.
+- **Sparat med Vy-ID** finns i pausen. Har spelaren gått vidare både här och på en annan dator frågar sidan vilket
+  som ska gälla. Bara den som loggar in får det, och sajten behöver en volym (`docs/RAILWAY.md`).
 - **Något mer att spara:** ett fält i `Home`, och en siffra till i `SAVES` med en funktion som läser den
   gamla formen. Gör man inte det senare läggs det gamla åt sidan, det raderas aldrig.
 - **Fler i rummet:** `SEATS` i `rules/src/lib.rs`. Provet `two_at_the_same_table_see_the_same` håller
@@ -74,8 +76,8 @@ värden bygger och kontrollerar resten (`Dockerfile`).
 
 ## Ut på nätet
 
-`Dockerfile` gör projektet till en egen sajt på en värd som bygger en sådan, till exempel Railway: en
-push bygger sidan och rummet och visar spelet i en vanlig webbläsare på `/webb/{name}`. Går bygget
+`Dockerfile` gör projektet till en egen sajt på en värd som bygger en sådan, till exempel Railway (den finns
+inte i ett projekt som gjordes med `--sdk`, som bara går att bygga på den datorn): en push bygger sidan och rummet och visar spelet i en vanlig webbläsare på `/webb/{name}`. Går bygget
 inte igenom ligger den förra versionen kvar. Sidan får veta sin adress när den startar; du skriver
 den ingenstans. `rev` i de tre `Cargo.toml` och `ARG VY` i `Dockerfile` är samma commit: byt alla
 fyra eller ingen. Nycklar (`*.key`) hör aldrig hemma i repot.

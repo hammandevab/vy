@@ -139,8 +139,13 @@ impl Voice {
     /// appendix M), so it begins that much before, for its first stroke to
     /// be whole: leave 10 ms of silence between two takes, and begin each at
     /// a frame of the file (a multiple of 5 120 samples).
+    ///
+    /// Beyond the end of the file, or of no samples, it is its last one or its
+    /// first: nothing one hears, and a list the client takes.
     pub fn part(self, from: u32, samples: u32) -> Voice {
-        let part = (from, from.saturating_add(samples).min(self.clip.samples));
+        let all = self.clip.samples.max(1);
+        let from = from.min(all - 1);
+        let part = (from, from.saturating_add(samples.max(1)).min(all));
         Voice {
             looped: match self.looped {
                 Some(all) if all == (0, self.clip.samples) => Some(part),
@@ -243,13 +248,16 @@ impl Voice {
             Place::Pan(x) => (false, [x, 0.0, 0.0], 0.0, 0.0),
             Place::At(at) => (true, at, self.near, self.far),
         };
-        let (loop_from, loop_to) = self.looped.unwrap_or((0, 0));
+        // Shorter than the client goes round: it is heard once.
+        let round = |(from, to): &(u32, u32)| to.saturating_sub(*from) >= scene::MIN_LOOP;
+        let looped = self.looped.filter(round);
+        let (loop_from, loop_to) = looped.unwrap_or((0, 0));
         let (from, until) = match self.part {
             Some((from, to)) => {
                 let fade = FADE_MS / 1000.0 * self.clip.rate as f32 * self.pitch;
                 let from = from.saturating_sub(crate::math::ceil(fade) as u32);
                 // One that goes round has no end.
-                (from, if self.looped.is_some() { 0 } else { to })
+                (from, if looped.is_some() { 0 } else { to })
             }
             None => (0, 0),
         };

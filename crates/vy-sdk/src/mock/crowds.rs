@@ -54,7 +54,9 @@ impl MockHost {
     /// wider than the client's, so what has room here has it there, and in a
     /// language with longer words as well. A text under a rectangle that
     /// covers it whole and lets a quarter or less through is taken as hidden,
-    /// and one inside a clip is what is left of it there.
+    /// and one inside a clip is what is left of it there. The tree says
+    /// nothing of clips: of what is pressed in a list that rolls, look at the
+    /// lines yourself.
     ///
     /// ```ignore
     /// for (w, h) in [(1280.0, 800.0), (844.0, 390.0), (390.0, 844.0)] {
@@ -127,7 +129,8 @@ impl MockHost {
         let pressed: Vec<&SemNode> = self
             .sem
             .iter()
-            .filter(|n| PRESSED.contains(&n.role))
+            // One that is rolled out of sight is nowhere to press.
+            .filter(|n| PRESSED.contains(&n.role) && common(of(n), whole).is_some())
             .collect();
         for (k, a) in pressed.iter().enumerate() {
             let at = of(a);

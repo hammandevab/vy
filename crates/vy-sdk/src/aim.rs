@@ -236,6 +236,7 @@ impl Aim {
     /// does for one with a gamepad or a telephone. `at` is where the player
     /// stands, `yaw` the way the eye looks, and `marks` those there are.
     pub fn frame(&mut self, dt: f32, itself: bool, at: V2, yaw: f32, marks: &[Mark]) {
+        let dt = dt.max(0.0);
         let less = |v: f32| (v - dt).max(0.0);
         (self.stays, self.bit, self.free) = (less(self.stays), less(self.bit), less(self.free));
         self.since += dt;
@@ -318,7 +319,8 @@ impl Aim {
         let Some(m) = marks.iter().find(|m| m.id == self.on) else {
             return;
         };
-        let near = |rate: f32| 1.0 - exp(-rate * dt.max(0.0));
+        let dt = dt.max(0.0);
+        let near = |rate: f32| 1.0 - exp(-rate * dt);
         let d = sub(m.at, at);
         let far = len(d);
         // Right before one's feet every step is a turn: it holds still.
@@ -458,6 +460,13 @@ mod tests {
             last = cam.yaw;
         }
         assert!(turn(cam.yaw, yaw_of([-4.0, -4.0])).abs() < 0.05);
+        // A clock that went back, or was none, turns nothing.
+        let was = cam;
+        for dt in [0.0, -1.0, f32::NAN] {
+            a.frame(dt, true, ME, 0.0, &m);
+            a.turns(dt, &mut cam, ME, &m);
+        }
+        assert_eq!((cam, a.on()), (was, 1));
         // One who stands on one's toes turns nothing.
         let m = stand(&[[0.3, 0.2]]);
         a.frame(0.016, true, ME, 0.0, &m);

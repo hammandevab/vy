@@ -424,6 +424,31 @@ fn spec_m_3_5_a_tune_that_goes_once_ends() {
     assert_eq!((voices.len(), voices[0].after), (1, 0));
 }
 
+/// A take that lies beyond the file, or is of nothing, does not make the
+/// client refuse all that is heard.
+#[test]
+fn a_part_that_is_not_there_takes_nothing_with_it() {
+    let [step, ..] = clips();
+    let all = step.samples;
+    for (from, samples) in [(0, 0), (all, 100), (30_000_000, 100), (u32::MAX, u32::MAX)] {
+        for voice in [
+            Voice::new(step).part(from, samples),
+            Voice::new(step).looped().part(from, samples),
+        ] {
+            let mut desk = Desk::new();
+            desk.frame(0);
+            let v = frame(&mut desk, 16, |d| d.hold(1, voice));
+            assert_eq!(v.len(), 1);
+            assert!(
+                v[0].until != 0 || v[0].loop_to != 0,
+                "all of it: {:?}",
+                v[0]
+            );
+            assert!(v[0].fits(all, 1), "{from} {samples}: {:?}", v[0]);
+        }
+    }
+}
+
 /// SPEC-M.3.3, SPEC-M.3.4: a take of a file with many is heard from its first
 /// sample and never after its last.
 #[test]

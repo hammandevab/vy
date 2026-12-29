@@ -63,6 +63,10 @@ pub enum Loaded {
     /// There was one that this page cannot read. It lies aside under this
     /// name, and the player begins anew.
     LaidAside(String),
+    /// There is one that this page cannot read, and no room to lay it aside.
+    /// The player begins anew and nothing is kept: [`Saves::save`] says
+    /// `Quota` rather than write over it. Tell them.
+    Stays,
 }
 
 impl<T: Wire + Default> Saves<T> {
@@ -110,18 +114,50 @@ impl<T: Wire + Default> Saves<T> {
             };
         };
         match self.read(&bytes) {
-            Some(what) => (what, Loaded::Found),
+            Some(what) => {
+                // The mark the shelf knows it by is of its bytes: with a new
+                // form it is the same one still.
+                let now = self.bytes(&what);
+                if now != bytes && self.last() == mark(&bytes) {
+                    self.knows(mark(&now));
+                }
+                (what, Loaded::Found)
+            }
             None => (T::default(), self.lays_aside(&bytes)),
         }
     }
 
-    /// Keeps it. `Denied` without the capability, and then nothing is kept.
+    /// Keeps it. What this page cannot read is never written over: it is laid
+    /// aside first.
     ///
     /// # Errors
     ///
-    /// What `state_put` says.
+    /// What `state_put` says: `Denied` without the capability, `Quota` when
+    /// there is no room for it, and also when there is none to lay aside what
+    /// cannot be read. Then nothing is kept, and what was there is there.
     pub fn save(&self, what: &T) -> Result<(), VyError> {
+        if let Some(there) = get(self.name) {
+            if self.read(&there).is_none() && self.lays_aside(&there) == Loaded::Stays {
+                return Err(VyError::Quota);
+            }
+        }
         state_put(self.name, &self.bytes(what))
+    }
+
+    /// The mark of what both this computer and the account had when they were
+    /// last the same, 0 for never; see [`Shelf`].
+    fn last(&self) -> u64 {
+        get(&self.last_name())
+            .and_then(|b| Some(u64::from_le_bytes(b.try_into().ok()?)))
+            .unwrap_or(0)
+    }
+
+    fn knows(&self, mark: u64) {
+        let _ = state_put(&self.last_name(), &mark.to_le_bytes());
+    }
+
+    fn last_name(&self) -> String {
+        alloc::format!("{}.last", self.name)
     }
 
     /// Those that lie aside and that this page can read, with their names:
@@ -138,20 +174,29 @@ impl<T: Wire + Default> Saves<T> {
 
     /// One that was laid aside by an older page, when this one can read it and
     /// more has been done in it than in `now`: it is kept and goes on, and
-    /// `now` lies aside in its place. Call it after [`Saves::load`].
+    /// `now` lies aside instead. Call it after [`Saves::load`].
     ///
     /// The player was in a newer page, then in an older one that could not
     /// read what it had kept and began anew, and is in a newer one again.
-    /// Nothing is written over before it lies somewhere else.
     pub fn takes_up(&self, now: &T, more: impl Fn(&T, &T) -> bool) -> Option<T> {
         let better = self.aside().into_iter().filter(|(_, a)| more(a, now));
         let (name, on) = better.reduce(|best, a| if more(&a.1, &best.1) { a } else { best })?;
-        let free = (0..ASIDE)
-            .map(|k| self.aside_name(k))
-            .find(|name| get(name).is_none())?;
-        state_put(&free, &self.bytes(now)).ok()?;
+        let now = self.bytes(now);
+        // One in which nothing has been done is nothing to keep: they would
+        // fill all the places there are.
+        let new = now == self.bytes(&T::default());
+        let mut places = (0..ASIDE).map(|k| self.aside_name(k));
+        let free = places.find(|p| get(p).is_none()).filter(|_| !new);
+        if let Some(free) = &free {
+            state_put(free, &now).ok()?;
+        }
         self.save(&on).ok()?;
-        let _ = state_delete(&name);
+        if new || free.is_some() {
+            let _ = state_delete(&name);
+        } else {
+            // No place is free: the two change places.
+            let _ = state_put(&name, &now);
+        }
         Some(on)
     }
 
@@ -159,8 +204,7 @@ impl<T: Wire + Default> Saves<T> {
         alloc::format!("{}.aside{k}", self.name)
     }
 
-    /// Lays `bytes` where nothing lies. When all places are taken it stays
-    /// where it is: then the page saves over it, and says so.
+    /// Lays `bytes` where nothing lies, if it does not lie aside already.
     fn lays_aside(&self, bytes: &[u8]) -> Loaded {
         for k in 0..ASIDE {
             let name = self.aside_name(k);
@@ -175,7 +219,7 @@ impl<T: Wire + Default> Saves<T> {
                 }
             }
         }
-        Loaded::New
+        Loaded::Stays
     }
 }
 
@@ -329,16 +373,14 @@ impl Shelf {
         if self.state != State::Off {
             return;
         }
-        self.last = get(&self.last_name(saves))
-            .and_then(|b| Some(u64::from_le_bytes(b.try_into().ok()?)))
-            .unwrap_or(0);
+        self.last = saves.last();
         self.asks_who();
     }
 
     /// Whether this computer has kept something there before: then the
     /// client does not ask again.
     pub fn has_been<T: Wire + Default>(&self, saves: &Saves<T>) -> bool {
-        get(&self.last_name(saves)).is_some()
+        saves.last() != 0
     }
 
     /// Whether it is open.
@@ -391,6 +433,9 @@ impl Shelf {
             // One who has done nothing yet leaves nothing there.
             let new = self.last == 0 && now == mark(&saves.bytes(&T::default()));
             if now != self.last && !new {
+                // What lies there is to lie here as well, or the next visit
+                // takes what is older here for what has gone on.
+                let _ = saves.save(home);
                 self.sends(bytes, 0);
             }
         }
@@ -412,6 +457,10 @@ impl Shelf {
             return Some(Tells::Not(Why::Newer));
         }
         let theirs = read.as_ref().map_or(0, |t| mark(&saves.bytes(t)));
+        if self.last == mark(&there) {
+            // As it was when both were the same, in the form of then.
+            self.last = theirs;
+        }
         let new = mark(&saves.bytes(&T::default()));
         let mine = match mark(&saves.bytes(home)) {
             // Nothing has been done here.
@@ -447,14 +496,14 @@ impl Shelf {
         Some(Tells::Took)
     }
 
-    /// Both are the same now.
-    fn remembers<T: Wire + Default>(&mut self, saves: &Saves<T>, mark: u64) {
-        self.last = mark;
-        let _ = state_put(&self.last_name(saves), &mark.to_le_bytes());
-    }
-
-    fn last_name<T: Wire + Default>(&self, saves: &Saves<T>) -> String {
-        alloc::format!("{}.last", saves.name)
+    /// Both are the same now: `same` is the mark of them. It is kept only when
+    /// this computer has it too. One whose storage is full or that may keep
+    /// nothing has something older, and is to find that out the next time.
+    fn remembers<T: Wire + Default>(&mut self, saves: &Saves<T>, same: u64) {
+        self.last = same;
+        if get(saves.name).is_some_and(|b| mark(&b) == same) {
+            saves.knows(same);
+        }
     }
 
     fn url(&self, what: &str) -> String {

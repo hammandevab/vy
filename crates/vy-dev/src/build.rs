@@ -263,8 +263,9 @@ fn room_module(project: &Project, log: &mut Log<'_>) -> Result<Option<Vec<u8>>> 
     // it: in the room's own Cargo.toml, or in the page's, whose workspace the
     // room is then of.
     let page = std::fs::read_to_string(project.dir.join("Cargo.toml")).unwrap_or_default();
-    let has = |toml: &str| toml.lines().any(|l| l.trim() == "[profile.room]");
-    let profile = if has(&text) || has(&page) {
+    let has = |toml: &str, table: &str| toml.lines().any(|l| l.trim() == table);
+    let own = has(&text, "[workspace]");
+    let profile = if has(&text, "[profile.room]") || !own && has(&page, "[profile.room]") {
         "--profile=room"
     } else {
         "--release"

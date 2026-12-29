@@ -125,11 +125,7 @@ pub fn files(
             let theirs = theirs.replace("../../modules/", "../../");
             text = text.replace(&theirs, &format!("../{ours}"));
         }
-        // The title is the game's name, when it has room in every window.
-        let title = display_name(name);
-        if title.chars().count() <= 16 {
-            text = text.replace(TITLE, &TITLE.replace("Kullen", &title));
-        }
+        text = text.replace(TITLE, &TITLE.replace("Kullen", &display_name(name)));
         out.push((file, text.into_bytes()));
     }
     out.extend(FILES.map(|(_, ours, bytes)| (ours, bytes.to_vec())));

@@ -102,6 +102,16 @@ fn nothing_that_lies_aside_is_written_over() {
         state_put("home", &spoiled(k)).unwrap();
         let how = SAVES.load().1;
         assert_eq!(matches!(how, Loaded::LaidAside(_)), k < 4, "{k} {how:?}");
+        // The fifth has no place, and stays where it is: nothing is kept.
+        assert_eq!(how == Loaded::Stays, k >= 4);
+        assert_eq!(SAVES.save(&home(1)).is_ok(), k < 4);
+        assert_eq!(get("home") == Some(spoiled(k)), k >= 4);
+        if k < 4 {
+            state_put("home", &spoiled(k)).unwrap();
+        } else {
+            mock::with(|h| h.state.remove(&b"home"[..]));
+            state_put("home", &spoiled(k)).unwrap();
+        }
         // The same again takes no other place.
         assert_eq!(SAVES.load().1, how);
     }
@@ -394,4 +404,107 @@ fn one_that_was_laid_aside_goes_on_when_more_is_done_in_it() {
     assert_eq!(left, [12]);
     // And it does not go to and fro.
     assert_eq!(SAVES.takes_up(&on, further), None);
+}
+
+/// To and fro between a newer page and an older one, as when a release is
+/// taken back or a page lies in a cache: what was done is there every time.
+#[test]
+fn many_changes_of_page_hide_nothing() {
+    begins();
+    const OLDER: Saves<Home> = Saves::new("home", 1, &[]);
+    let further = |a: &Home, b: &Home| a.gold > b.gold;
+    let mut had = home(900);
+    SAVES.save(&had).unwrap();
+    for k in 0..12 {
+        match OLDER.load().1 {
+            Loaded::LaidAside(_) => {
+                // Now and then something is done in the older one too, and the
+                // newer page reads its form.
+                let new = if k % 3 == 0 { home(k) } else { Home::default() };
+                state_put("home", &SAVES.bytes(&new)).unwrap();
+                let (now, _) = SAVES.load();
+                assert_eq!(SAVES.takes_up(&now, further), Some(had.clone()), "{k}");
+            }
+            // All places are taken: the older one keeps nothing.
+            Loaded::Stays => {
+                assert_eq!(OLDER.save(&home(k)), Err(VyError::Quota));
+            }
+            how => panic!("{k} {how:?}"),
+        }
+        assert_eq!(SAVES.load(), (had.clone(), Loaded::Found), "{k}");
+        had.gold += 1;
+        SAVES.save(&had).unwrap();
+    }
+}
+
+/// The storage is full: what is newer under the account is not written over
+/// by what is older here the next time.
+#[test]
+fn a_full_storage_does_not_put_the_old_in_place_of_the_new() {
+    begins();
+    let mut service = Service::default();
+    let mut shelf = Shelf::new("game");
+    let mut here = home(5);
+    SAVES.save(&here).unwrap();
+    shelf.begins(&SAVES);
+    service.runs(&mut shelf, &mut here);
+    assert_eq!(service.saved, 1);
+    // From here on nothing more has room but what is as small as before.
+    let used = mock::with(|h| {
+        h.state
+            .iter()
+            .map(|(k, v)| k.len() + v.len())
+            .sum::<usize>()
+    });
+    mock::with(|h| h.state_quota = Some(used));
+    here = home(900);
+    here.hats = std::vec![1; 400];
+    service.runs(&mut shelf, &mut here);
+    assert_eq!(service.kept, SAVES.bytes(&here));
+    assert_eq!(SAVES.load().0, home(5));
+    // The next visit: here lies the old one, and there the new.
+    let (mut now, _) = SAVES.load();
+    let mut again = Shelf::new("game");
+    again.begins(&SAVES);
+    let told = service.runs(&mut again, &mut now);
+    assert_eq!((told, &now), (std::vec![Tells::Took], &here));
+    assert_eq!(service.kept, SAVES.bytes(&here));
+    // And another that takes it, with no room for it, and is shut.
+    let (mut now, _) = SAVES.load();
+    assert_eq!(now, home(5));
+    let mut third = Shelf::new("game");
+    third.begins(&SAVES);
+    service.runs(&mut third, &mut now);
+    assert_eq!(service.kept, SAVES.bytes(&here));
+}
+
+/// The page has got a new form, and only the other computer has gone on.
+#[test]
+fn a_new_form_asks_nothing_of_one_who_has_done_nothing_here() {
+    begins();
+    let then = mark(&FIRST);
+    state_put("home", &FIRST).unwrap();
+    state_put("home.last", &then.to_le_bytes()).unwrap();
+    let (mut here, _) = SAVES.load();
+    let mut service = Service {
+        kept: SAVES.bytes(&home(901)),
+        ..Service::default()
+    };
+    let mut shelf = Shelf::new("game");
+    shelf.begins(&SAVES);
+    assert_eq!(service.runs(&mut shelf, &mut here), [Tells::Took]);
+    assert_eq!(here, home(901));
+    // And the other way about: only here, and there the form of then.
+    begins();
+    state_put("home.last", &then.to_le_bytes()).unwrap();
+    let mut here = home(301);
+    SAVES.save(&here).unwrap();
+    let mut service = Service {
+        kept: FIRST.to_vec(),
+        ..Service::default()
+    };
+    let mut shelf = Shelf::new("game");
+    shelf.begins(&SAVES);
+    assert!(service.runs(&mut shelf, &mut here).is_empty());
+    assert_eq!(service.kept, SAVES.bytes(&home(301)));
 }

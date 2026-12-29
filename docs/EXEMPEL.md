@@ -1665,7 +1665,8 @@ bilaga M, under arbete) och ligger inte på den publika servern.
   att falla, en långsam och en ny på drygt 40 och faller ibland, och den sämsta på två minuter. Ett annat går in i varje hörn av kullen.
 - **Sidan** använder det mesta som finns för spel i SDK:n: laddning en sak i taget (`store`), handlingar i stället för
   knappar (`acts`), kamera bakom ryggen (`follow`), sikte utan mus (`aim`), fötter som står (`Figure::stands`), slagets takt (`beat`), gnistor
-  (`burst`), mixerbordet (`sound`) och sparning med Vy-ID (`keep`).
+  (`burst`), mixerbordet (`sound`) och sparning, med en knapp i pausen för den som vill ha
+  den under sitt Vy-ID (`keep`).
 - **Proven på sidan** (`src/tests.rs`) går igenom varje meny i fyra fönster och säger om en text ligger på en annan, och
   att det går att vinna, börja om och hitta sitt sparade igen. `shots.txt` är bilderna som tas av den.
 
