@@ -36,6 +36,9 @@ pub(crate) struct Menu {
     sound: Slider,
     music: Slider,
     shakes: Checkbox,
+    shelve: Button,
+    here: Button,
+    there: Button,
     /// Start on the gamepad is down.
     pub(crate) start: bool,
 }
@@ -87,8 +90,19 @@ impl Menu {
             sound: Slider::new(-8, 0, 100, i32::from(home.sound)).with_step(5),
             music: Slider::new(-9, 0, 100, i32::from(home.music)).with_step(5),
             shakes: Checkbox::new(-10, home.shakes),
+            shelve: Button::secondary(-11),
+            here: Button::new(-12),
+            there: Button::new(-13),
             start: false,
         })
+    }
+
+    /// What is set is as `home` has it: it has come from another computer.
+    pub(crate) fn sets(&mut self, home: &Home) {
+        self.name.set_text(&home.name);
+        self.sound.set_value(i32::from(home.sound));
+        self.music.set_value(i32::from(home.music));
+        self.shakes.checked = home.shakes;
     }
 }
 
@@ -117,7 +131,20 @@ impl Page {
         (name, code, [alone, together])
     }
 
-    fn pause_rows(&self) -> ([Rect; 2], [Rect; 2], Rect) {
+    /// The two to choose between.
+    fn which_rows(&self) -> [Rect; 2] {
+        let mut rows = self.column(0.5);
+        [rows.next(CONTROL_H + 6.0), rows.next(CONTROL_H + 6.0)]
+    }
+
+    /// Whether the player is to say which of two goes on, now: not in the
+    /// middle of a fight.
+    fn asks_which(&self) -> bool {
+        self.there.is_some() && self.shows != Shows::Plays
+    }
+
+    /// Go on, leave, keep it with Vy-ID; how loud; and the shaking.
+    fn pause_rows(&self) -> ([Rect; 3], [Rect; 2], Rect) {
         let mut rows = self.column(if self.window.height < 520.0 {
             0.3
         } else {
@@ -126,8 +153,8 @@ impl Page {
         let go_on = rows.next(CONTROL_H + 6.0);
         let [sound, music] = rows.two(56.0);
         let shakes = rows.next(30.0);
-        let leave = rows.next(CONTROL_H);
-        ([go_on, leave], [sound, music], shakes)
+        let [leave, shelve] = rows.two(CONTROL_H);
+        ([go_on, leave, shelve], [sound, music], shakes)
     }
 
     fn again_row(&self) -> Rect {
@@ -139,6 +166,15 @@ impl Page {
     pub(crate) fn chooses(&mut self, event: Event<'_>) -> bool {
         let mut ui = Input::new(event);
         let theme = self.menu.theme;
+        if self.asks_which() {
+            let [here, there] = self.which_rows();
+            if self.menu.here.event(&mut ui, here, &theme).activated() {
+                self.chooses_home(true);
+            } else if self.menu.there.event(&mut ui, there, &theme).activated() {
+                self.chooses_home(false);
+            }
+            return ui.redraw();
+        }
         match self.shows {
             Shows::Title => {
                 let (name, code, [alone, together]) = self.title_rows();
@@ -155,13 +191,15 @@ impl Page {
                 }
             }
             Shows::Paused => {
-                let ([go_on, leave], [sound, music], shakes) = self.pause_rows();
+                let ([go_on, leave, shelve], [sound, music], shakes) = self.pause_rows();
+                let shelved = self.is_shelved();
                 let m = &mut self.menu;
                 let mut set = m.sound.event(&mut ui, sound, &theme).changed();
                 set |= m.music.event(&mut ui, music, &theme).changed();
                 set |= m.shakes.event(&mut ui, shakes, &theme).changed();
                 let on = m.go_on.event(&mut ui, go_on, &theme).activated();
                 let out = m.leave.event(&mut ui, leave, &theme).activated();
+                let keep = !shelved && m.shelve.event(&mut ui, shelve, &theme).activated();
                 if set {
                     self.home.sound = m.sound.value() as u8;
                     self.home.music = m.music.value() as u8;
@@ -173,6 +211,8 @@ impl Page {
                     self.goes_on();
                 } else if out {
                     self.leaves();
+                } else if keep {
+                    self.shelves();
                 }
             }
             Shows::Plays => {
@@ -226,6 +266,9 @@ impl Page {
         let (w, h) = (self.window.width, self.window.height);
         let whole = Rect::new(0.0, 0.0, w, h);
         f.sem.node(Role::Image, whole, words::ALT)?;
+        if self.asks_which() {
+            return self.which(f);
+        }
         match self.shows {
             Shows::Title => self.title(f),
             Shows::Paused => self.pause(f),
@@ -250,7 +293,14 @@ impl Page {
             Color::rgba(0x10, 0x1C, 0x1A, 0x50),
         )?;
         let y = if low { 0.06 * h } else { 0.17 * h };
-        let big = self.middle(f, y, self.menu.big, words::TITLE, Role::Heading)?;
+        // A long name is written smaller.
+        let wide = text_measure(self.menu.big, 0.0, words::TITLE)?.w;
+        let style = if wide > w - 32.0 {
+            self.menu.middle
+        } else {
+            self.menu.big
+        };
+        let big = self.middle(f, y, style, words::TITLE, Role::Heading)?;
         let mut y = y + big + 6.0;
         for line in words::LEAD {
             y += self.middle(f, y, self.menu.small, line, Role::Text)?;
@@ -267,6 +317,7 @@ impl Page {
         m.alone.draw(f, alone, &theme, words::ALONE)?;
         m.together.draw(f, together, &theme, words::TOGETHER)?;
         let mut y = together.y + together.h + 12.0;
+        y += self.told_of_keeping(f, y)?;
         if !said.is_empty() {
             y += self.middle(f, y, small, said, Role::Text)? + 6.0;
         }
@@ -304,10 +355,40 @@ impl Page {
         [way, format!("{}. {}. {}.", act(HEW), act(ROLL), act(LEAP))]
     }
 
+    /// What there is to say of what is kept, for a while; how high it is.
+    fn told_of_keeping(&self, f: &mut Frame, y: f32) -> Result<f32, VyError> {
+        let (what, until) = self.said;
+        if what.is_empty() || self.now > until {
+            return Ok(0.0);
+        }
+        Ok(self.middle(f, y, self.menu.small, what, Role::Text)? + 4.0)
+    }
+
+    /// Both have gone on: which one is it to be.
+    fn which(&self, f: &mut Frame) -> Result<(), VyError> {
+        let (w, h) = (self.window.width, self.window.height);
+        f.rect(Rect::new(0.0, 0.0, w, h), 0.0, VEIL)?;
+        let Some(there) = &self.there else {
+            return Ok(());
+        };
+        let m = &self.menu;
+        let mut y = 0.12 * h;
+        y += self.middle(f, y, m.middle, words::WHICH, Role::Heading)? + 6.0;
+        y += self.middle(f, y, m.small, words::WHICH_WHY, Role::Text)? + 6.0;
+        for (name, one) in [(words::HERE, &self.home), (words::THERE, there)] {
+            let line = format!("{name}: {}", words::far(one.lit, one.best));
+            y += self.middle(f, y, m.small, &line, Role::Text)? + 4.0;
+        }
+        let theme = m.theme;
+        let [here, there] = self.which_rows();
+        m.here.draw(f, here, &theme, words::HERE)?;
+        m.there.draw(f, there, &theme, words::THERE)
+    }
+
     fn pause(&mut self, f: &mut Frame) -> Result<(), VyError> {
         let (w, h) = (self.window.width, self.window.height);
         f.rect(Rect::new(0.0, 0.0, w, h), 0.0, VEIL)?;
-        let ([go_on, leave], [sound, music], shakes) = self.pause_rows();
+        let ([go_on, leave, shelve], [sound, music], shakes) = self.pause_rows();
         self.middle(
             f,
             go_on.y - 74.0,
@@ -328,9 +409,26 @@ impl Page {
         m.shakes.draw(f, shakes, &theme, words::SHAKES)?;
         m.leave.draw(f, leave, &theme, words::LEAVE)?;
         let small = m.small;
+        if self.is_shelved() {
+            let size = text_measure(small, shelve.w, words::SHELVED)?;
+            let at = Rect::new(
+                shelve.x,
+                shelve.y + 0.5 * (shelve.h - size.h),
+                size.w,
+                size.h,
+            );
+            f.text(at.x, at.y, shelve.w, small, words::SHELVED)?;
+            f.sem.node(Role::Text, at, words::SHELVED)?;
+        } else {
+            m.shelve.draw(f, shelve, &theme, words::SHELVE)?;
+        }
         let mut y = leave.y + leave.h + 12.0;
+        let told = self.told_of_keeping(f, y)?;
+        y += told;
         if self.table.seat() != Seat::Alone {
-            y += self.middle(f, y, small, words::PAUSE_ROOM, Role::Text)? + 4.0;
+            if told == 0.0 {
+                y += self.middle(f, y, small, words::PAUSE_ROOM, Role::Text)? + 4.0;
+            }
             let code = format!("Rummets kod: {}", self.table.code());
             y += self.middle(f, y, self.menu.middle, &code, Role::Text)? + 4.0;
         }
@@ -485,7 +583,7 @@ impl Page {
         )?;
         let r = self.again_row();
         self.middle(f, r.y - 112.0, self.menu.big, words::LIT, Role::Heading)?;
-        let took = self.table.world().lit / 60;
+        let took = self.table.world().took() / 60;
         let line = format!("Det tog {}:{:02}", took / 60, took % 60);
         self.middle(f, r.y - 46.0, self.menu.middle, &line, Role::Text)?;
         let theme = self.menu.theme;

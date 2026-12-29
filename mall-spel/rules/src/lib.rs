@@ -178,12 +178,14 @@ pub struct World {
     pub guards: [Guard; GUARDS],
     /// Seconds someone has stood by the beacon with nobody guarding it.
     pub lights: f32,
-    /// The step it began to burn in, or 0.
+    /// The step it began to burn in, or 0, and the one this time up the hill
+    /// began in.
     pub lit: u32,
+    pub began: u32,
     pub count: u32,
     pub happened: Vec<Happened>,
 }
-wire!(struct World { seed, step, heroes, guards, lights, lit, count, happened });
+wire!(struct World { seed, step, heroes, guards, lights, lit, began, count, happened });
 
 impl World {
     /// Seconds since the world began.
@@ -194,6 +196,13 @@ impl World {
     /// Seconds since `h` happened.
     pub fn since(&self, h: &Happened) -> f32 {
         self.step.saturating_sub(h.step) as f32 * DT
+    }
+
+    /// How many steps it has taken since they began, or took until the beacon
+    /// was lit.
+    pub fn took(&self) -> u32 {
+        let now = if self.lit > 0 { self.lit } else { self.step };
+        now.saturating_sub(self.began)
     }
 
     /// How many still guard the beacon.
@@ -214,7 +223,7 @@ impl World {
 
     fn begins(&mut self) {
         self.guards = guards::placed();
-        (self.lights, self.lit) = (0.0, 0);
+        (self.lights, self.lit, self.began) = (0.0, 0, self.step);
         for seat in 0..SEATS {
             self.stands(seat);
         }

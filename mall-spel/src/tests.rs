@@ -64,11 +64,16 @@ fn computer() {
 }
 
 fn frame(page: &mut Page) {
+    frame_of(page, 16);
+}
+
+/// A picture `ms` after the one before.
+fn frame_of(page: &mut Page, ms: i32) {
     mock::with(|m| {
-        m.now_ms += 16;
+        m.now_ms += i64::from(ms);
         m.new_frame();
     });
-    mock::run_frame(page, 16).unwrap();
+    mock::run_frame(page, ms).unwrap();
     // Nothing the page asks of the client is said no to.
     mock::with(|m| assert!(m.refusals.is_empty(), "{:?}", m.refusals));
 }
@@ -137,10 +142,21 @@ fn every_text_has_room_in_every_window() {
     has_room(&mut page, "the title");
     page.home.best = 3725;
     has_room(&mut page, "the title with a best time");
+    // Both this computer and another have gone on, and something is told.
+    page.there = Some(crate::Home {
+        lit: 12,
+        ..crate::Home::default()
+    });
+    has_room(&mut page, "which of two");
+    page.there = None;
+    page.said = (crate::words::NO_ROOM, 1e9);
+    has_room(&mut page, "the title with something told");
     press(&mut page, crate::words::ALONE);
     assert!(page.shows == Shows::Plays);
     has_room(&mut page, "the game's beginning");
     page.pauses();
+    has_room(&mut page, "the pause with something told");
+    page.said = ("", 0.0);
     has_room(&mut page, "the pause");
     page.goes_on();
     let me = page.table.me();
@@ -176,6 +192,8 @@ fn it_can_be_won_and_begun_again() {
     }
     assert!(!page.done());
     assert_eq!(page.table.world().left(), GUARDS);
+    // The time begins again with it.
+    assert!(page.table.world().took() < 5);
 }
 
 /// The name, the settings and the best time are there the next time.
@@ -220,4 +238,70 @@ fn a_press_is_one_blow() {
     let begun = blows.windows(2).filter(|w| !w[0] && w[1]).count() + usize::from(blows[0]);
     assert_eq!(begun, 1, "a blow for a press");
     assert_eq!(page.table.seat(), Seat::Alone);
+}
+
+/// A screen may show more pictures than the rules take steps: what is pressed
+/// between two steps is not lost.
+#[test]
+fn no_press_is_lost_on_a_fast_screen() {
+    for ms in [4, 7, 8, 16, 33] {
+        computer();
+        let mut page = page();
+        press(&mut page, crate::words::ALONE);
+        let me = page.table.me();
+        let mut blows = 0;
+        for _ in 0..20 {
+            let key = |down| {
+                let (code, modifiers) = (vy_sdk::acts::key::E, Modifiers::default());
+                if down {
+                    Event::KeyDown {
+                        code,
+                        modifiers,
+                        repeat: false,
+                    }
+                } else {
+                    Event::KeyUp { code, modifiers }
+                }
+            };
+            page.event(key(true));
+            page.event(key(false));
+            let mut was = false;
+            // Nine tenths of a second: a blow and a little.
+            for _ in 0..900 / ms {
+                frame_of(&mut page, ms);
+                let hews = page.table.world().heroes[me].act == Does::Hews;
+                blows += u32::from(hews && !was);
+                was = hews;
+            }
+        }
+        assert_eq!(blows, 20, "{ms} ms a picture");
+    }
+}
+
+/// One presses the button, the client asks who one is, and says no.
+#[test]
+fn one_without_a_vy_id_is_told_of_it() {
+    computer();
+    mock::with(|m| m.id_refusal = VyError::Denied.code());
+    let mut page = page();
+    press(&mut page, crate::words::ALONE);
+    page.pauses();
+    frame(&mut page);
+    press(&mut page, crate::words::SHELVE);
+    let (id, url) = mock::with(|m| {
+        let f = m.fetches.last().expect("it asks for a nonce");
+        (f.id, f.url.clone())
+    });
+    assert!(url.ends_with("/_vy/id/nonce"), "{url}");
+    mock::with(|m| m.answer_fetch(id, [&[1u8][..], &[7; 88]].concat()));
+    mock::with(|m| m.refusals.clear());
+    page.event(Event::FetchDone {
+        request: id,
+        status: 200,
+        bytes: 89,
+    });
+    mock::with(|m| m.refusals.clear());
+    frame(&mut page);
+    assert_eq!(page.said.0, crate::words::NO_ID);
+    assert!(!page.is_shelved());
 }

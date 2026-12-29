@@ -45,7 +45,7 @@ use vy_sdk::aim::{Aim, Mark};
 use vy_sdk::beat;
 use vy_sdk::event::{button, lock, pad};
 use vy_sdk::follow::{Eye, Follow, Held, Veil};
-use vy_sdk::keep::{Loaded, Saves, Shelf};
+use vy_sdk::keep::{Loaded, Saves, Shelf, Tells, Why};
 use vy_sdk::load::ALL;
 use vy_sdk::m3::{Grade, Look, Scene, Shade, Toon};
 use vy_sdk::math::cos;
@@ -152,6 +152,13 @@ pub(crate) struct Page {
     cam: Follow,
     veil: Veil,
     eye: Eye,
+    /// What has been pressed and no step has asked for yet.
+    press: u8,
+    /// What is told of what is kept, and until when.
+    pub(crate) said: (&'static str, f32),
+    /// The one that lies under the account when both have gone on: the player
+    /// is to say which.
+    pub(crate) there: Option<Home>,
     /// Seconds since the page began; when the player was last struck, and last
     /// struck somebody, and how hard.
     now: f32,
@@ -182,20 +189,22 @@ impl Page {
     /// What the player asks of the rules now. A press is in one ask alone.
     fn ask(&mut self) -> Ask {
         if self.shows != Shows::Plays {
+            self.press = 0;
             return Ask::default();
         }
         let [right, ahead] = self.acts.way(WAY);
         let (s, c) = (sin(self.cam.yaw), cos(self.cam.yaw));
-        let mut press = 0;
+        // A picture may come more often than a step: what is pressed waits.
         for (act, bit) in [
             (HEW, rules::HEWS),
             (ROLL, rules::ROLLS),
             (LEAP, rules::LEAPS),
         ] {
             if self.acts.takes(act) {
-                press |= bit;
+                self.press |= bit;
             }
         }
+        let press = self.press;
         let mut go = [s * ahead + c * right, c * ahead - s * right];
         if press & rules::HEWS != 0 {
             // Without a mouse a blow goes to the one that is meant.
@@ -235,12 +244,15 @@ impl Page {
 
     /// The rules go on, and what came of it is heard, seen and kept.
     fn steps(&mut self, dt: f32) -> Result<(), VyError> {
-        let mut ask = self.ask();
+        let (mut ask, mut asked) = (self.ask(), false);
         self.table.frame(dt, false, |_| {
             let now = ask;
-            ask.press = 0;
+            (ask.press, asked) = (0, true);
             now
         });
+        if asked {
+            self.press = 0;
+        }
         for h in self.table.news() {
             self.sounds.hears(&h);
             let mine = usize::from(h.who) == self.table.me();
@@ -256,7 +268,7 @@ impl Page {
                 What::Rises if mine => self.cam.leaps(),
                 What::Lit => {
                     self.home.lit += 1;
-                    let took = self.table.world().step;
+                    let took = self.table.world().took();
                     if self.home.best == 0 || took < self.home.best {
                         self.home.best = took;
                     }
@@ -281,7 +293,51 @@ impl Page {
     /// Keeps what is to be kept. Without the leave to, the game goes on.
     pub(crate) fn keeps(&mut self) {
         self.home.keys = self.acts.kept();
-        let _ = SAVES.save(&self.home);
+        if SAVES.save(&self.home) == Err(VyError::Quota) {
+            self.says(words::NO_ROOM);
+        }
+    }
+
+    fn says(&mut self, what: &'static str) {
+        self.said = (what, self.now + 8.0);
+    }
+
+    /// The player wants it kept under their Vy-ID as well. The client may ask
+    /// who they are, so it is only done after a press.
+    pub(crate) fn shelves(&mut self) {
+        self.shelf.begins(&SAVES);
+    }
+
+    pub(crate) fn is_shelved(&self) -> bool {
+        self.shelf.is_open()
+    }
+
+    /// The player has said which of the two goes on.
+    pub(crate) fn chooses_home(&mut self, here: bool) {
+        self.there = None;
+        self.shelf.chooses(here);
+    }
+
+    /// What is kept under the account comes and goes, and what came of it is
+    /// told.
+    fn keeps_there(&mut self, dt_ms: i32) {
+        let ms = dt_ms.max(0) as u32;
+        match self.shelf.frame(&SAVES, &mut self.home, ms) {
+            None => {}
+            Some(Tells::Took) => {
+                self.acts.takes_up(&self.home.keys);
+                self.menu.sets(&self.home);
+                self.tunes();
+                self.says(words::TOOK);
+            }
+            Some(Tells::Two { there }) => self.there = Some(there),
+            Some(Tells::Not(why)) => self.says(match why {
+                Why::NoId => words::NO_ID,
+                Why::NoShelf => words::NO_SHELF,
+                Why::Newer => words::NEWER,
+                Why::TooLarge => words::TOO_LARGE,
+            }),
+        }
     }
 
     /// The eye: behind the one who plays, or round the hill before that.
@@ -506,10 +562,11 @@ impl Page {
 
 impl App for Page {
     fn init(window: Window, _: i32) -> Result<Self, VyError> {
-        let (home, how) = SAVES.load();
-        if let Loaded::LaidAside(name) = how {
-            // Nothing is lost: a page that can read it finds it again.
-            let _ = log(Level::Warn, &name);
+        let (mut home, how) = SAVES.load();
+        // One that was laid aside by an older page goes on when more had been
+        // done in it.
+        if let Some(on) = SAVES.takes_up(&home, |a, b| a.lit > b.lit) {
+            home = on;
         }
         let mut acts = Acts::new(&ACTS);
         acts.takes_up(&home.keys);
@@ -536,6 +593,9 @@ impl App for Page {
                 wide: 1.0,
                 far: 9.0,
             },
+            press: 0,
+            said: ("", 0.0),
+            there: None,
             now: 0.0,
             struck: (-9.0, 0.0),
             bit: (-9.0, 0.0),
@@ -543,6 +603,12 @@ impl App for Page {
         };
         page.table.alone(1, page.home.name.as_bytes());
         page.tunes();
+        match how {
+            // Nothing is lost: a page that can read it finds it again.
+            Loaded::LaidAside(_) => page.says(words::ASIDE),
+            Loaded::Stays => page.says(words::NO_ROOM),
+            Loaded::Found | Loaded::New => {}
+        }
         // One who has kept their game under Vy-ID before finds it here again,
         // without being asked anything.
         if page.shelf.has_been(&SAVES) {
@@ -572,14 +638,7 @@ impl App for Page {
                 self.shows = Shows::Title;
             }
         }
-        if self
-            .shelf
-            .frame(&SAVES, &mut self.home, dt_ms.max(0) as u32)
-            .is_some()
-        {
-            self.acts.takes_up(&self.home.keys);
-            self.tunes();
-        }
+        self.keeps_there(dt_ms);
         self.looks(dt);
         let way = unit(vy_sdk::space::sub(self.eye.target, self.eye.at));
         let rules = self.table.world();
