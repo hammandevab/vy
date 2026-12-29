@@ -1203,9 +1203,29 @@ kropp) utan att göra något anrop. Testet svarar själv: `h.answer_fetch(id, by
 säger till sidan att det har kommit. Så provas en sida mot en låtsasserver som är sen eller tappar
 svar (`modules/arena/src/tests.rs`).
 
+`h.crowds(fönster, minst)` är en lista över det som är i vägen i den senaste framen: texter som ligger på
+varandra, sticker ut ur fönstret eller går över kanten på en knapp, och det som är mindre att trycka på än
+`minst`. Den ska vara tom i varje fönster sidan är till för, och för varje meny:
+
+```rust
+for (width, height) in [(1280.0, 800.0), (844.0, 390.0), (390.0, 844.0)] {
+    let window = Window { width, height, scale: 1.0 };
+    sida.resize(window);
+    mock::run_frame(&mut sida, 16).unwrap();
+    let bad = mock::with(|h| h.crowds(window, 24.0));
+    assert!(bad.is_empty(), "{width} x {height}: {bad:#?}");
+}
+```
+
 Mocken äger inget fokus. Flytta det som värden gör vid Tab: först
 `Event::Focus { node: gamla, gained: false, .. }`, sedan `gained: true` för den nya noden. Annars
 tar den förra kontrollen fortfarande tangenterna. Tangentkoder är `i32` (`vy_sdk::event::key`).
+
+### Många bilder ur ett bygge
+
+`vy-cli shots sida.vyp lista.txt --out bilder` spelar sidan en gång för varje rad i listan, tar bilderna och
+skriver vad den dyraste framen kostade: `meny 844x390@2 until:Spela tap:Spela wait40 shot`. Orden står i
+`docs/3d-lager/SPEL.md`, "Bilderna och texterna".
 
 ### Händelser utan fönster
 

@@ -76,8 +76,9 @@ vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bo
 - Sidan fungerar med tangentbordet och har ett semantiskt träd (del 2, avsnitt 7).
 
 **Ett spel med rum.** På en egen sajt (`docs/RAILWAY.md`) räcker det att projektet har regelmodulen i
-mappen `room/`: den byggs med, och sidan får sina rum. På den egna datorn har `vy-dev serve` inga rum
-och ingen ID-tjänst. Så här går det där i stället:
+mappen `room/`: den byggs med, och sidan får sina rum. På den egna datorn gör `vy-dev build` och `vy-dev serve`
+detsamma: regelmodulen läggs bredvid paketet som `<namn>.room.wasm`, och två fönster kan spela ihop.
+`vy-dev serve` är ingen ID-tjänst. Den som vill ha allt för hand, eller med ID-tjänst, gör så här:
 
 1. Regelmodulen är en egen crate med `crate-type = ["cdylib"]`, `#![no_std]` och utan `vy-sdk`,
    så att den inte importerar något (del 9, "Regelmodulen"). Bygg den med
@@ -1505,9 +1506,29 @@ kropp) utan att göra något anrop. Testet svarar själv: `h.answer_fetch(id, by
 säger till sidan att det har kommit. Så provas en sida mot en låtsasserver som är sen eller tappar
 svar (`modules/arena/src/tests.rs`).
 
+`h.crowds(fönster, minst)` är en lista över det som är i vägen i den senaste framen: texter som ligger på
+varandra, sticker ut ur fönstret eller går över kanten på en knapp, och det som är mindre att trycka på än
+`minst`. Den ska vara tom i varje fönster sidan är till för, och för varje meny:
+
+```rust
+for (width, height) in [(1280.0, 800.0), (844.0, 390.0), (390.0, 844.0)] {
+    let window = Window { width, height, scale: 1.0 };
+    sida.resize(window);
+    mock::run_frame(&mut sida, 16).unwrap();
+    let bad = mock::with(|h| h.crowds(window, 24.0));
+    assert!(bad.is_empty(), "{width} x {height}: {bad:#?}");
+}
+```
+
 Mocken äger inget fokus. Flytta det som värden gör vid Tab: först
 `Event::Focus { node: gamla, gained: false, .. }`, sedan `gained: true` för den nya noden. Annars
 tar den förra kontrollen fortfarande tangenterna. Tangentkoder är `i32` (`vy_sdk::event::key`).
+
+#### Många bilder ur ett bygge
+
+`vy-cli shots sida.vyp lista.txt --out bilder` spelar sidan en gång för varje rad i listan, tar bilderna och
+skriver vad den dyraste framen kostade: `meny 844x390@2 until:Spela tap:Spela wait40 shot`. Orden står i
+`docs/3d-lager/SPEL.md`, "Bilderna och texterna".
 
 #### Händelser utan fönster
 
@@ -2092,7 +2113,8 @@ ja till att ABI 1.2 byggs ("Men bygg abi 1.2 också då!").
 ### Vad som är byggt
 
 1. **Rum.** `vy-serve` ger en sida rum när `<namn>.room.wasm` ligger bredvid `<namn>.vyp`.
-   Servern håller rummen i minnet och lämnar ut dem under `/_vy/room/<namn>/`.
+   Servern håller rummen i minnet och lämnar ut dem under `/_vy/room/<namn>/`. `vy-dev build` bygger
+   regelmodulen i projektets `room/` och lägger den där, och `vy-dev serve` har samma rum medan man bygger.
 2. **Regelmodul.** Spelets regler är en egen WebAssembly-modul utan en enda import. Servern kör
    den instängd, med bränsle och minnestak. Servern har inget spel inbyggt: nästa spel är en ny
    regelmodul bredvid sitt paket, inte en ny server.

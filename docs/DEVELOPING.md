@@ -81,6 +81,21 @@ Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil och kör `
 wasm32-unknown-unknown`. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
 `VyberWeb.exe`.
 
+## Ett spel (ABI 1.10, under arbete)
+
+```sh
+vy-dev new mitt-spel --game          # ett helt litet 3D-spel att ändra i, inte en tom sida
+cd mitt-spel
+cargo test --workspace               # någon spelar reglerna utan bild, och menyerna mäts i fyra fönster
+vy-dev build                         # sidan och dess rum
+vy-cli shots target/vy-dev/mitt-spel.vyp shots.txt --out bilder
+vy-dev serve                         # två fönster på samma dator kan spela ihop
+```
+
+`CLAUDE.md` i projektet säger var allt finns. Spelet kräver ABI 1.10, som ingen släppt klient har än: det visas av
+webbvisningen på en egen sajt (`docs/RAILWAY.md`), av provbygget för Windows och av `vy-cli`. Så är det gjort:
+`docs/3d-lager/SPEL.md`.
+
 ## För hand
 
 ```sh

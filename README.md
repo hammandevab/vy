@@ -14,7 +14,7 @@ Ingen behöver fråga om lov, och ingen nyckel eller ägare behövs för att bö
 
 | Du vill | Gör så här |
 | --- | --- |
-| ha en sida eller ett spel på nätet utan att installera något | lägg [`mall/`](mall) i ett eget repo och låt Railway bygga det: [docs/RAILWAY.md](docs/RAILWAY.md) |
+| ha en sida eller ett spel på nätet utan att installera något | lägg [`mall/`](mall), eller [`mall-spel/`](mall-spel) för ett spel, i ett eget repo och låt Railway bygga det: [docs/RAILWAY.md](docs/RAILWAY.md) |
 | bygga på din egen dator | [docs/DEVELOPING.md](docs/DEVELOPING.md) |
 | bygga med en assistent, till exempel Claude | ge den handboken: [docs/BYGGHANDBOK-NY.md](docs/BYGGHANDBOK-NY.md) för en egen sajt, med allt som finns, eller [docs/BYGGHANDBOK.md](docs/BYGGHANDBOK.md) för det som är låst |
 | göra ett 3D-spel | [docs/3d-lager/MOTORN.md](docs/3d-lager/MOTORN.md), och [docs/3d-lager/SPEL.md](docs/3d-lager/SPEL.md) |

@@ -17,6 +17,20 @@ del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md
 **Manifestet** säger `"abi": "1.9"` och `"memory_max": 128` (8 MB; en enhet är 64 KB). Mallen har `1.0` och 2 MB,
 som är för lite för en värld med figurer.
 
+## Börja från Kullen
+
+```sh
+vy-dev new mitt-spel --game
+```
+
+Det ger ett helt litet spel, inte en tom sida: `modules/kulle` fil för fil, med ditt namn. En figur går, hoppar,
+rullar undan och slår. Vakter varnar innan de slår. Upp till fyra spelar i samma rum. Paus, ljud, sparning, telefon
+och handkontroll fungerar, och tre som spelar utan bild går igenom reglerna när du kör proven. `CLAUDE.md` i
+projektet säger var allt finns och hur de vanliga ändringarna görs. Att ändra en sak i taget i något som fungerar
+går fortare än att bygga upp det, och det som saknas syns direkt.
+
+Resten av guiden förklarar varför delarna är som de är. Kullen använder allt som står här och kräver ABI 1.10.
+
 ## 1. Dela spelet i fem filer
 
 | Fil | Vad den vet | Vad den aldrig gör |
@@ -122,6 +136,24 @@ täckning, och utan sitt `Mesh`, så länge talet är under 1. En `Shape` räkna
 minns mellan två bilder. `Burst::air` faller, `Burst::water` stiger. `vy_sdk::once::Once` släpper igenom samma händelse
 en gång, också när rummet rättar den, och `Takes` väljer en annan inspelning än den förra.
 
+### Det spelaren gör
+
+`vy_sdk::acts` är en lista över vad man kan göra, var och en med en tangent, en musknapp och en knapp på
+handkontrollen: `Act::mouse("hew", button::PRIMARY).or(key::E).pad(pad::WEST)`. Sidan frågar efter handlingen och
+aldrig efter knappen: `takes` en gång för varje tryck, `holds` så länge den hålls, `way` för åt vilket håll och
+`looks` för musen eller spaken. `rests` när en meny öppnas gör att det som hölls då inte räknas förrän det släppts
+och tryckts igen. `sign` ger knappens namn, för det spelaren använde sist, så att skärmen säger rätt. Spelaren kan
+byta knappar (`sets`), och `kept` är vad som ska sparas av det. Telefonens knappar är handkontrollens
+(`docs/SDK.md`, "Handkontroll").
+
+### Det som sparas
+
+`vy_sdk::keep::Saves` skriver ett nummer före det som sparas, som säger vilken form det har. Nästa gång formen ändras
+får den ett nytt nummer, och en funktion läser den gamla. Det som ingen kan läsa läggs åt sidan under ett eget namn
+och skrivs aldrig över. `Shelf` håller samma sak under spelarens Vy-ID på sidans egen sajt, så att den som byter dator
+hittar sitt spel. Har båda ställena gått vidare var för sig frågar den vilket som ska gälla och rör inget tills den
+fått svar. Manifestet ska begära `storage`, och för Vy-ID `identity` och `net` mot den egna sajten.
+
 ## 5. Listan, i ordning
 
 Lagret tar sina delar i en bestämd ordning och vägrar en som kommer för sent (`E_DL_STATE`):
@@ -163,6 +195,34 @@ Måtten är nästan desamma i alla tre spelen. Börja med dem och ändra färger
 - Spara en tangent som trycks en femtedels sekund för tidigt. Utan det känns spelet segt.
 - Håll allt stilla i tre hundradelar när svärdet tar. Det är den billigaste kraften som finns.
 
+### Någon som spelar utan bild
+
+`vy_rules::trial::plays` låter någon spela reglerna från början till slut, många gånger, så sent och så förstrött som en
+människa: `Human::NEW` svarar efter fyra tiondelar och tänker på annat en fjärdedel av tiden, `USUAL` och `GOOD` är
+snabbare. Den säger hur många som vann, hur lång tid det tog och hur många gånger de föll. Skriv testspelaren före
+grafiken, och kör om den varje gång en siffra ändras. `trial::corners` går in i varje hörn av en plats och säger var man
+kommer in och inte ut. Kullens `rules/src/tests.rs` har båda.
+
+### Bilderna och texterna
+
+`vy-cli shots sida.vyp lista.txt --out bilder` tar många bilder ur ett bygge och skriver vad varje bildruta kostade. En
+rad är en bild: ett namn, ett fönster och vad som görs.
+
+```text
+# namn     fönster      vad som görs
+strid      1280x800     until:Spela tap:Spela mouse:235,0 down:W wait265 up:W press:E wait12 shot
+telefon    844x390@2    until:Spela pad:START wait2 pad:left=0.3,-1 wait150
+```
+
+`until:` väntar på en text, `tap:` trycker på en, `down:`, `up:` och `press:` är tangenter, `mouse:` är den låsta musen,
+`pad:` handkontrollen och `size:` ett annat fönster. `--against <katalog>` jämför med bilderna från förra gången. Bygg
+med funktionen `shots` i `vy-sdk` så kan raden också säga `plats=grottan`, och sidan frågar med
+`vy_sdk::shots::said("plats")`.
+
+`mock::with(|m| m.crowds(fönster, 24.0))` i ett prov säger vilka texter och knappar som ligger på varandra, sticker ut
+ur fönstret eller är för små att trycka på. Gå igenom varje meny i fyra fönster: datorns, telefonens på sidan, en liten
+telefon och en som hålls upp. `Table::alters` ställer spelet i det läge menyn hör till.
+
 ## 8. Vad det kostar
 
 En triangel kostar 8 bränsle, en byte i listan 8, en byte i en modell som laddas upp 4 och en byte som
@@ -193,7 +253,7 @@ ut per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en v�
 
 ## 10. Klart är det när
 
-1. testspelaren vinner och den som står still förlorar,
+1. testspelaren vinner, den nya klarar det också till slut, och den som står still förlorar,
 2. sidan har minst tre fall i `conformance/cases.toml`: starten, mitt i striden och den dyraste bilden,
 3. inget fall loggar fel och ingen frame är över budgeten,
 4. knappen går att klicka på och hela spelet går att spela med tangentbordet,

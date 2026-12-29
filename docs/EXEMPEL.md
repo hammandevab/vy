@@ -25,6 +25,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
 | Ängen | `angen` | inga | 237 KB, fem filer om 2,1 MB med figurerna och träden, och tio bilder, fyra av dem Däckets och en Hamnens |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
+| Kullen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB (Djupets och Hamnens), tre bilder, och en regelmodul om 84 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1649,3 +1650,24 @@ servern.
 
 Fallen: `ljud-1000x760@1`, `ljud-420x760@2` och `ljud-1000x760@1-hus` (in genom dörren, med musikbytet och
 radion), vars ljudlistor står i `conformance/sound/ljud-hus.txt`.
+
+## Kullen (`kulle`)
+
+Ett helt litet spel att börja sitt eget från: det är vad `vy-dev new <namn> --game` skriver. Fyren på toppen av en
+kulle har slocknat och vaktas av tre skuggor. Man tar sig upp, slår dem och tänder den. Sidan kräver ABI 1.10 (SPEC
+bilaga M, under arbete) och ligger inte på den publika servern.
+
+- **Att spela.** WASD går, musen ser sig om, vänster musknapp eller E slår, höger musknapp eller Skift rullar undan och
+  mellanslag hoppar. Handkontroll och telefon fungerar likadant. "Spela med andra" går till ett rum, det med koden
+  om man skrivit en, med upp till fyra.
+- **Reglerna** (`rules/`) är en egen crate utan bild, klocka och anrop. Sidan (`vy_sdk::table::Table`) och servern
+  (`room/`, en rad) kör samma kod. Proven spelar spelet: en bra och en van vinner på omkring 32 sekunder utan att
+  falla, en som aldrig spelat på omkring en minut och faller ibland. Ett annat går in i varje hörn av kullen.
+- **Sidan** använder det mesta som finns för spel i SDK:n: laddning en sak i taget (`store`), handlingar i stället för
+  knappar (`acts`), kamera bakom ryggen (`follow`), fötter som står (`Figure::stands`), slagets takt (`beat`), gnistor
+  (`burst`), mixerbordet (`sound`) och sparning med Vy-ID (`keep`).
+- **Proven på sidan** (`src/tests.rs`) går igenom varje meny i fyra fönster och säger om en text ligger på en annan, och
+  att det går att vinna, börja om och hitta sitt sparade igen. `shots.txt` är bilderna som tas av den.
+
+En bildruta kostar omkring 1,8 miljoner, och den dyraste, medan kullen byggs, 4,8. Fallen: `kulle-1280x800@1` och
+`kulle-1280x800@1-start`.
