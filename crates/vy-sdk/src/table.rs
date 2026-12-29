@@ -33,6 +33,11 @@ use crate::{fetch_begin, fetch_read, id, Event, Method, VyError};
 /// So much of a stop in the page's frames is caught up with. After a longer
 /// one the world goes on from where it was.
 const CATCHES_UP: f32 = 0.1;
+/// Seconds before one says who one is again, when nothing answered.
+const SAYS_AGAIN: f32 = 3.0;
+/// So many answers in a row that are no world, and one is out: a second of
+/// them.
+const BROKEN: u32 = 30;
 /// Bytes of a room's ticket.
 const TICKET: usize = 16;
 /// Letters and digits of a room's code, at most.
@@ -73,6 +78,10 @@ pub enum Why {
     Version(u8),
     /// The seat was lost twice in a short while.
     Dropped,
+    /// The room answers with what is no world: a number in it is not finite,
+    /// or a field is not written ([`fits`](crate::room::fits) finds it in a
+    /// test).
+    Broken,
     /// The server answered something else, with this status.
     Status(i32),
 }
@@ -90,8 +99,8 @@ enum State<R: Rules<N>, const N: usize> {
 /// What has been done to say who the player is.
 enum Says {
     Nothing,
-    /// Wants to, as soon as one is in.
-    Wants,
+    /// Wants to, as soon as one is in and so many seconds have gone.
+    Wants(f32),
     Nonce(i32),
     Signs(i32, Vec<u8>),
     Tells(i32),
@@ -107,6 +116,15 @@ pub struct Table<R: Rules<N>, const N: usize> {
     me: usize,
     state: State<R, N>,
     link: Link,
+    /// Requests to come in that nobody waits for any more: what they give is
+    /// given back.
+    quits: Vec<i32>,
+    /// Signatures of a seat one no longer has.
+    signs: Vec<i32>,
+    /// Answers in a row that are no world.
+    broken: u32,
+    /// Orders that were given when the seat was lost.
+    undone: Vec<R::Order>,
     ticket: [u8; TICKET],
     code: String,
     hello: Vec<u8>,
@@ -130,6 +148,10 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             me: 0,
             state: State::Alone,
             link: Link::default(),
+            quits: Vec::new(),
+            signs: Vec::new(),
+            broken: 0,
+            undone: Vec::new(),
             ticket: [0; TICKET],
             code: String::new(),
             hello: Vec::new(),
@@ -206,15 +228,12 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
     pub fn leaves(&mut self) {
         match self.state {
             State::First | State::Plays(_) => {
-                // If it does not get there the room lets go by itself.
-                let leave = fetch_begin(Method::Post, &self.url("leave"), &self.ticket);
-                if let Ok(request) = leave {
-                    self.link.passes(request.0);
-                }
+                self.gives_back(self.ticket);
                 self.state = State::Lost(Why::Dropped);
             }
             State::Joins(Some(request)) => {
-                self.link.passes(request);
+                // It may be on its way in: then it goes out again at once.
+                self.quits.push(request);
                 self.state = State::Lost(Why::Dropped);
             }
             _ => {}
@@ -223,14 +242,28 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
         self.unsaid();
     }
 
+    /// Lets go of the seat of `ticket`. If it does not get there the room does
+    /// by itself, in a while.
+    fn gives_back(&mut self, ticket: [u8; TICKET]) {
+        if let Ok(request) = fetch_begin(Method::Post, &self.url("leave"), &ticket) {
+            self.link.passes(request.0);
+        }
+    }
+
     /// Another seat is another place to say who one is.
     fn unsaid(&mut self) {
-        match self.says {
+        match &self.says {
             Says::Nothing => return,
-            Says::Nonce(request) | Says::Tells(request) => self.link.passes(request),
+            Says::Nonce(request) | Says::Tells(request) => self.link.passes(*request),
+            Says::Signs(request, _) => self.signs.push(*request),
             _ => {}
         }
-        self.says = Says::Wants;
+        self.says = Says::Wants(0.0);
+    }
+
+    /// It did not go this time, for nothing the player has done: again.
+    fn says_again(&mut self) {
+        self.says = Says::Wants(SAYS_AGAIN);
     }
 
     /// Lets the room know whose account the player has (Vy-ID): the server
@@ -239,7 +272,7 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
     /// says so. Without `identity` nothing comes of it.
     pub fn says_who(&mut self) {
         if matches!(self.says, Says::Nothing) {
-            self.says = Says::Wants;
+            self.says = Says::Wants(0.0);
         }
     }
 
@@ -296,6 +329,13 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             State::Plays(mirror) => mirror.order(order),
             _ => false,
         }
+    }
+
+    /// The orders that were on their way when the seat was lost, since this was
+    /// last asked. Whether the room did them nobody knows, so they are not
+    /// given again by themselves: look at the world, or ask the player.
+    pub fn undone(&mut self) -> Vec<R::Order> {
+        core::mem::take(&mut self.undone)
     }
 
     /// What has happened since this was last asked, each thing once: give
@@ -367,11 +407,16 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             Now::Ask => self.asks(),
             back => self.comes_back(back),
         }
-        if matches!(self.says, Says::Wants) {
-            // The first nonce of a service is a request like any other.
-            let url = alloc::format!("{}/_vy/id/nonce", crate::site::origin());
-            if let Ok(request) = fetch_begin(Method::Post, &url, &[1]) {
-                self.says = Says::Nonce(request.0);
+        if let Says::Wants(wait) = &mut self.says {
+            *wait -= dt;
+            if *wait <= 0.0 {
+                // A nonce is a request like any other.
+                let url = alloc::format!("{}/_vy/id/nonce", crate::site::origin());
+                self.says = match fetch_begin(Method::Post, &url, &[1]) {
+                    Ok(request) => Says::Nonce(request.0),
+                    Err(VyError::Rate) => Says::Wants(0.0),
+                    Err(_) => Says::Nothing,
+                };
             }
         }
         let State::Plays(mirror) = &mut self.state else {
@@ -398,6 +443,9 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
     /// again.
     fn comes_back(&mut self, now: Now) {
         self.unsaid();
+        if let State::Plays(mirror) = &mut self.state {
+            self.undone.append(&mut mirror.undone());
+        }
         match now {
             Now::Return => self.comes_in(),
             _ => self.state = State::Lost(Why::Dropped),
@@ -421,6 +469,15 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             body_of(request);
             return true;
         }
+        if let Some(k) = self.quits.iter().position(|q| *q == request) {
+            self.quits.swap_remove(k);
+            let said = body_of(request);
+            if let Some((ticket, _)) = said.split_first_chunk::<TICKET>().filter(|_| status == 200)
+            {
+                self.gives_back(*ticket);
+            }
+            return true;
+        }
         if matches!(self.state, State::Joins(Some(r)) if r == request) {
             self.came_in(status, &body_of(request));
             return true;
@@ -432,12 +489,12 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             }
             Says::Tells(r) if r == request => {
                 body_of(request);
-                // A refusal is no use to repeat: one plays on as a guest.
-                self.says = if status == 200 {
-                    Says::Said
-                } else {
-                    Says::Nothing
-                };
+                match status {
+                    200 => self.says = Says::Said,
+                    s if passing(s) => self.says_again(),
+                    // A refusal is no use to repeat: one plays on as a guest.
+                    _ => self.says = Says::Nothing,
+                }
                 return true;
             }
             _ => {}
@@ -478,6 +535,7 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
         let refused = match &mut self.state {
             State::First => match Mirror::new(word) {
                 Ok((mirror, world)) => {
+                    self.broken = 0;
                     self.me = mirror.me;
                     self.world = world;
                     self.part = 0.0;
@@ -493,24 +551,43 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             }
             _ => return,
         };
-        if let Heard::Version(v) = refused {
-            self.leaves();
-            self.state = State::Lost(Why::Version(v));
-        }
+        self.broken = match refused {
+            Heard::Broken => self.broken + 1,
+            _ => 0,
+        };
+        let why = match refused {
+            Heard::Version(v) => Why::Version(v),
+            Heard::Broken if self.broken >= BROKEN => Why::Broken,
+            _ => return,
+        };
+        self.broken = 0;
+        self.leaves();
+        self.state = State::Lost(why);
     }
 
     fn nonce(&mut self, status: i32, said: &[u8]) {
-        self.says = Says::Nothing;
         // A byte for its version, and the nonce.
         let Some(nonce) = said.get(1..1 + NONCE).filter(|_| status == 200) else {
+            if passing(status) {
+                self.says_again();
+            } else {
+                self.says = Says::Nothing;
+            }
             return;
         };
-        if let Ok(request) = id::sign(nonce) {
-            self.says = Says::Signs(request, nonce.into());
+        match id::sign(nonce) {
+            Ok(request) => self.says = Says::Signs(request, nonce.into()),
+            // One at a time: something else of the page's is being signed.
+            Err(VyError::Rate) => self.says_again(),
+            Err(_) => self.says = Says::Nothing,
         }
     }
 
     fn signed(&mut self, request: i32, assertion: Result<&[u8], VyError>) -> bool {
+        if let Some(k) = self.signs.iter().position(|s| *s == request) {
+            self.signs.swap_remove(k);
+            return true;
+        }
         let Says::Signs(r, nonce) = &self.says else {
             return false;
         };
@@ -520,15 +597,26 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
         let mut body = Vec::with_capacity(TICKET + NONCE + 512);
         body.extend_from_slice(&self.ticket);
         body.extend_from_slice(nonce);
-        self.says = Says::Nothing;
-        if let Ok(assertion) = assertion {
-            body.extend_from_slice(assertion);
-            if let Ok(request) = fetch_begin(Method::Post, &self.url("who"), &body) {
-                self.says = Says::Tells(request.0);
+        match assertion {
+            Ok(assertion) => {
+                body.extend_from_slice(assertion);
+                match fetch_begin(Method::Post, &self.url("who"), &body) {
+                    Ok(request) => self.says = Says::Tells(request.0),
+                    Err(_) => self.says_again(),
+                }
             }
+            // The identity's own service did not answer.
+            Err(VyError::Net) => self.says_again(),
+            Err(_) => self.says = Says::Nothing,
         }
         true
     }
+}
+
+/// Whether a request that was answered so is worth making again: nothing
+/// answered, or the server had too much to do.
+fn passing(status: i32) -> bool {
+    status < 0 || matches!(status, 429 | 500..=599)
 }
 
 /// All of a request's answer; the host then lets go of it.

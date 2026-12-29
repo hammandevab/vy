@@ -64,7 +64,7 @@ signerade av sajten åt ett konto.
    `src/`, manifestet, resurserna det namnger och `res/`, och varje led som är tomt eller börjar med
    en punkt. Den skriver `Cargo.toml` själv, med `vy-sdk` som sökväg och inga andra beroenden,
    `build = false` och inga mål utom biblioteket, så det finns inget byggskript och inget proc-makro
-   att köra; `vy-sdk` och `vy-abi` har inga (ett test håller det). Verktygskedjans egen `cargo` och
+   att köra; `vy-sdk`, `vy-abi` och `vy-rules` har inga (ett test håller det). Verktygskedjans egen `cargo` och
    `rustc` anropas med sina sökvägar (ingen `rustup`), `--offline --frozen`, med ett eget, tomt
    `CARGO_HOME` per bygge: inget register, inget git, ingen konfiguration utifrån, och ingen
    `.cargo/` ovanför arbetskatalogen (prövas när tjänsten startar).

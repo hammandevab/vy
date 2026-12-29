@@ -66,17 +66,16 @@ fn loader() -> Loader {
 fn takes(l: &mut Loader, place: u32) -> (Vec<u32>, Vec<usize>) {
     let (mut frames, mut done) = (Vec::new(), Vec::new());
     while !l.is_there(place) {
-        let mut spent = 0;
-        while let Some(step) = l.next(place, spent, |_| true) {
-            spent += step.weighs;
+        l.begins(0);
+        while let Some(step) = l.next(place, |_| true) {
             l.did(step);
             if step.to == 1000 {
                 done.push(step.job);
             }
             assert!(l.held() <= LIMITS.held);
         }
-        assert!(spent > 0, "it stands still");
-        frames.push(spent);
+        assert!(l.spent() > 0, "it stands still");
+        frames.push(l.spent());
     }
     (frames, done)
 }
@@ -140,10 +139,11 @@ fn a_new_file_does_not_move_the_weights_of_the_others() {
     assert_eq!(l.unweighed().collect::<Vec<_>>(), ["a-new-one"]);
     assert_eq!(l.weight(1), 14 * M);
     // And it has a frame of its own until someone has weighed it.
-    let first = l.next(MENU, 0, |_| true).expect("a job");
+    l.begins(0);
+    let first = l.next(MENU, |_| true).expect("a job");
     assert_eq!((first.job, first.weighs), (0, LIMITS.frame));
     l.did(first);
-    assert_eq!(l.next(MENU, first.weighs, |_| true), None);
+    assert_eq!(l.next(MENU, |_| true), None);
     assert_eq!(loader().unweighed().count(), 0);
 }
 
@@ -171,7 +171,8 @@ fn however_one_goes_round_there_is_room() {
         }
         // Now and then one turns back before all of it is there.
         if seed >> 20 & 3 == 0 {
-            if let Some(step) = l.next(place, 0, |_| true) {
+            l.begins(0);
+            if let Some(step) = l.next(place, |_| true) {
                 l.did(step);
             }
             continue;
@@ -212,14 +213,13 @@ fn a_file_that_has_not_come_does_not_stop_the_others() {
     let mut l = loader();
     l.goes(CAVE);
     // The people's file is on its way.
-    let mut spent = 0;
-    while let Some(step) = l.next(CAVE, spent, |k| k != 0) {
-        spent += step.weighs;
+    l.begins(0);
+    while let Some(step) = l.next(CAVE, |k| k != 0) {
         // Neither that nor what is made from it.
         assert!(step.job > 1);
         l.did(step);
     }
-    assert!(spent > 0 && !l.is_there(CAVE));
+    assert!(l.spent() > 0 && !l.is_there(CAVE));
     takes(&mut l, CAVE);
 }
 
@@ -230,8 +230,8 @@ fn ahead_takes_only_what_there_is_room_for() {
     takes(&mut l, TOWN);
     // A frame that is played has 2 M left.
     for _ in 0..200 {
-        let spent = 4 * M;
-        if let Some(step) = l.ahead(TOWER, spent, |_| true) {
+        l.begins(4 * M);
+        if let Some(step) = l.ahead(TOWER, |_| true) {
             assert!(step.weighs <= 2 * M);
             l.did(step);
         }
@@ -240,7 +240,8 @@ fn ahead_takes_only_what_there_is_room_for() {
     assert!(l.share(TOWER) > 0.5 && !l.is_there(TOWER));
     // Nor more than the client holds, however idle the frames are.
     for _ in 0..200 {
-        if let Some(step) = l.ahead(CAVE, 0, |_| true) {
+        l.begins(0);
+        if let Some(step) = l.ahead(CAVE, |_| true) {
             l.did(step);
         }
     }
@@ -271,9 +272,8 @@ fn the_share_grows_from_nothing_to_all() {
     let mut before = l.share(TOWER);
     assert_eq!(before, 0.0);
     while !l.is_there(TOWER) {
-        let mut spent = 0;
-        while let Some(step) = l.next(TOWER, spent, |_| true) {
-            spent += step.weighs;
+        l.begins(0);
+        while let Some(step) = l.next(TOWER, |_| true) {
             l.did(step);
             assert!(l.share(TOWER) >= before);
             before = l.share(TOWER);
@@ -325,7 +325,62 @@ fn a_frame_too_much_makes_the_next_ones_smaller() {
 fn a_place_past_the_last_needs_nothing() {
     static ONE: [Job; 1] = [Job::file("a", 1 << 63)];
     let mut l = Loader::new(&ONE, &[], LIMITS).unwrap();
-    assert!(l.goes(64).is_empty() && l.is_there(64) && l.next(64, 0, |_| true).is_none());
+    assert!(l.goes(64).is_empty() && l.is_there(64) && l.next(64, |_| true).is_none());
     assert_eq!(l.share(64), 1.0);
     assert!(!l.is_there(63));
+}
+
+/// However much a page draws while it loads, it comes there, and never with two
+/// frames in a row that take more than a frame has.
+#[test]
+fn a_page_that_draws_much_still_comes_there() {
+    for (drawn, slower) in [
+        (100_000, 0),
+        (4 * M, 0),
+        (7 * M, 0),
+        (100_000, 1),
+        (7 * M, 60),
+    ] {
+        let mut l = loader();
+        // One no one has weighed as well.
+        l.weighs[2] = None;
+        l.goes(TOWER);
+        for _ in 0..slower {
+            l.too_much();
+        }
+        let (mut frames, mut was) = (0, 0);
+        while !l.is_there(TOWER) {
+            l.begins(drawn);
+            while let Some(step) = l.next(TOWER, |_| true) {
+                l.did(step);
+            }
+            assert!(l.spent() <= BUDGET || was <= BUDGET, "two in a row: {was}");
+            was = l.spent();
+            frames += 1;
+            assert!(frames < 400, "{drawn} {slower}: {}", l.share(TOWER));
+        }
+    }
+}
+
+/// What the place one is at still waits for has its room kept.
+#[test]
+fn ahead_leaves_room_for_what_is_on_its_way() {
+    static TWO: [Job; 4] = [
+        Job::model("floor", 1 << TOWN, &[], 40 * MIB),
+        Job::file("house.bin", 1 << TOWN),
+        Job::model("house", 1 << TOWN, &["house.bin"], 20 * MIB),
+        Job::model("cave", 1 << CAVE, &[], 24 * MIB),
+    ];
+    let mut l = Loader::new(&TWO, &[("floor", M), ("house", M), ("cave", M)], LIMITS).unwrap();
+    l.goes(TOWN);
+    for _ in 0..5 {
+        l.begins(0);
+        // The house's file has not come.
+        while let Some(step) = l.next(TOWN, |k| k != 1) {
+            l.did(step);
+        }
+        assert_eq!(l.ahead(CAVE, |_| true), None);
+    }
+    takes(&mut l, TOWN);
+    assert!(l.held() <= LIMITS.held);
 }

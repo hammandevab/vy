@@ -22,11 +22,11 @@
 //!
 //! ```ignore
 //! for k in loader.goes(TOWN) { m3::drop_model(self.ids[k])?; }
-//! let mut spent = drawn; // what the frame has taken on already
-//! while let Some(step) = loader.next(TOWN, spent, |k| self.has_come(k)) {
+//! // In each frame: what it has taken on already, for what it draws.
+//! loader.begins(drawn);
+//! while let Some(step) = loader.next(TOWN, |k| self.has_come(k)) {
 //!     self.does(step)?;
 //!     loader.did(step);
-//!     spent += step.weighs;
 //! }
 //! ```
 
@@ -41,6 +41,9 @@ pub const ALL: Places = u64::MAX;
 /// eight million it has (SPEC-5.3.3): what the page draws meanwhile needs
 /// the rest.
 pub const A_FRAME: u32 = 6_400_000;
+/// What a frame has (SPEC-5.3.3). One that takes more is told of, and two of
+/// them in a row are the page's last.
+pub(crate) const BUDGET: u32 = 8_000_000;
 
 /// Place `place` as a bit; none for one no page has.
 fn bit(place: u32) -> Places {
@@ -117,7 +120,7 @@ pub struct Limits {
 pub struct Do {
     /// The job's place in the list.
     pub job: usize,
-    /// Fuel: add it to what the frame has taken on.
+    /// Fuel: [`Loader::did`] adds it to what the frame has taken on.
     pub weighs: u32,
     /// From this share of the job to that one, in thousandths: a file of `n`
     /// bytes is read from `n * from / 1000` to `n * to / 1000`.
@@ -167,6 +170,13 @@ pub struct Loader {
     limits: Limits,
     held: u64,
     turn: u32,
+    /// The place one is at or on the way to.
+    here: u32,
+    /// What this frame has taken on, how many steps of it were jobs, and
+    /// whether the frame before took on more than a frame has.
+    spent: u32,
+    steps: u32,
+    over: bool,
     /// All jobs before this one are done or not for `on`: they are not looked
     /// through for every step.
     on: Places,
@@ -223,6 +233,10 @@ impl Loader {
             limits,
             held: 0,
             turn: 0,
+            here: u32::MAX,
+            spent: 0,
+            steps: 0,
+            over: false,
             on: 0,
             passed: 0,
         })
@@ -252,6 +266,7 @@ impl Loader {
     /// at once; they are read again when a place needs them.
     pub fn goes(&mut self, place: u32) -> Vec<usize> {
         let bit = bit(place);
+        self.here = place;
         self.turn += 1;
         let mut needs = 0;
         for (k, job) in self.jobs.iter().enumerate() {
@@ -318,21 +333,44 @@ impl Loader {
             && heirs.all(|&h| self.state[h] == State::There)
     }
 
-    /// The next thing to do for `place` in a frame that has taken on `spent`
-    /// already, or none: then the frame is full, or all is there. A frame that
-    /// has done nothing takes one that is too heavy as well. `ready` is whether
-    /// a file has come (`res::ready`).
-    pub fn next(&mut self, place: u32, spent: u32, ready: impl Fn(usize) -> bool) -> Option<Do> {
-        let found = self.choose(place, spent, spent == 0, ready);
+    /// A new frame, that takes on `drawn` fuel for something else: what the
+    /// page draws and plays while it loads.
+    pub fn begins(&mut self, drawn: u32) {
+        self.over = self.spent > BUDGET;
+        (self.spent, self.steps) = (drawn, 0);
+    }
+
+    /// What this frame has taken on, all of it.
+    pub fn spent(&self) -> u32 {
+        self.spent
+    }
+
+    /// The next thing to do for `place` in this frame, or none: then the frame
+    /// is full, or all is there. `ready` is whether a file has come
+    /// (`res::ready`).
+    ///
+    /// A frame always comes a step on the way, or a place where much is drawn
+    /// would never be there: a job heavier than what is left is done alone,
+    /// and when it takes the frame past what one has, then no two in a row.
+    pub fn next(&mut self, place: u32, ready: impl Fn(usize) -> bool) -> Option<Do> {
+        let found = self.choose(place, self.steps == 0, u64::MAX, ready);
         self.marks(found)
     }
 
     /// The same for a place one may go to later, while something else is played:
-    /// only what there is room for, in the frame and with the client.
-    pub fn ahead(&mut self, place: u32, spent: u32, ready: impl Fn(usize) -> bool) -> Option<Do> {
-        let found = self.choose(place, spent, false, ready)?;
-        let holds = u64::from(self.jobs[found.job].holds);
-        let found = (self.held + holds <= self.limits.held).then_some(found);
+    /// only what there is room for, in the frame and with the client. What the
+    /// place one is at still waits for has its room kept.
+    pub fn ahead(&mut self, place: u32, ready: impl Fn(usize) -> bool) -> Option<Do> {
+        let mut keeps = 0;
+        if place != self.here {
+            for k in 0..self.jobs.len() {
+                if !self.is_over(k, self.here) {
+                    keeps += u64::from(self.jobs[k].holds);
+                }
+            }
+        }
+        let most = self.limits.held.saturating_sub(self.held + keeps);
+        let found = self.choose(place, false, most, ready);
         self.marks(found)
     }
 
@@ -360,11 +398,12 @@ impl Loader {
         self.limits.frame = (self.limits.frame / 4 * 3).max(least);
     }
 
+    /// `most` is how many bytes more the client may hold.
     fn choose(
         &mut self,
         place: u32,
-        spent: u32,
         must: bool,
+        most: u64,
         ready: impl Fn(usize) -> bool,
     ) -> Option<Do> {
         let bit = bit(place);
@@ -374,11 +413,15 @@ impl Loader {
         while self.passed < self.jobs.len() && self.is_over(self.passed, place) {
             self.passed += 1;
         }
-        let room = self.limits.frame.saturating_sub(spent);
+        let room = self.limits.frame.saturating_sub(self.spent);
+        let alone = |left: u32| must && (!self.over || self.spent.saturating_add(left) <= BUDGET);
         for k in self.passed..self.jobs.len() {
             let job = &self.jobs[k];
             let made = |&f: &usize| self.state[f] == State::There;
             if !self.made[k].iter().all(made) || self.is_over(k, place) || !ready(k) {
+                continue;
+            }
+            if u64::from(job.holds) > most {
                 continue;
             }
             let done = match self.state[k] {
@@ -387,7 +430,7 @@ impl Loader {
             };
             let whole = u64::from(self.weight(k));
             let left = (whole * u64::from(1000 - done)).div_ceil(1000) as u32;
-            if left <= room || must && !job.parts {
+            if left <= room || !job.parts && alone(left) {
                 return Some(Do {
                     job: k,
                     weighs: left,
@@ -395,12 +438,16 @@ impl Loader {
                     to: 1000,
                 });
             }
-            if job.parts && room >= SLICE.min(self.limits.frame) {
-                let part = (u64::from(room) * 1000 / whole) as u16;
+            // A slice of a file, however full the frame is, when nothing else
+            // is done in it.
+            let slice = SLICE.min(self.limits.frame);
+            let room = if alone(slice) { room.max(slice) } else { room };
+            if job.parts && room >= slice {
+                let part = (u64::from(room) * 1000 / whole).min(u64::from(1000 - done)) as u16;
                 if part > 0 {
                     return Some(Do {
                         job: k,
-                        weighs: room,
+                        weighs: room.min(left),
                         from: done,
                         to: done + part,
                     });
@@ -410,8 +457,10 @@ impl Loader {
         None
     }
 
-    /// `step` has been done.
+    /// `step` has been done, in this frame.
     pub fn did(&mut self, step: Do) {
+        self.spent = self.spent.saturating_add(step.weighs);
+        self.steps += 1;
         if self.state[step.job] == State::There {
             return;
         }

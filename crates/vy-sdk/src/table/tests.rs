@@ -403,3 +403,80 @@ fn the_room_is_told_who_the_player_is() {
         assert_eq!(table.seat(), Seat::Plays);
     }
 }
+
+/// Pressed twice, or gone before the first answer came: the seat one did not
+/// wait for is given back, and what was in it goes along.
+#[test]
+fn a_seat_nobody_waited_for_is_given_back() {
+    let mut server = Server::new();
+    let mut table = Table::<Game, 2>::new("game");
+    table.joins("", b"one").unwrap();
+    table.joins("", b"one").unwrap();
+    server.plays(&mut table, 10, STILL);
+    assert_eq!(table.seat(), Seat::Plays);
+    let here = table.world().here;
+    assert_eq!(here.iter().filter(|h| **h).count(), 1, "{here:?}");
+    // There is room for another.
+    let mut other = Table::<Game, 2>::new("game");
+    other.joins("", b"two").unwrap();
+    server.plays(&mut other, 10, STILL);
+    assert_eq!(other.seat(), Seat::Plays);
+}
+
+/// What the service could not do just then is done a little later, and an old
+/// signature is still the table's.
+#[test]
+fn who_one_is_is_said_again_when_nothing_answered() {
+    let mut server = Server::new();
+    mock::with(|h| h.caps.identity = true);
+    let mut table = Table::<Game, 2>::new("game");
+    table.joins("", b"guest").unwrap();
+    server.plays(&mut table, 4, STILL);
+    table.says_who();
+    server.refuses = Some(503);
+    server.plays(&mut table, 1, STILL);
+    server.refuses = None;
+    assert!(matches!(table.says, Says::Wants(wait) if wait > 1.0));
+    server.plays(&mut table, 200, STILL);
+    let Says::Signs(old, _) = table.says else {
+        panic!("it did not ask again")
+    };
+    // It moves to another room meanwhile.
+    table.joins("AB", b"guest").unwrap();
+    let assertion: Result<&[u8], VyError> = Ok(b"signed");
+    assert!(table.event(&Event::IdSigned {
+        request: old,
+        assertion
+    }));
+    assert!(!table.event(&Event::IdSigned {
+        request: old,
+        assertion
+    }));
+}
+
+/// A room that answers with what is no world is left, and says so.
+#[test]
+fn a_room_without_a_world_is_left() {
+    let mut server = Server::new();
+    let mut table = Table::<Game, 2>::new("game");
+    table.joins("", b"one").unwrap();
+    server.plays(&mut table, 4, STILL);
+    assert_eq!(table.seat(), Seat::Plays);
+    assert!(table.order(Order::Sign(3)));
+    for _ in 0..200 {
+        table.frame(DT, false, |_| STILL);
+        let asked: Vec<i32> = mock::with(|h| {
+            let new = h.fetches.iter().filter(|f| f.answer.is_none());
+            new.map(|f| f.id).collect()
+        });
+        for id in asked {
+            mock::with(|h| h.answer_fetch(id, std::vec![3, 0, 0]));
+            table.event(&Event::FetchDone {
+                request: id,
+                status: 200,
+                bytes: 3,
+            });
+        }
+    }
+    assert_eq!(table.seat(), Seat::Lost(Why::Broken));
+}

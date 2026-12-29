@@ -35,6 +35,11 @@ use crate::wire::{Reader, Wire};
 pub const ASKS: usize = 60;
 /// The most bytes of a question (`vy_room::Limits::ask_bytes`).
 pub const QUESTION: usize = 512;
+/// The most bytes of an order: with it there is room for half a second of asks.
+pub const ORDER: usize = 256;
+/// The most bytes of an answer (`vy_room::Limits`): a room whose world is more
+/// is closed for everyone in it.
+pub const ANSWER: usize = 64 * 1024;
 /// The most steps a room takes at once: a room no one has asked has not gone on.
 const AT_ONCE: i64 = 30;
 /// So many asks of a seat may wait before two are made one.
@@ -42,7 +47,9 @@ const WAIT: usize = 12;
 /// So many orders of a page wait at most.
 const ORDERS: usize = 16;
 /// So many who have gone out are remembered.
-const GONE: usize = 8;
+const GONE: usize = 16;
+/// Ms without a question after which a seat is one that somebody left.
+const SILENT: i64 = 1_500;
 
 /// A game, the same code on both ends. `N` is how many may play.
 pub trait Rules<const N: usize> {
@@ -66,7 +73,16 @@ pub trait Rules<const N: usize> {
 
     /// The world of a new room. `seed` is all the chance it will ever have.
     fn opens(seed: u64) -> Self::World;
+    /// Whether each page is told what the others ask for just now, so that it
+    /// can guess how they go on: false in a game where that is a secret, and
+    /// see [`Rules::put_world`].
+    const TELLS_ASKS: bool = true;
     /// One step. No clock, no chance but what is in the world.
+    ///
+    /// What is asked is whatever somebody sent: any number an `Ask` can hold.
+    /// See to it that no ask makes a number that is not finite or a list that
+    /// never ends: the world is then one that no page can read, for everyone
+    /// in the room. [`fits`] says so in a test.
     fn step(world: &mut Self::World, asks: &[Self::Ask; N]);
     /// Someone comes in to `seat`. `hello` is what their page says of them,
     /// a name most often, and `back` what [`Rules::leaves`] kept when they
@@ -75,14 +91,9 @@ pub trait Rules<const N: usize> {
     /// The one in `seat` goes out, or has been silent for too long.
     fn leaves(world: &mut Self::World, seat: usize) -> Self::Kept;
     /// The server has seen who is in `seat` (Vy-ID). `back` is what was kept
-    /// of that account, whatever its page said when it came in.
-    fn knows(
-        _world: &mut Self::World,
-        _seat: usize,
-        _account: &Account,
-        _back: Option<Self::Kept>,
-    ) {
-    }
+    /// of that account, whatever its page said when it came in: give it back
+    /// as [`Rules::joins`] does, or one is whole again by saying who one is.
+    fn knows(world: &mut Self::World, seat: usize, account: &Account, back: Option<Self::Kept>);
     /// The room does an order. It checks whether that seat may.
     fn does(world: &mut Self::World, seat: usize, order: Self::Order);
 
@@ -135,6 +146,17 @@ enum Who {
 #[derive(Clone, Debug)]
 struct Seat<A> {
     who: Who,
+    /// The number its page said when it came in, whoever it is seen to be.
+    said: u64,
+    /// Somebody else has what was in it: it is only here until the server
+    /// lets go of it.
+    empty: bool,
+    /// When its page last asked anything, ms.
+    asked: i64,
+    /// Answers it has been given: they may come in another order.
+    answers: u32,
+    /// Steps since an ask of its own was used.
+    idle: i64,
     /// Asks not yet used, with their numbers.
     waits: VecDeque<(u32, A)>,
     last: A,
@@ -172,13 +194,28 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
     /// `who` is what the page says to be known again by, a number it has
     /// drawn and keeps to itself; 0 is no one. What an account owns goes by
     /// [`Room::knows`] instead.
+    ///
+    /// One who comes again while their old seat is still held, for the server
+    /// has not seen yet that they are gone, gets what is in that one.
     pub fn joins(&mut self, now: i64, who: u64, hello: &[u8]) -> Option<usize> {
         self.advance(now);
         let seat = self.seats.iter().position(Option::is_none)?;
+        let said = who;
         let who = if who == 0 { Who::No } else { Who::Said(who) };
+        if said != 0 {
+            let old = |s: &Seat<R::Ask>| s.said == said && !s.empty;
+            if let Some(old) = self.seats.iter().position(|s| s.as_ref().is_some_and(old)) {
+                self.empties(old);
+            }
+        }
         let back = self.kept(who);
         self.seats[seat] = Some(Seat {
             who,
+            said,
+            empty: false,
+            asked: now,
+            answers: 0,
+            idle: 0,
             waits: VecDeque::new(),
             last: R::Ask::default(),
             done: 0,
@@ -199,31 +236,67 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
         self.gone.remove(known).map(|g| g.1)
     }
 
+    /// Keeps what is in `seat`, and leaves the seat empty.
+    fn empties(&mut self, seat: usize) {
+        let Some(s) = self.seats.get_mut(seat).and_then(Option::as_mut) else {
+            return;
+        };
+        if core::mem::replace(&mut s.empty, true) {
+            return;
+        }
+        let who = s.who;
+        s.waits.clear();
+        let kept = R::leaves(&mut self.world, seat);
+        if who == Who::No {
+            return;
+        }
+        // One for each: the last.
+        self.gone.retain(|g| g.0 != who);
+        if self.gone.len() >= GONE {
+            // What a page said is worth less than what the server has seen: it
+            // costs nobody anything to say many numbers.
+            let said = |g: &(Who, R::Kept)| matches!(g.0, Who::Said(_));
+            let first = self.gone.iter().position(said).unwrap_or(0);
+            self.gone.remove(first);
+        }
+        self.gone.push_back((who, kept));
+    }
+
     /// The server has seen whose account the player in `seat` has. What is
     /// kept of them from now on is the account's, and no page can ask for it
     /// by saying a number.
+    ///
+    /// Another seat of the same account that has been silent for a while is
+    /// the one they left behind, as when a page is loaded anew. One that plays
+    /// is another device's, and stays.
     pub fn knows(&mut self, now: i64, seat: usize, account: &Account) {
         self.advance(now);
         let Some(s) = self.seats.get_mut(seat).and_then(Option::as_mut) else {
             return;
         };
-        s.who = Who::Account(account.id);
-        let back = self.kept(Who::Account(account.id));
+        if s.empty {
+            return;
+        }
+        let who = Who::Account(account.id);
+        s.who = who;
+        let left = |(k, s): (usize, &Option<Seat<R::Ask>>)| {
+            let old = s.as_ref()?;
+            let silent = now - old.asked > SILENT;
+            (k != seat && old.who == who && !old.empty && silent).then_some(k)
+        };
+        if let Some(old) = self.seats.iter().enumerate().find_map(left) {
+            self.empties(old);
+        }
+        let back = self.kept(who);
         R::knows(&mut self.world, seat, account, back);
     }
 
     /// The one in `seat` goes out at `now`.
     pub fn leaves(&mut self, now: i64, seat: usize) {
         self.advance(now);
-        let Some(s) = self.seats.get_mut(seat).and_then(Option::take) else {
-            return;
-        };
-        let kept = R::leaves(&mut self.world, seat);
-        if s.who != Who::No {
-            if self.gone.len() >= GONE {
-                self.gone.pop_front();
-            }
-            self.gone.push_back((s.who, kept));
+        self.empties(seat);
+        if let Some(s) = self.seats.get_mut(seat) {
+            *s = None;
         }
     }
 
@@ -238,7 +311,7 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
         for _ in 0..steps.min(AT_ONCE) {
             let mut asks = [R::Ask::default(); N];
             for (ask, seat) in asks.iter_mut().zip(&mut self.seats) {
-                if let Some(seat) = seat {
+                if let Some(seat) = seat.as_mut().filter(|s| !s.empty) {
                     *ask = Self::next(seat);
                 }
             }
@@ -248,14 +321,20 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
     }
 
     /// The ask for the next step. One that has not come is what is held since
-    /// the last. When some have waited for a second without need two become
+    /// the last, for a quarter of a second: after that nobody holds it. When some have waited for a second without need two become
     /// one, so that no one plays longer behind than the wire is slow.
     fn next(seat: &mut Seat<R::Ask>) -> R::Ask {
         let Some((n, mut ask)) = seat.waits.pop_front() else {
             seat.fewest = 0;
-            seat.last = R::held(seat.last);
+            seat.idle += 1;
+            seat.last = if seat.idle > R::HZ / 4 {
+                R::Ask::default()
+            } else {
+                R::held(seat.last)
+            };
             return seat.last;
         };
+        seat.idle = 0;
         seat.done = n;
         seat.fewest = seat.fewest.min(seat.waits.len());
         seat.lately += 1;
@@ -278,6 +357,10 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
     pub fn sync(&mut self, now: i64, seat: usize, question: &[u8], out: &mut Vec<u8>) {
         let order = self.heard(seat, question).flatten();
         self.advance(now);
+        if let Some(s) = self.seats.get_mut(seat).and_then(Option::as_mut) {
+            s.asked = now;
+            s.answers = s.answers.wrapping_add(1);
+        }
         if let Some(order) = order {
             R::does(&mut self.world, seat, order);
         }
@@ -286,16 +369,24 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
         out.push(seat as u8);
         let of = |i: usize| self.seats.get(i).and_then(Option::as_ref);
         out.push(of(seat).map_or(0, |s| s.order));
+        out.extend_from_slice(&of(seat).map_or(0, |s| s.answers).to_le_bytes());
         out.extend_from_slice(&self.tick.to_le_bytes());
         out.extend_from_slice(&of(seat).map_or(0, |s| s.done).to_le_bytes());
         for i in 0..N {
-            of(i).map_or(R::Ask::default(), |s| s.last).put(out);
+            let seen = |_: &&Seat<R::Ask>| R::TELLS_ASKS || i == seat;
+            of(i)
+                .filter(seen)
+                .map_or(R::Ask::default(), |s| s.last)
+                .put(out);
         }
         R::put_world(&self.world, seat, out);
     }
 
     fn heard(&mut self, seat: usize, question: &[u8]) -> Option<Option<R::Order>> {
         let seat = self.seats.get_mut(seat)?.as_mut()?;
+        if seat.empty {
+            return None;
+        }
         let from = &mut Reader(question);
         if from.read::<u8>()? != R::VERSION {
             return None;
@@ -334,6 +425,32 @@ impl<R: Rules<N>, const N: usize> Room<R, N> {
     }
 }
 
+/// Whether `world` goes over the wire: how many bytes an answer with it is, or
+/// why no page can have it. For a game's own tests, after its longest and
+/// wildest runs.
+///
+/// # Errors
+///
+/// In words, for the test to say.
+pub fn fits<R: Rules<N>, const N: usize>(world: &R::World) -> Result<usize, &'static str> {
+    let mut most = 0;
+    for seat in 0..N {
+        let mut out = Vec::new();
+        R::put_world(world, seat, &mut out);
+        let bytes = out.len() + 15 + N * R::Ask::default().to_bytes().len();
+        most = most.max(bytes);
+        if bytes > ANSWER {
+            return Err("it is larger than an answer may be: the room is closed");
+        }
+        if R::World::from_bytes(&out).is_none() {
+            return Err(
+                "it cannot be read back: a number in it is not finite, or a field is not put",
+            );
+        }
+    }
+    Ok(most)
+}
+
 /// What came of an answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Heard {
@@ -356,7 +473,8 @@ pub struct Mirror<R: Rules<N>, const N: usize> {
     next: u32,
     /// What the others were last heard to ask for.
     others: [R::Ask; N],
-    tick: u32,
+    /// The number of the last answer that was taken.
+    answer: u32,
     orders: VecDeque<(u8, R::Order)>,
     heard: u8,
     /// The room's last word, and how many of `mine` are done on top of it.
@@ -368,7 +486,7 @@ pub struct Mirror<R: Rules<N>, const N: usize> {
 struct Told<R: Rules<N>, const N: usize> {
     me: usize,
     heard: u8,
-    tick: u32,
+    answer: u32,
     done: u32,
     others: [R::Ask; N],
     world: R::World,
@@ -382,13 +500,14 @@ fn told<R: Rules<N>, const N: usize>(answer: &[u8]) -> Result<Told<R, N>, Heard>
     }
     let mut read = || {
         let me = usize::from(from.read::<u8>()?);
-        let (heard, tick, done) = from.read()?;
+        let (heard, answer) = from.read()?;
+        let (_tick, done) = from.read::<(u32, u32)>()?;
         let others = from.read()?;
         let world = from.read()?;
         (me < N).then_some(Told {
             me,
             heard,
-            tick,
+            answer,
             done,
             others,
             world,
@@ -411,7 +530,7 @@ impl<R: Rules<N>, const N: usize> Mirror<R, N> {
             mine: VecDeque::new(),
             next: t.done + 1,
             others: t.others.map(R::held),
-            tick: t.tick,
+            answer: t.answer,
             orders: VecDeque::new(),
             heard: t.heard,
             comes: None,
@@ -442,8 +561,14 @@ impl<R: Rules<N>, const N: usize> Mirror<R, N> {
         R::step(world, &asks);
     }
 
-    /// Asks for something once. False when too many wait: it was not taken.
+    /// Asks for something once. False when it was not taken: too many wait, or
+    /// it is one that the room could not read, with a number that is not
+    /// finite or a text longer than a question holds.
     pub fn order(&mut self, order: R::Order) -> bool {
+        let bytes = order.to_bytes();
+        if bytes.len() > ORDER || R::Order::from_bytes(&bytes).is_none() {
+            return false;
+        }
         // The first may be on its way; one after it has not been sent.
         if let Some(waits) = self.orders.iter_mut().skip(1).last() {
             if R::replaces(&waits.1, &order) {
@@ -459,8 +584,13 @@ impl<R: Rules<N>, const N: usize> Mirror<R, N> {
         true
     }
 
-    /// What to send the room now: at most [`QUESTION`] bytes, when an order is
-    /// not too long for that by itself.
+    /// The orders the room has not said that it has heard, when the seat is
+    /// lost: whether they were done nobody knows.
+    pub fn undone(&mut self) -> Vec<R::Order> {
+        self.orders.drain(..).map(|o| o.1).collect()
+    }
+
+    /// What to send the room now: at most [`QUESTION`] bytes.
     pub fn question(&self) -> Vec<u8> {
         let mut out = vec![R::VERSION];
         match self.orders.front() {
@@ -492,10 +622,13 @@ impl<R: Rules<N>, const N: usize> Mirror<R, N> {
             Err(why) => return why,
         };
         // Until it has come to now another is not heard, or it never would.
-        if self.comes.is_some() || t.tick < self.tick {
+        // One that was given before the last one taken says less than that:
+        // two may be on their way at once, and come in any order.
+        let older = t.answer.wrapping_sub(self.answer) as i32 <= 0;
+        if self.comes.is_some() || older {
             return Heard::Passed;
         }
-        (self.me, self.tick, self.heard) = (t.me, t.tick, t.heard);
+        (self.me, self.answer, self.heard) = (t.me, t.answer, t.heard);
         while (self.orders.front()).is_some_and(|o| t.heard.wrapping_sub(o.0) < 128) {
             self.orders.pop_front();
         }

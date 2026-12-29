@@ -544,3 +544,237 @@ fn a_room_is_served_by_its_functions() {
     assert!(served.alloc(QUESTION as i32).is_some());
     assert!(served.alloc(QUESTION as i32 + 1).is_none() && served.alloc(-1).is_none());
 }
+
+/// Two questions in the same step, and their answers in the wrong order: no
+/// order is lost, and nothing is told of twice.
+#[test]
+fn two_answers_of_the_same_step_may_come_in_any_order() {
+    let mut room = Room::<Game, 3>::new(World::default());
+    let (mut page, mut world) = came(&mut room, 0, 1);
+    page.step(
+        &mut world,
+        Ask {
+            strikes: true,
+            way: 0,
+        },
+    );
+    let (mut first, mut second) = (Vec::new(), Vec::new());
+    room.sync(100, 0, &page.question(), &mut first);
+    assert!(page.order(Order::Begins));
+    room.sync(100, 0, &page.question(), &mut second);
+    assert_eq!(page.hears(&second), Heard::Taken);
+    page.catches(&mut world, usize::MAX);
+    assert_eq!(page.hears(&first), Heard::Passed);
+    page.catches(&mut world, usize::MAX);
+    assert_eq!(page.news(), [(1, 0)]);
+    // The next one is a new one to the room as well.
+    assert!(page.order(Order::Named(5)));
+    room.sync(120, 0, &page.question(), &mut first);
+    assert_eq!((room.world.begun, room.world.name), (1, 5));
+
+    // And over a wire that turns everything about, many times.
+    for seed in 0..60 {
+        let mut dice = Dice(seed);
+        let mut room = Room::<Game, 3>::new(World::default());
+        let (mut page, mut world) = came(&mut room, 0, 1);
+        let mut wire: Vec<Vec<u8>> = Vec::new();
+        let (mut given, mut told) = (0u8, Vec::new());
+        for k in 0..400i64 {
+            let ask = Ask {
+                strikes: dice.of(6) == 0,
+                way: 1,
+            };
+            page.step(&mut world, ask);
+            if dice.of(12) == 0 && page.order(Order::Begins) {
+                given += 1;
+            }
+            for _ in 0..dice.of(3) {
+                let mut out = Vec::new();
+                room.sync(17 * (k / 2), 0, &page.question(), &mut out);
+                wire.push(out);
+            }
+            while !wire.is_empty() && dice.of(2) == 0 {
+                let which = dice.of(wire.len() as u32) as usize;
+                page.hears(&wire.swap_remove(which));
+                page.catches(&mut world, usize::MAX);
+                told.extend(page.news());
+            }
+        }
+        for k in 0..60 {
+            let mut out = Vec::new();
+            room.sync(17 * (200 + k), 0, &page.question(), &mut out);
+            page.hears(&out);
+            page.catches(&mut world, usize::MAX);
+            told.extend(page.news());
+        }
+        assert_eq!((room.world.begun, page.waits()), (given, 0), "{seed}");
+        assert!(told.windows(2).all(|w| w[0].0 < w[1].0), "{seed}: {told:?}");
+        assert_eq!(told.len() as u32, room.world.count, "{seed}");
+    }
+}
+
+/// The server has not seen yet that one is gone, and one comes again: what is
+/// in the old seat goes along, and the old one does nothing more.
+#[test]
+fn one_who_comes_again_takes_along_what_is_in_the_old_seat() {
+    let mut room = Room::<Game, 3>::new(World::default());
+    let seat = room.joins(0, 42, &[]).unwrap();
+    room.world.all[seat].life = 40;
+    let new = room.joins(10, 42, &[]).unwrap();
+    assert_ne!(new, seat);
+    assert_eq!(room.world.all[new].life, 40);
+    assert!(!room.world.all[seat].here);
+    // What the old one's page still says is said to nobody.
+    let mut out = Vec::new();
+    let question = [7u8, 1, 1, 0, 1, 0, 0, 0, 1, 1, 1];
+    room.sync(20, seat, &question, &mut out);
+    room.advance(100);
+    assert_eq!((room.world.begun, room.world.all[seat].struck), (0, 0));
+    // The server lets go of it at last: that takes nothing from the new one.
+    room.leaves(200, seat);
+    room.world.all[new].life = 30;
+    room.leaves(210, new);
+    let back = room.joins(220, 42, &[]).unwrap();
+    assert_eq!(room.world.all[back].life, 30);
+    // A full room keeps what it has: there is no seat to go to.
+    let mut room = Room::<Game, 3>::new(World::default());
+    for who in 1..=3 {
+        assert!(room.joins(0, who, &[]).is_some());
+    }
+    assert_eq!(room.joins(10, 2, &[]), None);
+    assert!(room.world.all.iter().all(|b| b.here));
+}
+
+/// A page that is loaded anew says another number and the same account.
+#[test]
+fn an_account_takes_over_the_seat_it_left_and_no_other() {
+    let account = Account {
+        id: [1; 16],
+        name: "Åsa".into(),
+    };
+    for (silent, life) in [(2_000, 40), (200, 100)] {
+        let mut room = Room::<Game, 3>::new(World::default());
+        let old = room.joins(0, 42, &[]).unwrap();
+        room.knows(0, old, &account);
+        room.world.all[old].life = 40;
+        let mut out = Vec::new();
+        room.sync(1_000, old, &Page::first(), &mut out);
+        let new = room.joins(1_000 + silent, 7, &[]).unwrap();
+        room.knows(1_000 + silent, new, &account);
+        assert_eq!(room.world.all[new].life, life);
+        // One that plays is another of their devices, and stays.
+        assert_eq!(room.world.all[old].here, life == 100);
+    }
+}
+
+/// Coming and going costs nothing, so it pushes out nobody's account.
+#[test]
+fn many_who_come_and_go_push_out_no_account() {
+    let mut room = Room::<Game, 3>::new(World::default());
+    let account = Account {
+        id: [1; 16],
+        name: "Åsa".into(),
+    };
+    let seat = room.joins(0, 42, &[]).unwrap();
+    room.knows(0, seat, &account);
+    room.world.all[seat].life = 9;
+    room.leaves(0, seat);
+    for who in 100..200 {
+        let seat = room.joins(0, who, &[]).unwrap();
+        room.leaves(0, seat);
+    }
+    let seat = room.joins(0, 7, &[]).unwrap();
+    room.knows(0, seat, &account);
+    assert_eq!(room.world.all[seat].life, 9);
+}
+
+/// One whose page is reading in a place, or whose wire broke, stops.
+#[test]
+fn what_nobody_holds_any_more_is_let_go() {
+    let mut room = Room::<Game, 3>::new(World::default());
+    let (mut page, mut world) = came(&mut room, 0, 1);
+    page.step(
+        &mut world,
+        Ask {
+            way: 1,
+            strikes: false,
+        },
+    );
+    let mut out = Vec::new();
+    for k in 0..200 {
+        room.sync(100 * k, 0, &page.question(), &mut out);
+    }
+    let at = room.world.all[0].at;
+    assert!((10..=17).contains(&at), "{at}");
+}
+
+#[test]
+fn an_order_the_room_could_not_read_is_not_taken() {
+    struct Aims;
+    #[derive(Clone, Debug, PartialEq)]
+    enum Aim {
+        At(f32),
+        Say(String),
+    }
+    crate::wire!(enum Aim { 0 => At(x), 1 => Say(words) });
+    impl Rules<1> for Aims {
+        const VERSION: u8 = 1;
+        const TELLS_ASKS: bool = false;
+        type World = f32;
+        type Ask = ();
+        type Order = Aim;
+        type News = ();
+        type Kept = ();
+        fn opens(_: u64) -> f32 {
+            0.0
+        }
+        fn step(_: &mut f32, _: &[(); 1]) {}
+        fn joins(_: &mut f32, _: usize, _: &[u8], _: Option<()>) {}
+        fn knows(_: &mut f32, _: usize, _: &Account, _: Option<()>) {}
+        fn leaves(_: &mut f32, _: usize) {}
+        fn does(w: &mut f32, _: usize, order: Aim) {
+            if let Aim::At(x) = order {
+                *w = x;
+            }
+        }
+        fn held((): ()) {}
+        fn both((): (), (): ()) {}
+        fn count(_: &f32) -> u32 {
+            0
+        }
+        fn news(_: &f32, _: u32, _: &mut Vec<()>) {}
+    }
+    let mut room = Room::<Aims, 1>::new(0.0);
+    let seat = room.joins(0, 1, &[]).unwrap();
+    let mut out = Vec::new();
+    room.sync(0, seat, &Mirror::<Aims, 1>::first(), &mut out);
+    let (mut page, _) = Mirror::<Aims, 1>::new(&out).unwrap();
+    assert!(!page.order(Aim::At(f32::NAN)));
+    assert!(!page.order(Aim::Say("a".repeat(600))));
+    assert!(page.order(Aim::Say("a".repeat(200))) && page.order(Aim::At(2.0)));
+    assert!(page.question().len() <= QUESTION);
+    // A world no page could read is told of in a test.
+    assert!(fits::<Aims, 1>(&1.0).is_ok());
+    assert!(fits::<Aims, 1>(&f32::INFINITY).is_err());
+}
+
+#[test]
+fn what_the_others_ask_for_may_be_a_secret() {
+    let mut room = Room::<Game, 3>::new(World::default());
+    let (mut one, mut world) = came(&mut room, 0, 1);
+    came(&mut room, 0, 2);
+    one.step(
+        &mut world,
+        Ask {
+            way: 3,
+            strikes: false,
+        },
+    );
+    let mut out = Vec::new();
+    room.sync(100, 0, &one.question(), &mut out);
+    room.sync(100, 1, &Page::first(), &mut out);
+    // This game tells: the other's way is in the answer, after its head.
+    let asks = &out[1 + 1 + 1 + 4 + 4 + 4..];
+    assert_eq!(asks[0], 3);
+    assert_eq!(fits::<Game, 3>(&room.world), Ok(out.len()));
+}

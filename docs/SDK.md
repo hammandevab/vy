@@ -823,7 +823,8 @@ vy-cli conformance --frames ut.jsonl ladda
 vy-cli weigh ut.jsonl --out src/weights.rs
 ```
 
-Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör laddningen längre men stoppar aldrig sidan. Lägg ett
+I varje frame säger sidan först vad den redan har tagit på sig, `loader.begins(ritat)`, och frågar sedan `loader.next(plats, ..)` tills
+det är slut. En frame kommer alltid ett steg på vägen, hur mycket sidan än ritar, och aldrig två i rad över budgeten. Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör laddningen längre men stoppar aldrig sidan. Lägg ett
 prov som säger att `loader.unweighed()` och `loader.too_heavy()` är tomma innan du ger ut. Talen bakom står i
 `docs/notes/laddaren.md`.
 
@@ -862,7 +863,13 @@ self.table.seat();                                // Alone, Joins, Plays, Waits 
 
 - Manifestet ska be om `net` till sidans egen sajt. Adressen skrivs in i sidan när den ges ut (`vy_sdk::site::origin`).
 - `table.says_who()` i trycket på en knapp låter rummet veta vems konto det är. Servern kontrollerar det, och reglerna får det
-  i `Rules::knows`. Det kräver `identity`.
+  i `Rules::knows`. Det kräver `identity`. Svarar tjänsten inte just då försöker bordet igen av sig självt.
+- `table.undone()` är beställningar som var på väg när platsen tappades. Ingen vet om rummet hann göra dem, så de görs inte
+  om av sig själva: titta i världen, eller fråga spelaren.
+- Det en sida frågar om är vad som helst som ryms i en `Ask`. Se till att inget av det ger ett tal som inte är ändligt eller
+  en lista utan slut: då kan ingen i rummet läsa världen. `vy_sdk::room::fits(&värld)` i ett prov säger ifrån, och säger också
+  när världen är större än de 64 KiB ett svar får vara.
+- Är det en hemlighet vad de andra trycker på sätter spelet `const TELLS_ASKS: bool = false`, tillsammans med sin egen `put_world`.
 - Medan en plats läses in: `table.frame(dt, true, …)`. Världen står still och man behåller sin plats i rummet.
 - `frame` ger tillbaka världen som den var när rummet har rättat gissningen. Låt det som flyttade sig glida dit med
   `room::Slide`.
