@@ -10,7 +10,7 @@
     {"id": -2, "parent_id": 0, "role": 5, "role_name": "textbox", "x": 645, "y": 368, "w": 205, "h": 40, "text": ""},
     {"id": -3, "parent_id": 0, "role": 4, "role_name": "button", "x": 430, "y": 418, "w": 420, "h": 46, "text": "Spela"},
     {"id": -4, "parent_id": 0, "role": 4, "role_name": "button", "x": 430, "y": 474, "w": 420, "h": 40, "text": "Spela med andra"},
-    {"id": 7, "parent_id": 0, "role": 1, "role_name": "text", "x": 526.97, "y": 526, "w": 226.06, "h": 18.75, "text": "Gå: WASD. Se dig om: musen."},
+    {"id": 7, "parent_id": 0, "role": 1, "role_name": "text", "x": 469.825, "y": 526, "w": 340.35, "h": 18.75, "text": "Gå: WASD. Se dig om: musen. Lås blicken: Q."},
     {"id": 8, "parent_id": 0, "role": 1, "role_name": "text", "x": 359.955, "y": 544.75, "w": 560.09, "h": 18.75, "text": "Slå: vänster musknapp. Rulla undan: höger musknapp. Hoppa: Mellanslag."}
   ]
 }
