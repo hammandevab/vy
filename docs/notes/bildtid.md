@@ -15,7 +15,7 @@ grafikdrivrutin i mjukvara.
 ## Vad som är byggt
 
 Fönstret tar tid på varje bild det visar och lämnar den till skalet (`Shell::presented`).
-`crates/vy-shell/src/pace.rs` behåller de 120 senaste och gör rader av dem. Raderna står i
+`crates/vy-pace` behåller de 120 senaste och gör rader av dem. Raderna står i
 devtools (F12) i en egen flik, **"Bildtid"**, den sista:
 
 ```

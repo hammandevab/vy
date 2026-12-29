@@ -52,3 +52,10 @@ nu `crates/vy-pad`, som beror på vy-abi och, på Windows, på de tre delar av w
 använde. Den är oförändrad utom `#![deny(missing_docs)]`, och `vy_shell::pad` är den. `sounds_sent`, som
 lägger spelningar i rad i ett meddelande, står nu i vy-ipc bredvid meddelandet. Inget nytt externt
 beroende.
+
+## Fjärde lådan: bildtiden (29 december)
+
+Öppningen för en egen tecknare (`docs/notes/egen-tecknare.md`) förde vy-shell till 401 209 token.
+`crates/vy-shell/src/pace.rs` (16 999 byte) är nu `crates/vy-pace`, som inte beror på något: mätaren bakom
+"Bildtid" i devtools, och `PageDraw` och `Drawer`, som är det en tecknare svarar med. Den är oförändrad utom
+`#![deny(missing_docs)]` och en länk i dokumentationen, och `vy_shell::pace` är den. Inget nytt externt beroende.
