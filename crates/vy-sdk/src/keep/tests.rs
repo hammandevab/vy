@@ -373,3 +373,25 @@ fn it_says_why_it_does_not_go_and_tries_again_when_nothing_answers() {
     let told = service.runs(&mut shelf, &mut here);
     assert_eq!(told, [Tells::Not(Why::TooLarge)]);
 }
+
+/// The player was in a newer page, then in an older one, and is back: what had
+/// been done most goes on, and the other is not thrown away.
+#[test]
+fn one_that_was_laid_aside_goes_on_when_more_is_done_in_it() {
+    begins();
+    let further = |a: &Home, b: &Home| a.gold > b.gold;
+    const OLDER: Saves<Home> = Saves::new("home", 1, &[]);
+    SAVES.save(&home(900)).unwrap();
+    // The older page cannot read it, and begins anew.
+    assert!(matches!(OLDER.load().1, Loaded::LaidAside(_)));
+    SAVES.save(&home(12)).unwrap();
+    let (now, how) = SAVES.load();
+    assert_eq!((now.gold, how), (12, Loaded::Found));
+    let on = SAVES.takes_up(&now, further).unwrap();
+    assert_eq!(on, home(900));
+    assert_eq!(SAVES.load().0, home(900));
+    let left: Vec<u32> = SAVES.aside().iter().map(|a| a.1.gold).collect();
+    assert_eq!(left, [12]);
+    // And it does not go to and fro.
+    assert_eq!(SAVES.takes_up(&on, further), None);
+}

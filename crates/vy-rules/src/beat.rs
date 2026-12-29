@@ -13,7 +13,7 @@
 //! assert_eq!(hew.went(1.4, 1.9), Went::Over);
 //! ```
 
-use crate::math::{exp, sin, sqrt};
+use crate::math::{cos, exp, sin, sqrt};
 use crate::walk::V2;
 
 /// An act in three times, in seconds.
@@ -149,6 +149,24 @@ pub fn shake(age: f32, hard: f32) -> V2 {
     [k * sin(71.0 * age + 0.6), k * sin(97.0 * age + 2.1)]
 }
 
+/// How long the eye feels a blow of one's own, seconds.
+pub const JOLTS: f32 = 0.4;
+
+/// What a blow of one's own does to the eye `age` seconds after it bit: how far
+/// in it goes, and how far down, metres. One of middling force or less does
+/// nothing: what every blow does nobody feels. Let the player turn it off.
+pub fn jolt(age: f32, hard: f32) -> V2 {
+    let much = ((hard - 0.45) / 0.55).clamp(0.0, 1.0);
+    if much <= 0.0 || !(0.0..JOLTS).contains(&age) {
+        return [0.0; 2];
+    }
+    let much = much * (age / 0.03).min(1.0) * (1.0 - age / JOLTS);
+    [
+        0.16 * much * exp(-7.0 * age),
+        0.075 * much * exp(-9.0 * age) * cos(30.0 * age),
+    ]
+}
+
 /// How many may strike at the same time: the others go round and wait.
 ///
 /// Made anew each step from how many strike already.
@@ -257,5 +275,19 @@ mod tests {
         let mut may = Tokens::new(2, 1);
         assert_eq!([may.take(), may.take(), may.take()], [true, false, false]);
         assert!(!Tokens::new(1, 3).take());
+    }
+
+    #[test]
+    fn only_a_hard_blow_is_felt_in_the_eye() {
+        let most = |hard: f32| {
+            let all = (0..60).map(|i| jolt(i as f32 / 120.0, hard));
+            all.fold([0.0f32; 2], |m, j| [m[0].max(j[0]), m[1].max(j[1].abs())])
+        };
+        assert_eq!(most(0.2), [0.0; 2]);
+        let (some, all) = (most(0.6), most(1.0));
+        assert!(some[0] > 0.01 && all[0] > 2.0 * some[0], "{some:?} {all:?}");
+        // Felt, but nobody is made seasick.
+        assert!(all[0] < 0.2 && all[1] < 0.1, "{all:?}");
+        assert_eq!(jolt(JOLTS, 1.0), [0.0; 2]);
     }
 }

@@ -54,6 +54,8 @@ pub enum Do {
     Text(String),
     /// `size:844x390@3`: another window.
     Size(u32, u32, f32),
+    /// `again`: the page is shut and opened, with what it had kept.
+    Again,
 }
 
 /// What is done to a key.
@@ -158,8 +160,10 @@ impl Do {
     fn read(word: &str) -> Result<Do> {
         // A text may have a space in it, written as an underscore.
         let text = |s: &str| s.replace('_', " ");
-        if word == "shot" {
-            return Ok(Do::Shot);
+        match word {
+            "shot" => return Ok(Do::Shot),
+            "again" => return Ok(Do::Again),
+            _ => {}
         }
         for (name, down) in [("hold", true), ("free", false)] {
             if let Some(n) = word.strip_prefix(name).and_then(|n| n.parse().ok()) {
@@ -410,7 +414,7 @@ impl Playing {
                 self.rt.resize(*w, *h, *scale).map_err(|e| anyhow!("{e}"))?;
                 self.frame()?;
             }
-            Do::Shot => unreachable!("taken by who runs it"),
+            Do::Shot | Do::Again => unreachable!("taken by who runs it"),
         }
         if self.asks {
             self.frame()?;
@@ -423,7 +427,7 @@ impl Playing {
 pub fn run(package: &Package, line: &Line) -> Result<Ran> {
     let manifest = &package.manifest;
     let module = told(&package.module, &line.said)?;
-    let resources = package
+    let resources: Vec<Resource> = package
         .resources
         .iter()
         .zip(&manifest.resources)
@@ -435,31 +439,52 @@ pub fn run(package: &Package, line: &Line) -> Result<Ran> {
     // It gets all it asks for but who the player is: nobody is here.
     let names: Vec<&str> = manifest.capabilities.iter().map(|c| c.name()).collect();
     let (capabilities, _, _) = crate::grants(&names).map_err(|e| anyhow!("{e}"))?;
-    let options = Options {
-        abi_minor: manifest.abi.minor,
-        memory_max_pages: manifest.memory_max,
-        capabilities,
-        resources,
-        storage: Storage::default(),
-        ..Options::default()
+    let hash = vy_runtime::sha256(&module);
+    let opens = |storage: Storage, (w, h, scale): (u32, u32, f32)| -> Result<Runtime> {
+        let options = Options {
+            abi_minor: manifest.abi.minor,
+            memory_max_pages: manifest.memory_max,
+            capabilities,
+            resources: resources.clone(),
+            storage,
+            ..Options::default()
+        };
+        let mut rt = Runtime::load(&module, &hash, options).map_err(|e| anyhow!("{e}"))?;
+        rt.init(w, h, scale).map_err(|e| anyhow!("{e}"))?;
+        Ok(rt)
     };
-    let (w, h, scale) = line.size;
-    let rt = Runtime::load(&module, &vy_runtime::sha256(&module), options)
-        .map_err(|e| anyhow!("{e}"))?;
+    // What is said of the usual, a key that has no value yet, is not worth a
+    // look.
+    let logged = |rt: &Runtime| -> Vec<String> {
+        rt.logs()
+            .iter()
+            .filter(|l| l.level != vy_abi::level::DEBUG)
+            .map(|l| l.message.clone())
+            .collect()
+    };
+    let (w, h, _) = line.size;
+    let mut logs = Vec::new();
     let mut page = Playing {
-        rt,
+        rt: opens(Storage::default(), line.size)?,
         frames: Vec::new(),
         at: (0.5 * w as f32, 0.5 * h as f32),
         buttons: 0,
         asks: false,
     };
-    page.rt.init(w, h, scale).map_err(|e| anyhow!("{e}"))?;
     page.frame()?;
     let mut shots = Vec::new();
     let mut size = line.size;
     for what in &line.does {
         if let Do::Size(w, h, s) = what {
             size = (*w, *h, *s);
+        }
+        if *what == Do::Again {
+            logs.append(&mut logged(&page.rt));
+            let kept = page.rt.take_storage();
+            page.rt = opens(kept, size)?;
+            page.buttons = 0;
+            page.frame()?;
+            continue;
         }
         if *what != Do::Shot {
             page.does(what)?;
@@ -482,18 +507,11 @@ pub fn run(package: &Package, line: &Line) -> Result<Ran> {
                 .collect(),
         });
     }
+    logs.append(&mut logged(&page.rt));
     Ok(Ran {
         shots,
         frames: page.frames,
-        // What is said of the usual, a key that has no value yet, is not worth
-        // a look.
-        logs: page
-            .rt
-            .logs()
-            .iter()
-            .filter(|l| l.level != vy_abi::level::DEBUG)
-            .map(|l| l.message.clone())
-            .collect(),
+        logs,
     })
 }
 

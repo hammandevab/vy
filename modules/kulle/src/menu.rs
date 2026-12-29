@@ -12,7 +12,7 @@ use vy_sdk::table::Seat;
 use vy_sdk::ui::{Button, Checkbox, Input, Label, Palette, Slider, TextBox, Theme, CONTROL_H};
 
 use crate::world::on;
-use crate::{words, Home, Page, Shows, HEW, LEAP, ROLL};
+use crate::{words, Home, Page, Shows, HEW, LEAP, LOCK, ROLL};
 
 const INK: Color = Color::rgb(0xF8, 0xF4, 0xEA);
 const DIM: Color = Color::rgb(0xD6, 0xDC, 0xD2);
@@ -231,6 +231,7 @@ impl Page {
             Shows::Paused => self.pause(f),
             Shows::Plays => {
                 self.names(f)?;
+                self.aimed(f)?;
                 self.told(f)?;
                 if self.done() {
                     self.won(f)?;
@@ -292,7 +293,12 @@ impl Page {
         let way = if self.acts.by_pad() {
             String::from("Gå: vänster spak. Se dig om: höger spak.")
         } else {
-            format!("Gå: {}. Se dig om: musen.", crate::WAY.map(sign).concat())
+            let keys = crate::WAY.map(sign).concat();
+            format!(
+                "Gå: {keys}. Se dig om: musen. {}: {}.",
+                words::ACTS[LOCK],
+                sign(LOCK)
+            )
         };
         let act = |k: usize| format!("{}: {}", words::ACTS[k], sign(k));
         [way, format!("{}. {}. {}.", act(HEW), act(ROLL), act(LEAP))]
@@ -360,6 +366,27 @@ impl Page {
         Ok(())
     }
 
+    /// Four corners round the guard the eye is on.
+    fn aimed(&self, f: &mut Frame) -> Result<(), VyError> {
+        let marks = self.marks();
+        let Some(m) = marks.iter().find(|m| m.id == self.aim.on()) else {
+            return Ok(());
+        };
+        let Some((x, y, far)) = self.seen(on(m.at, 1.0)) else {
+            return Ok(());
+        };
+        let half = (self.window.height / far.max(1.0)).clamp(16.0, 120.0) * self.aim.closes();
+        let (long, thick) = (0.3 * half, 2.0);
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let (cx, cy) = (x + sx * half, y + sy * 1.1 * half);
+            let left = if sx < 0.0 { cx } else { cx - long };
+            let top = if sy < 0.0 { cy } else { cy - long };
+            f.rect(Rect::new(left, cy - 0.5 * thick, long, thick), 1.0, INK)?;
+            f.rect(Rect::new(cx - 0.5 * thick, top, thick, long), 1.0, INK)?;
+        }
+        Ok(())
+    }
+
     /// How it goes: one's life, those who are left, and what there is to do.
     fn told(&self, f: &mut Frame) -> Result<(), VyError> {
         let (w, h) = (self.window.width, self.window.height);
@@ -418,19 +445,25 @@ impl Page {
         if rules.time() < 14.0 && self.home.lit == 0 {
             // A phone's own buttons say what they do.
             let lines = self.how();
-            let mut y = h - 76.0;
-            for line in lines.iter().filter(|_| h >= 520.0) {
+            // From below and up: in a narrow window a line is two.
+            let mut y = h - 20.0;
+            for line in lines.iter().rev().filter(|_| h >= 520.0) {
+                y -= text_measure(self.menu.small, self.plate_wide(), line)?.h;
                 self.plate(f, y, line)?;
-                y += 32.0;
+                y -= 14.0;
             }
         }
         Ok(())
     }
 
+    /// How wide the text on a plate may be.
+    fn plate_wide(&self) -> f32 {
+        (self.window.width - 40.0).clamp(80.0, 760.0)
+    }
+
     /// A line on a dark plate in the middle of the window.
     fn plate(&self, f: &mut Frame, y: f32, text: &str) -> Result<(), VyError> {
-        let w = self.window.width;
-        let most = (w - 40.0).clamp(80.0, 760.0);
+        let (w, most) = (self.window.width, self.plate_wide());
         let size = text_measure(self.menu.small, most, text)?;
         let r = Rect::new(0.5 * (w - size.w), y, size.w, size.h);
         f.rect(

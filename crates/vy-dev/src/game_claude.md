@@ -14,7 +14,7 @@ Sidan är en WebAssembly-modul som ritar sig själv genom Vy. Ingen HTML, ingen 
 | `rules/src/lib.rs` | spelet: världen, vad en spelare kan be om, och ett steg (60 i sekunden) |
 | `rules/src/guards.rs` | vad motståndarna gör |
 | `rules/src/hill.rs` | platsen: hur hög marken är och vad som står där |
-| `rules/src/tests.rs` | tre som spelar spelet utan bild: en ny, en van och en bra |
+| `rules/src/tests.rs` | fem som spelar spelet utan bild, från den sämsta till den bästa |
 | `room/` | samma regler på servern; inget att ändra |
 | `src/lib.rs` | sidan: tangenter in, ett steg, kameran, bilden, menyerna |
 | `src/world.rs`, `src/people.rs` | hur platsen ser ut, och vilken ställning varje figur har |

@@ -4,7 +4,7 @@
 use super::*;
 use std::vec::Vec;
 use vy_rules::room::{fits, Mirror, Served};
-use vy_rules::trial::{corners, plays, Human, Run};
+use vy_rules::trial::{corners, plays, Human, Minds, Run};
 use vy_rules::wire::Wire;
 
 /// How the one who plays the tests thinks: up the path, a blow when a guard is
@@ -12,9 +12,21 @@ use vy_rules::wire::Wire;
 struct Hand {
     /// How far up the path it has come.
     on: usize,
+    /// How often it gets out of a blow, and what it has made up its mind to.
+    rolls: f32,
+    minds: Minds,
 }
 
 impl Hand {
+    /// One who gets out of so large a share of the blows.
+    fn new(rolls: f32) -> Self {
+        Hand {
+            on: 0,
+            rolls,
+            minds: Minds::new(5),
+        }
+    }
+
     fn asks(&mut self, w: &World) -> Ask {
         let me = &w.heroes[0];
         let at = me.body.at;
@@ -28,10 +40,13 @@ impl Hand {
             .filter(|g| g.does != Does::Lies)
             .min_by(|a, b| far(at, a.body.at).total_cmp(&far(at, b.body.at)));
         if let Some(g) = near.filter(|g| far(at, g.body.at) < 6.0) {
+            // Which blow it is: the step it began in.
+            let began = w.step.saturating_sub((g.t / DT) as u32);
+            let rolls = g.does == Does::Hews && self.minds.of(1, began, &[self.rolls]) == 1;
             let (d, there) = (far(at, g.body.at), g.body.at);
             let to = ahead(yaw_to(at, there));
             let bites = GUARD_HEW.warn - g.t;
-            return if g.does == Does::Hews && (0.0..0.4).contains(&bites) && d < 3.2 {
+            return if rolls && (0.0..0.4).contains(&bites) && d < 3.2 {
                 // Past it, to the side.
                 Ask::to([to[1], -to[0]], ROLLS)
             } else if d < 2.0 && !(g.does == Does::Hews && bites > 0.0 && bites < 0.6) {
@@ -48,7 +63,8 @@ impl Hand {
         let goal = match hill::PATH.get(self.on) {
             Some(p) => *p,
             // Those that are left, and then the beacon.
-            None => near.map_or(hill::TOP, |g| g.body.at),
+            // Beside it: no way leads into the bowl itself.
+            None => near.map_or([1.3, -1.3], |g| g.body.at),
         };
         if near.is_none() && far(at, hill::TOP) < hill::BOWL + 1.0 {
             return Ask::default();
@@ -59,8 +75,8 @@ impl Hand {
     }
 }
 
-fn all(human: &Human, seeds: core::ops::Range<u64>) -> Vec<Run<Happened>> {
-    let mut hand = Hand { on: 0 };
+fn all(human: &Human, rolls: f32, seeds: core::ops::Range<u64>) -> Vec<Run<Happened>> {
+    let mut hand = Hand::new(rolls);
     plays::<Game, SEATS>(
         seeds,
         60 * 60 * 6,
@@ -77,8 +93,16 @@ fn all(human: &Human, seeds: core::ops::Range<u64>) -> Vec<Run<Happened>> {
 
 #[test]
 fn it_is_won_by_the_good_and_by_the_new() {
-    for (human, falls) in [(Human::GOOD, 1.0), (Human::USUAL, 2.0), (Human::NEW, 4.0)] {
-        let runs = all(&human, 0..8);
+    // How often each gets out of a blow it sees, and how many times it may
+    // fall on the way.
+    for (human, rolls, falls) in [
+        (Human::GOOD, 0.95, 1.0),
+        (Human::USUAL, 0.8, 2.0),
+        (Human::SLOW, 0.5, 4.0),
+        (Human::NEW, 0.4, 5.0),
+        (Human::POOR, 0.15, 12.0),
+    ] {
+        let runs = all(&human, rolls, 0..8);
         let mean =
             |f: &dyn Fn(&Run<Happened>) -> f32| runs.iter().map(f).sum::<f32>() / runs.len() as f32;
         let fell = mean(&|r| r.count(|h| h.what == What::Falls) as f32);
@@ -192,7 +216,7 @@ fn two_at_the_same_table_see_the_same() {
         let (mirror, world) = Mirror::new(&word).unwrap();
         pages.push((seat, mirror, world, Vec::new()));
     }
-    let mut hands = [Hand { on: 0 }, Hand { on: 0 }];
+    let mut hands = [Hand::new(1.0), Hand::new(1.0)];
     for step in 0..60 * 60 {
         now += if step % 3 == 2 { 16 } else { 17 };
         for (k, (seat, mirror, world, news)) in pages.iter_mut().enumerate() {

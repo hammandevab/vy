@@ -28,7 +28,8 @@ use crate::space::{add, apply, dot, length, scale, sub, turn, V3};
 pub struct Ways {
     /// How far behind the shoulder.
     pub far: f32,
-    /// How far to the side of the spine, and over the brow.
+    /// How far to the side of the spine, and over the brow. Below 0 is the
+    /// left shoulder.
     pub side: f32,
     /// See `side`.
     pub over: f32,
@@ -121,11 +122,32 @@ pub struct Eye {
     pub far: f32,
 }
 
+impl Eye {
+    /// As it is while a blow of one's own is felt: `by` is how far in and how
+    /// far down, metres ([`beat::jolt`](crate::beat::jolt)).
+    pub fn jolted(mut self, by: [f32; 2]) -> Self {
+        let sight = sub(self.target, self.at);
+        let long = length(sight).max(0.01);
+        self.at = add(self.at, scale(sight, by[0] / long));
+        self.at[1] -= by[1];
+        self.target[1] -= 2.0 * by[1];
+        self
+    }
+}
+
 /// How many places it tries on its way back.
 const STEPS: usize = 16;
-/// How many it tries to each side for the other shoulder, and in a frame.
-const TRIES: usize = 11;
+/// Where it tries for another place to look from, in shares of
+/// [`Ways::side`]: its own shoulder first, then the nearest on either side, and
+/// far aside at last. And how many in a frame: it asks all that stands about.
+const TRIES: [f32; 11] = [
+    1.0, 0.45, 0.0, -0.45, 1.65, -1.0, 2.3, -1.65, 2.9, -2.3, -2.9,
+];
 const A_FRAME: usize = 3;
+/// So much of the whole way back is enough to stop looking for more, and so
+/// much is to be free over its own shoulder for it to come back there.
+const ENOUGH: f32 = 0.58;
+const COMES_BACK: f32 = 0.7;
 
 /// The eye behind someone's back, from frame to frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -207,16 +229,17 @@ impl Follow {
 
         // Which shoulder. Another one only when it is much better.
         let free = room(self.wants).1.free;
-        if free < 0.7 * wanted {
+        if free < ENOUGH * wanted {
             for _ in 0..A_FRAME {
-                let k = self.tries as f32 / (TRIES - 1) as f32;
-                let side = w.side * (2.0 * k - 1.0);
+                let side = w.side * TRIES[self.tries];
                 let there = room(side).1.free;
-                if self.tries == 0 || there > self.best.0 + 0.05 {
+                // So near that he would go out of the picture there: no.
+                let fits = self.tries == 0 || side.abs() < 0.3 + 0.4 * there;
+                if self.tries == 0 || fits && there > self.best.0 + 0.05 {
                     self.best = (there, side);
                 }
                 self.tries += 1;
-                if self.tries == TRIES {
+                if self.tries == TRIES.len() || self.best.0 >= ENOUGH * wanted {
                     self.tries = 0;
                     if self.best.0 > free + 0.4 {
                         self.wants = self.best.1;
@@ -226,16 +249,17 @@ impl Follow {
             }
         } else {
             self.tries = 0;
-            // Back to a whole shoulder when there is room for it.
-            let whole = if self.wants < 0.0 { -w.side } else { w.side };
-            if self.wants != whole && room(whole).1.free >= 0.7 * wanted {
-                self.wants = whole;
+            // Back to its own shoulder when there is room for it.
+            if self.wants != w.side && room(w.side).1.free >= COMES_BACK * wanted {
+                self.wants = w.side;
             }
         }
         self.side += (self.wants - self.side) * near(9.0);
 
-        // In fast and out slowly, and never past a wall.
-        let (side, Back { free, post }) = room(self.side);
+        // The nearer it is the less aside, or he is out of the picture. In
+        // fast and out slowly, and never past a wall.
+        let most = 0.06 + 0.42 * self.far;
+        let (side, Back { free, post }) = room(self.side.clamp(-most, most));
         let goal = (free - w.keeps).max(0.6 * free).min(wanted);
         let rate = if goal < self.far { w.quick } else { w.slow };
         let was = self.far;

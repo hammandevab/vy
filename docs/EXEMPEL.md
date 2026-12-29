@@ -1661,10 +1661,10 @@ bilaga M, under arbete) och ligger inte på den publika servern.
   mellanslag hoppar. Handkontroll och telefon fungerar likadant. "Spela med andra" går till ett rum, det med koden
   om man skrivit en, med upp till fyra.
 - **Reglerna** (`rules/`) är en egen crate utan bild, klocka och anrop. Sidan (`vy_sdk::table::Table`) och servern
-  (`room/`, en rad) kör samma kod. Proven spelar spelet: en bra och en van vinner på omkring 32 sekunder utan att
-  falla, en som aldrig spelat på omkring en minut och faller ibland. Ett annat går in i varje hörn av kullen.
+  (`room/`, en rad) kör samma kod. Fem spelar spelet i proven: en bra och en van vinner på omkring 32 sekunder utan
+  att falla, en långsam och en ny på drygt 40 och faller ibland, och den sämsta på två minuter. Ett annat går in i varje hörn av kullen.
 - **Sidan** använder det mesta som finns för spel i SDK:n: laddning en sak i taget (`store`), handlingar i stället för
-  knappar (`acts`), kamera bakom ryggen (`follow`), fötter som står (`Figure::stands`), slagets takt (`beat`), gnistor
+  knappar (`acts`), kamera bakom ryggen (`follow`), sikte utan mus (`aim`), fötter som står (`Figure::stands`), slagets takt (`beat`), gnistor
   (`burst`), mixerbordet (`sound`) och sparning med Vy-ID (`keep`).
 - **Proven på sidan** (`src/tests.rs`) går igenom varje meny i fyra fönster och säger om en text ligger på en annan, och
   att det går att vinna, börja om och hitta sitt sparade igen. `shots.txt` är bilderna som tas av den.

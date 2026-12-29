@@ -29,7 +29,7 @@ pub(crate) const LIFE: &str = "Liv";
 pub(crate) const ALT: &str = "En tecknad scen på en grön kulle: en stig slingrar sig upp mellan granar och stenar till en murrest och en stenskål på toppen. En svärdsman med röd mantel är på väg upp, och hornprydda skuggvarelser vaktar skålen.";
 
 /// What each act is called, in the order of the page's list.
-pub(crate) const ACTS: [&str; 7] = [
+pub(crate) const ACTS: [&str; 8] = [
     "Framåt",
     "Vänster",
     "Bakåt",
@@ -37,6 +37,7 @@ pub(crate) const ACTS: [&str; 7] = [
     "Slå",
     "Rulla undan",
     "Hoppa",
+    "Lås blicken",
 ];
 
 pub(crate) fn guards_left(n: usize) -> alloc::string::String {

@@ -22,6 +22,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod acts;
+pub mod aim;
 pub mod api;
 pub mod app;
 pub mod arena;

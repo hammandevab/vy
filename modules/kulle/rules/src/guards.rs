@@ -70,6 +70,11 @@ pub fn placed() -> [Guard; GUARDS] {
 }
 
 impl Guard {
+    /// Whether it is after the one in this seat.
+    pub fn hunts(&self, seat: usize) -> bool {
+        usize::from(self.whom) == seat
+    }
+
     /// A blow from `from` on it: `None` when it lies already, and whether it
     /// was the last it took.
     pub fn struck(&mut self, from: V2) -> Option<bool> {

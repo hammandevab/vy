@@ -36,6 +36,18 @@ impl Human {
         late: 24,
         drifts: 0.25,
     };
+    /// One who has played a little: sees what comes, but answers late.
+    pub const SLOW: Human = Human {
+        name: "slow",
+        late: 30,
+        drifts: 0.12,
+    };
+    /// The worst of all, 0.7 s late: what they cannot come through is a wall.
+    pub const POOR: Human = Human {
+        name: "poor",
+        late: 42,
+        drifts: 0.3,
+    };
     /// One who plays now and then.
     pub const USUAL: Human = Human {
         name: "usual",
@@ -48,6 +60,55 @@ impl Human {
         late: 10,
         drifts: 0.01,
     };
+}
+
+/// What somebody has made up their mind about. A person who sees a blow come
+/// decides once what to do about it, and does that; one that throws the dice
+/// anew in every step gets out of them all sooner or later.
+///
+/// ```
+/// use vy_rules::trial::Minds;
+/// let mut minds = Minds::new(3);
+/// // Whose blow, and the step it began in: 1 rolls (half of them), 2 guards
+/// // (three in ten), 0 does nothing about it.
+/// let what = minds.of(7, 1200, &[0.5, 0.3]);
+/// assert_eq!(minds.of(7, 1200, &[0.5, 0.3]), what);
+/// ```
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Minds {
+    seed: u32,
+    made: VecDeque<(u32, u32, usize)>,
+}
+
+impl Minds {
+    /// Nothing yet.
+    pub fn new(seed: u32) -> Self {
+        Minds {
+            seed,
+            made: VecDeque::new(),
+        }
+    }
+
+    /// What is done about what `who` began in step `since`: the number of one
+    /// of `odds`, from 1, or 0 for none of them. The same each time it is
+    /// asked, a few steps to and fro.
+    pub fn of(&mut self, who: u32, since: u32, odds: &[f32]) -> usize {
+        let same = |m: &&(u32, u32, usize)| m.0 == who && m.1.abs_diff(since) < 8;
+        if let Some(m) = self.made.iter().find(same) {
+            return m.2;
+        }
+        let mut left = chance(self.seed, who.wrapping_mul(31).wrapping_add(since), 78);
+        let what = odds.iter().position(|o| {
+            left -= o;
+            left < 0.0
+        });
+        let what = what.map_or(0, |k| k + 1);
+        if self.made.len() >= 40 {
+            self.made.pop_front();
+        }
+        self.made.push_back((who, since, what));
+        what
+    }
 }
 
 /// How one time through went.
@@ -311,5 +372,21 @@ mod tests {
             wall([-0.7, 0.0], [0.2, 0.9]),
         ]);
         assert_eq!(find(&yard), [[0.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_mind_is_made_up_once_and_as_often_as_the_odds_say() {
+        let mut minds = Minds::new(9);
+        let mut many = [0usize; 3];
+        for blow in 0..600u32 {
+            let what = minds.of(blow % 5, 100 * blow, &[0.5, 0.3]);
+            for later in 0..6 {
+                assert_eq!(minds.of(blow % 5, 100 * blow + later, &[0.5, 0.3]), what);
+            }
+            many[what] += 1;
+        }
+        assert!((60..180).contains(&many[0]), "{many:?}");
+        assert!((240..360).contains(&many[1]), "{many:?}");
+        assert!((120..240).contains(&many[2]), "{many:?}");
     }
 }

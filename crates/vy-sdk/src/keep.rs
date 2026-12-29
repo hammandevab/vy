@@ -136,6 +136,25 @@ impl<T: Wire + Default> Saves<T> {
             .collect()
     }
 
+    /// One that was laid aside by an older page, when this one can read it and
+    /// more has been done in it than in `now`: it is kept and goes on, and
+    /// `now` lies aside in its place. Call it after [`Saves::load`].
+    ///
+    /// The player was in a newer page, then in an older one that could not
+    /// read what it had kept and began anew, and is in a newer one again.
+    /// Nothing is written over before it lies somewhere else.
+    pub fn takes_up(&self, now: &T, more: impl Fn(&T, &T) -> bool) -> Option<T> {
+        let better = self.aside().into_iter().filter(|(_, a)| more(a, now));
+        let (name, on) = better.reduce(|best, a| if more(&a.1, &best.1) { a } else { best })?;
+        let free = (0..ASIDE)
+            .map(|k| self.aside_name(k))
+            .find(|name| get(name).is_none())?;
+        state_put(&free, &self.bytes(now)).ok()?;
+        self.save(&on).ok()?;
+        let _ = state_delete(&name);
+        Some(on)
+    }
+
     fn aside_name(&self, k: usize) -> String {
         alloc::format!("{}.aside{k}", self.name)
     }

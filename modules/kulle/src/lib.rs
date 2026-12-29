@@ -41,6 +41,7 @@ use people::People;
 use rules::{hill, Act as Does, Ask, Game, What, SEATS};
 use sounds::Sounds;
 use vy_sdk::acts::{key, trigger, Act, Acts, Kept};
+use vy_sdk::aim::{Aim, Mark};
 use vy_sdk::beat;
 use vy_sdk::event::{button, lock, pad};
 use vy_sdk::follow::{Eye, Follow, Held, Veil};
@@ -79,7 +80,8 @@ pub(crate) const WAY: [usize; 4] = [0, 1, 2, 3];
 pub(crate) const HEW: usize = 4;
 pub(crate) const ROLL: usize = 5;
 pub(crate) const LEAP: usize = 6;
-static ACTS: [Act; 7] = [
+pub(crate) const LOCK: usize = 7;
+static ACTS: [Act; 8] = [
     Act::key("ahead", key::W),
     Act::key("left", key::A),
     Act::key("back", key::S),
@@ -89,6 +91,7 @@ static ACTS: [Act; 7] = [
         .or(key::SHIFT)
         .pad(pad::EAST | trigger::RIGHT),
     Act::key("leap", key::SPACE).pad(pad::SOUTH),
+    Act::key("lock", key::Q).pad(pad::RIGHT_STICK),
 ];
 
 /// What is kept for the one who plays. When it changes: another number in
@@ -138,7 +141,8 @@ pub(crate) struct Page {
     pub(crate) home: Home,
     shelf: Shelf,
     pub(crate) shows: Shows,
-    pub(crate) acts: Acts<7>,
+    pub(crate) acts: Acts<8>,
+    pub(crate) aim: Aim,
     store: Store,
     world: World,
     people: Option<People>,
@@ -148,9 +152,11 @@ pub(crate) struct Page {
     cam: Follow,
     veil: Veil,
     eye: Eye,
-    /// Seconds since the page began, and since the player was last struck.
+    /// Seconds since the page began; when the player was last struck, and last
+    /// struck somebody, and how hard.
     now: f32,
     struck: (f32, f32),
+    bit: (f32, f32),
     locked: bool,
 }
 
@@ -190,7 +196,41 @@ impl Page {
                 press |= bit;
             }
         }
-        Ask::to([s * ahead + c * right, c * ahead - s * right], press)
+        let mut go = [s * ahead + c * right, c * ahead - s * right];
+        if press & rules::HEWS != 0 {
+            // Without a mouse a blow goes to the one that is meant.
+            let (at, marks) = (self.stands(), self.marks());
+            self.aim.strikes(at, go, &marks);
+            if let Some(m) = marks.iter().find(|m| m.id == self.aim.on()) {
+                if rules::far(at, m.at) < 3.5 {
+                    go = rules::ahead(rules::yaw_to(at, m.at));
+                }
+            }
+        }
+        Ask::to(go, press)
+    }
+
+    /// Where the player stands.
+    fn stands(&self) -> [f32; 2] {
+        self.table.world().heroes[self.table.me()].body.at
+    }
+
+    /// The guards that have seen somebody: those the eye can be on.
+    pub(crate) fn marks(&self) -> Vec<Mark> {
+        let me = self.table.me();
+        (1..)
+            .zip(&self.table.world().guards)
+            .filter(|(_, g)| {
+                matches!(
+                    g.does,
+                    rules::Does::Hunts | rules::Does::Hews | rules::Does::Hurts
+                )
+            })
+            .map(|(id, g)| Mark {
+                busy: g.does == rules::Does::Hews && g.hunts(me),
+                ..Mark::man(id, g.body.at)
+            })
+            .collect()
     }
 
     /// The rules go on, and what came of it is heard, seen and kept.
@@ -206,7 +246,13 @@ impl Page {
             let mine = usize::from(h.who) == self.table.me();
             match h.what {
                 What::Hurt if mine => self.struck = (self.now, 1.0),
-                What::Bites if mine => self.struck = (self.now, 0.35),
+                What::Bites if mine => {
+                    self.struck = (self.now, 0.35);
+                    self.bit = (self.now, 0.6);
+                    self.aim.bites();
+                }
+                // It was the blow just before that did it.
+                What::Beaten if self.bit.0 == self.now => self.bit.1 = 1.0,
                 What::Rises if mine => self.cam.leaps(),
                 What::Lit => {
                     self.home.lit += 1;
@@ -257,7 +303,17 @@ impl Page {
         // Nearer the middle where the window is narrow.
         let narrow = self.narrow();
         self.cam.ways.side = 0.55 * narrow * narrow;
-        self.cam.turn(self.acts.looks(dt));
+        let (here, marks) = (self.stands(), self.marks());
+        if self.shows == Shows::Plays {
+            if self.acts.takes(LOCK) {
+                self.aim.locks(here, self.cam.yaw, &marks);
+            }
+            let itself = self.acts.by_pad();
+            self.aim.frame(dt, itself, here, self.cam.yaw, &marks);
+        }
+        let by = self.acts.looks(dt);
+        self.cam.turn(self.aim.looks(by, here, &marks));
+        self.aim.turns(dt, &mut self.cam, here, &marks);
         // Without a mouse that is locked the arrows turn it.
         let held = |code| if key_down(code) { 1.0 } else { 0.0 };
         let turns = held(key::RIGHT) - held(key::LEFT);
@@ -281,6 +337,8 @@ impl Page {
             let (at, hard) = self.struck;
             let [x, y] = beat::shake(self.now - at, hard);
             self.eye.target = add(self.eye.target, [0.14 * x, 0.14 * y, 0.0]);
+            let (at, hard) = self.bit;
+            self.eye = self.eye.jolted(beat::jolt(self.now - at, hard));
         }
     }
 
@@ -381,6 +439,7 @@ impl Page {
             }
         }
         self.cam = Follow::new(0.0);
+        self.aim = Aim::new();
         self.shows = Shows::Plays;
         self.acts.rests();
         self.keeps();
@@ -462,6 +521,7 @@ impl App for Page {
             home,
             shows: Shows::Title,
             acts,
+            aim: Aim::new(),
             store: Store::new(&WARES),
             world: World::default(),
             people: None,
@@ -478,6 +538,7 @@ impl App for Page {
             },
             now: 0.0,
             struck: (-9.0, 0.0),
+            bit: (-9.0, 0.0),
             locked: false,
         };
         page.table.alone(1, page.home.name.as_bytes());

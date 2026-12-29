@@ -25,7 +25,7 @@ vy-dev new mitt-spel --game
 
 Det ger ett helt litet spel, inte en tom sida: `modules/kulle` fil för fil, med ditt namn. En figur går, hoppar,
 rullar undan och slår. Vakter varnar innan de slår. Upp till fyra spelar i samma rum. Paus, ljud, sparning, telefon
-och handkontroll fungerar, och tre som spelar utan bild går igenom reglerna när du kör proven. `CLAUDE.md` i
+och handkontroll fungerar, och fem som spelar utan bild går igenom reglerna när du kör proven. `CLAUDE.md` i
 projektet säger var allt finns och hur de vanliga ändringarna görs. Att ändra en sak i taget i något som fungerar
 går fortare än att bygga upp det, och det som saknas syns direkt.
 
@@ -130,6 +130,18 @@ i en vägg. Den ställer en enda fråga till sidan, `open(p)`: får ögat vara h
 motståndare i bild ända upp. `Veil` säger vilka saker som skymmer: rita dem som `Glass` med `veil.left(k)` som
 täckning, och utan sitt `Mesh`, så länge talet är under 1. En `Shape` räknas en gång per modell, vid laddningen.
 
+Tar det emot bakom honom provar ögat först sin egen axel, sedan de närmaste ställena åt sidan, och ju närmare det
+måste vara desto mindre åt sidan står det, annars är han ur bild. `Eye::jolted(beat::jolt(ålder, hur_hårt))` är ett hårt
+eget slag som känns i ögat, en decimeter in och tillbaka. Låt den som spelar stänga av det.
+
+### Siktet
+
+Med handkontroll och på telefon finns ingen mus att sikta med. `vy_sdk::aim::Aim` hittar den närmaste framför sig, och
+först den som är på väg att slå. `strikes` låter ett slag gå till den vänster spak pekar på, inte till den ögat råkar vara
+på. Ett ryck åt sidan med höger spak eller fingret går vidare till nästa på den sidan, en gång för varje ryck, och finns
+ingen där är ögat ens eget en stund. `turns` vrider kameran mjukt, uppåt för den som flyger, och står stilla för den man
+har vid tårna. `locks` låser blicken med en tangent. `closes` är hur långt ut hörnen runt den man siktar på är.
+
 ### Gnistor och det som hände
 
 `vy_sdk::burst` är gnistor som följer av ett nummer och en ålder: reglernas lista över vad som hänt räcker, och inget
@@ -150,7 +162,7 @@ byta knappar (`sets`), och `kept` är vad som ska sparas av det. Telefonens knap
 
 `vy_sdk::keep::Saves` skriver ett nummer före det som sparas, som säger vilken form det har. Nästa gång formen ändras
 får den ett nytt nummer, och en funktion läser den gamla. Det som ingen kan läsa läggs åt sidan under ett eget namn
-och skrivs aldrig över. `Shelf` håller samma sak under spelarens Vy-ID på sidans egen sajt, så att den som byter dator
+och skrivs aldrig över; `takes_up` låter det gå vidare när mer var gjort i det än i det nya. `Shelf` håller samma sak under spelarens Vy-ID på sidans egen sajt, så att den som byter dator
 hittar sitt spel. Har båda ställena gått vidare var för sig frågar den vilket som ska gälla och rör inget tills den
 fått svar. Manifestet ska begära `storage`, och för Vy-ID `identity` och `net` mot den egna sajten.
 
@@ -199,7 +211,9 @@ Måtten är nästan desamma i alla tre spelen. Börja med dem och ändra färger
 
 `vy_rules::trial::plays` låter någon spela reglerna från början till slut, många gånger, så sent och så förstrött som en
 människa: `Human::NEW` svarar efter fyra tiondelar och tänker på annat en fjärdedel av tiden, `USUAL` och `GOOD` är
-snabbare. Den säger hur många som vann, hur lång tid det tog och hur många gånger de föll. Skriv testspelaren före
+snabbare, och `POOR` är sju tiondelar sen: det den inte kommer igenom är en vägg. `trial::Minds` låter den bestämma sig en
+gång för varje slag den ser, så ofta som du säger. Utan det kastar den tärning varje steg och kommer undan förr eller
+senare, som ingen människa gör. Den säger hur många som vann, hur lång tid det tog och hur många gånger de föll. Skriv testspelaren före
 grafiken, och kör om den varje gång en siffra ändras. `trial::corners` går in i varje hörn av en plats och säger var man
 kommer in och inte ut. Kullens `rules/src/tests.rs` har båda.
 
@@ -215,7 +229,7 @@ telefon    844x390@2    until:Spela pad:START wait2 pad:left=0.3,-1 wait150
 ```
 
 `until:` väntar på en text, `tap:` trycker på en, `down:`, `up:` och `press:` är tangenter, `mouse:` är den låsta musen,
-`pad:` handkontrollen och `size:` ett annat fönster. `--against <katalog>` jämför med bilderna från förra gången. Bygg
+`pad:` handkontrollen, `size:` ett annat fönster, och `again` stänger sidan och öppnar den med det den sparat. `--against <katalog>` jämför med bilderna från förra gången. Bygg
 med funktionen `shots` i `vy-sdk` så kan raden också säga `plats=grottan`, och sidan frågar med
 `vy_sdk::shots::said("plats")`.
 

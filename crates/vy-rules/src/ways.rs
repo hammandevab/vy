@@ -65,7 +65,9 @@ impl<const N: usize> Ways<N> {
         Ways { points, far: all }
     }
 
-    /// How far each point is from `goal`: for all who hunt it, this step.
+    /// How far each point is from `goal`: for all who hunt it, this step. It
+    /// is a place one can stand at: no way leads to the middle of a fountain,
+    /// and [`Goal::from`] is `None` everywhere, so give a place beside it.
     pub fn to(&self, goal: V2, clear: &dyn Fn(V2, V2) -> bool) -> Goal<'_, N> {
         let last = self
             .points

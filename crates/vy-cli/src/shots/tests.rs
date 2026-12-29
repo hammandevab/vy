@@ -146,3 +146,26 @@ fn pictures_are_written_and_compared() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Shut and opened again it has what it had kept, and nothing else.
+#[test]
+fn a_page_that_is_opened_again_has_what_it_kept() {
+    let page = package("skriv");
+    let list = lines(
+        "one 800x600 wait3 click:200,300 text:Zebra wait60 shot again wait5\n\
+         two 800x600 wait3 click:200,300 wait60 again wait5\n",
+    )
+    .unwrap();
+    let says = |r: &Ran| {
+        r.shots
+            .last()
+            .unwrap()
+            .says
+            .iter()
+            .any(|t| t.contains("Zebra"))
+    };
+    let one = run(&page, &list[0]).unwrap();
+    assert_eq!(one.shots.len(), 2);
+    assert!(says(&one), "{:?}", one.shots[1].says);
+    assert!(!says(&run(&page, &list[1]).unwrap()));
+}
