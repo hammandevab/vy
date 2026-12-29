@@ -1,0 +1,650 @@
+//! Kullen: a small whole game to begin one's own from.
+//!
+//! A hill with a path, someone who walks, leaps, rolls and strikes, guards
+//! that warn before they do, up to four in the same room, a pause, saving
+//! and sound. It is small on purpose: change one thing at a time, and it
+//! goes on working.
+//!
+//! | File | What it has |
+//! | --- | --- |
+//! | `rules/src/lib.rs` | the world and one step of it: the game itself |
+//! | `rules/src/guards.rs` | what those who guard the beacon do |
+//! | `rules/src/hill.rs` | the place: how high it is and what stands there |
+//! | `rules/src/tests.rs` | one who plays it without a picture |
+//! | `room/` | the same rules on the server; nothing to change |
+//! | `src/lib.rs` | here: keys in, a step, the eye, the picture, the menus |
+//! | `src/world.rs` | what the hill looks like |
+//! | `src/people.rs` | which pose each figure has |
+//! | `src/fx.rs`, `src/sounds.rs` | sparks, light, and what is heard |
+//! | `src/words.rs` | every word on the screen |
+//! | `src/steg.rs` | how the figures' steps go, written by `vy-dev gait` |
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
+mod fx;
+mod menu;
+mod people;
+mod sounds;
+mod steg;
+#[cfg(test)]
+mod tests;
+mod words;
+mod world;
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use fx::Fx;
+use menu::Menu;
+use people::People;
+use rules::{hill, Act as Does, Ask, Game, What, SEATS};
+use sounds::Sounds;
+use vy_sdk::acts::{key, trigger, Act, Acts, Kept};
+use vy_sdk::aim::{Aim, Mark};
+use vy_sdk::beat;
+use vy_sdk::event::{button, lock, pad};
+use vy_sdk::follow::{Eye, Follow, Held, Veil};
+use vy_sdk::keep::{Loaded, Saves, Shelf};
+use vy_sdk::load::ALL;
+use vy_sdk::m3::{Grade, Look, Scene, Shade, Toon};
+use vy_sdk::math::cos;
+use vy_sdk::math::sin;
+use vy_sdk::prelude::*;
+use vy_sdk::space::{add, look, unit, V3};
+use vy_sdk::store::{Store, Ware};
+use vy_sdk::table::{Seat, Table};
+use vy_sdk::wire;
+use vy_sdk::{key_down, now_ms, pointer_lock};
+use world::{on, World};
+
+/// The name the page has in its address, which is its crate's: its rooms and
+/// what it keeps lie under it.
+pub(crate) const PAGE: &str = env!("CARGO_PKG_NAME");
+
+/// The images and files, in the manifest's order (SPEC-4.5.1).
+pub(crate) const SPARK: ResourceId = ResourceId(1);
+const HERO_IMAGE: ResourceId = ResourceId(2);
+const GUARD_IMAGE: ResourceId = ResourceId(3);
+const HERO: ResourceId = ResourceId(4);
+const GUARD: ResourceId = ResourceId(5);
+
+/// The bodies, and which places need them. This game has one place.
+static WARES: [Ware; 2] = [
+    Ware::file("hero", HERO, HERO_IMAGE, ALL),
+    Ware::file("guard", GUARD, GUARD_IMAGE, ALL),
+];
+
+/// What the player can do, and with what from the start.
+pub(crate) const WAY: [usize; 4] = [0, 1, 2, 3];
+pub(crate) const HEW: usize = 4;
+pub(crate) const ROLL: usize = 5;
+pub(crate) const LEAP: usize = 6;
+pub(crate) const LOCK: usize = 7;
+static ACTS: [Act; 8] = [
+    Act::key("ahead", key::W),
+    Act::key("left", key::A),
+    Act::key("back", key::S),
+    Act::key("right", key::D),
+    Act::mouse("hew", button::PRIMARY).or(key::E).pad(pad::WEST),
+    Act::mouse("roll", button::SECONDARY)
+        .or(key::SHIFT)
+        .pad(pad::EAST | trigger::RIGHT),
+    Act::key("leap", key::SPACE).pad(pad::SOUTH),
+    Act::key("lock", key::Q).pad(pad::RIGHT_STICK),
+];
+
+/// What is kept for the one who plays. When it changes: another number in
+/// [`SAVES`], and a function that reads the form before.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Home {
+    pub(crate) name: String,
+    /// How many times the beacon has been lit, and the best time in steps.
+    pub(crate) lit: u32,
+    pub(crate) best: u32,
+    /// Hundredths.
+    pub(crate) sound: u8,
+    pub(crate) music: u8,
+    pub(crate) shakes: bool,
+    pub(crate) keys: Vec<Kept>,
+}
+wire!(struct Home { name, lit, best, sound, music, shakes, keys });
+
+impl Default for Home {
+    fn default() -> Self {
+        Home {
+            name: String::new(),
+            lit: 0,
+            best: 0,
+            sound: 80,
+            music: 50,
+            shakes: true,
+            keys: Vec::new(),
+        }
+    }
+}
+
+pub(crate) const SAVES: Saves<Home> = Saves::new("home", 1, &[]);
+
+/// What the page shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Shows {
+    Title,
+    Plays,
+    Paused,
+}
+
+pub(crate) struct Page {
+    pub(crate) window: Window,
+    pub(crate) menu: Menu,
+    pub(crate) table: Table<Game, SEATS>,
+    pub(crate) home: Home,
+    shelf: Shelf,
+    pub(crate) shows: Shows,
+    pub(crate) acts: Acts<8>,
+    pub(crate) aim: Aim,
+    store: Store,
+    world: World,
+    people: Option<People>,
+    sounds: Sounds,
+    whole: bool,
+    fx: Fx,
+    cam: Follow,
+    veil: Veil,
+    eye: Eye,
+    /// Seconds since the page began; when the player was last struck, and last
+    /// struck somebody, and how hard.
+    now: f32,
+    struck: (f32, f32),
+    bit: (f32, f32),
+    locked: bool,
+}
+
+/// The tangent of half of what the picture shows from top to bottom
+/// (`follow::Ways::half`, 0.42 radians).
+const HALF_TAN: f32 = 0.447;
+
+impl Page {
+    /// A little more of the hill, the figures and the sounds; true when all
+    /// is there. One thing a frame, so that none takes too long.
+    fn loads(&mut self) -> Result<bool, VyError> {
+        if self.whole {
+            return Ok(true);
+        }
+        let spent = self.store.frame(0)?;
+        if spent == 0 && self.world.builds()? && self.store.is_there() && self.sounds.makes() {
+            self.people = People::of(&self.store);
+            self.whole = self.people.is_some();
+        }
+        Ok(self.whole)
+    }
+
+    /// What the player asks of the rules now. A press is in one ask alone.
+    fn ask(&mut self) -> Ask {
+        if self.shows != Shows::Plays {
+            return Ask::default();
+        }
+        let [right, ahead] = self.acts.way(WAY);
+        let (s, c) = (sin(self.cam.yaw), cos(self.cam.yaw));
+        let mut press = 0;
+        for (act, bit) in [
+            (HEW, rules::HEWS),
+            (ROLL, rules::ROLLS),
+            (LEAP, rules::LEAPS),
+        ] {
+            if self.acts.takes(act) {
+                press |= bit;
+            }
+        }
+        let mut go = [s * ahead + c * right, c * ahead - s * right];
+        if press & rules::HEWS != 0 {
+            // Without a mouse a blow goes to the one that is meant.
+            let (at, marks) = (self.stands(), self.marks());
+            self.aim.strikes(at, go, &marks);
+            if let Some(m) = marks.iter().find(|m| m.id == self.aim.on()) {
+                if rules::far(at, m.at) < 3.5 {
+                    go = rules::ahead(rules::yaw_to(at, m.at));
+                }
+            }
+        }
+        Ask::to(go, press)
+    }
+
+    /// Where the player stands.
+    fn stands(&self) -> [f32; 2] {
+        self.table.world().heroes[self.table.me()].body.at
+    }
+
+    /// The guards that have seen somebody: those the eye can be on.
+    pub(crate) fn marks(&self) -> Vec<Mark> {
+        let me = self.table.me();
+        (1..)
+            .zip(&self.table.world().guards)
+            .filter(|(_, g)| {
+                matches!(
+                    g.does,
+                    rules::Does::Hunts | rules::Does::Hews | rules::Does::Hurts
+                )
+            })
+            .map(|(id, g)| Mark {
+                busy: g.does == rules::Does::Hews && g.hunts(me),
+                ..Mark::man(id, g.body.at)
+            })
+            .collect()
+    }
+
+    /// The rules go on, and what came of it is heard, seen and kept.
+    fn steps(&mut self, dt: f32) -> Result<(), VyError> {
+        let mut ask = self.ask();
+        self.table.frame(dt, false, |_| {
+            let now = ask;
+            ask.press = 0;
+            now
+        });
+        for h in self.table.news() {
+            self.sounds.hears(&h);
+            let mine = usize::from(h.who) == self.table.me();
+            match h.what {
+                What::Hurt if mine => self.struck = (self.now, 1.0),
+                What::Bites if mine => {
+                    self.struck = (self.now, 0.35);
+                    self.bit = (self.now, 0.6);
+                    self.aim.bites();
+                }
+                // It was the blow just before that did it.
+                What::Beaten if self.bit.0 == self.now => self.bit.1 = 1.0,
+                What::Rises if mine => self.cam.leaps(),
+                What::Lit => {
+                    self.home.lit += 1;
+                    let took = self.table.world().step;
+                    if self.home.best == 0 || took < self.home.best {
+                        self.home.best = took;
+                    }
+                    self.keeps();
+                }
+                _ => {}
+            }
+        }
+        let Some(people) = &mut self.people else {
+            return Ok(());
+        };
+        let (rules, me) = (self.table.world(), self.table.me());
+        people.pose(rules, me, dt)?;
+        self.fx.frame(rules, people, self.now);
+        for foot in people.fell() {
+            self.sounds
+                .step(foot.at, if foot.who == me { 0.5 } else { 0.35 });
+        }
+        Ok(())
+    }
+
+    /// Keeps what is to be kept. Without the leave to, the game goes on.
+    pub(crate) fn keeps(&mut self) {
+        self.home.keys = self.acts.kept();
+        let _ = SAVES.save(&self.home);
+    }
+
+    /// The eye: behind the one who plays, or round the hill before that.
+    fn looks(&mut self, dt: f32) {
+        let me = self.table.me();
+        let place = self.people.as_ref().and_then(|p| p.place(me));
+        if self.shows == Shows::Title || place.is_none() {
+            let a = 0.06 * self.now + 3.4;
+            let at = [27.0 * sin(a), 27.0 * cos(a)];
+            self.eye = Eye {
+                at: on(at, 6.0),
+                target: on([0.0; 2], 1.0),
+                wide: 1.0,
+                far: 9.0,
+            };
+            return;
+        }
+        let at = place.unwrap_or_default();
+        // Nearer the middle where the window is narrow.
+        let narrow = self.narrow();
+        self.cam.ways.side = 0.55 * narrow * narrow;
+        let (here, marks) = (self.stands(), self.marks());
+        if self.shows == Shows::Plays {
+            if self.acts.takes(LOCK) {
+                self.aim.locks(here, self.cam.yaw, &marks);
+            }
+            let itself = self.acts.by_pad();
+            self.aim.frame(dt, itself, here, self.cam.yaw, &marks);
+        }
+        let by = self.acts.looks(dt);
+        self.cam.turn(self.aim.looks(by, here, &marks));
+        self.aim.turns(dt, &mut self.cam, here, &marks);
+        // Without a mouse that is locked the arrows turn it.
+        let held = |code| if key_down(code) { 1.0 } else { 0.0 };
+        let turns = held(key::RIGHT) - held(key::LEFT);
+        self.cam.turn([2.4 * dt * turns, 0.0]);
+        let hero = &self.table.world().heroes[me];
+        let mut held = Held::man(on(at, hero.body.y));
+        // The nearest who hunts him is to be in the picture as well.
+        let near = self
+            .table
+            .world()
+            .guards
+            .iter()
+            .filter(|g| matches!(g.does, rules::Does::Hunts | rules::Does::Hews))
+            .map(|g| (rules::far(at, g.body.at), g.body.at))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        held.foe = near.filter(|n| n.0 < 7.0).map(|n| (on(n.1, 0.0), 1.9));
+        self.eye = self.cam.step(dt, &held, &hill::open);
+        let chest = on(at, 1.15);
+        self.world.veils(&mut self.veil, dt, self.eye.at, chest);
+        if self.home.shakes {
+            let (at, hard) = self.struck;
+            let [x, y] = beat::shake(self.now - at, hard);
+            self.eye.target = add(self.eye.target, [0.14 * x, 0.14 * y, 0.0]);
+            let (at, hard) = self.bit;
+            self.eye = self.eye.jolted(beat::jolt(self.now - at, hard));
+        }
+    }
+
+    /// A window higher than it is wide shows more up and down, or he would not
+    /// have room in it: how much closer things are drawn, 1 in a wide one.
+    fn narrow(&self) -> f32 {
+        (1.15 * self.window.width / self.window.height.max(1.0)).clamp(0.55, 1.0)
+    }
+
+    fn scene(&self) -> Scene {
+        let (w, h) = (self.window.width, self.window.height);
+        let middle = match self.people.as_ref().and_then(|p| p.place(self.table.me())) {
+            Some(at) if self.shows != Shows::Title => on(at, 1.0),
+            _ => on([0.0; 2], 0.0),
+        };
+        let focal = 0.5 * h / HALF_TAN * self.narrow() / self.eye.wide;
+        Scene {
+            view: look(self.eye.at, self.eye.target),
+            focal: focal.max(1.0),
+            centre: [0.5 * w, 0.5 * h],
+            near: 0.12,
+            far: 700.0,
+            sun_dir: unit([0.5, 0.8, -0.42]),
+            sun: [1.6, 1.46, 1.18],
+            sky: [0.5, 0.6, 0.78],
+            ground: [0.36, 0.4, 0.26],
+            fog: [0.72, 0.82, 0.86],
+            fog_start: 24.0,
+            fog_full: 150.0,
+            fog_most: 0.34,
+            shadow_centre: middle,
+            shadow_radius: 17.0,
+            shadow_reach: 60.0,
+            clear: [0.66, 0.78, 0.86],
+        }
+    }
+
+    fn picture(&mut self, f: &mut Frame) -> Result<(), VyError> {
+        let Some(people) = &self.people else {
+            return Ok(());
+        };
+        let rules = self.table.world();
+        f.scene(&self.scene())?;
+        self.world.meshes(f, &self.veil)?;
+        people.meshes(f)?;
+        f.look(&Look {
+            exposure: 1.0,
+            bloom: 0.3,
+            bloom_from: 1.2,
+            haze: 0.3,
+        })?;
+        for light in self.fx.lights(rules, self.now).into_iter().take(8) {
+            f.light(&light)?;
+        }
+        f.shade(&Shade {
+            ao_radius: 0.6,
+            ao_strength: 0.6,
+            soft: 2,
+            sharp: 8,
+            shafts: 0.0,
+        })?;
+        f.grade(&Grade {
+            saturation: 1.08,
+            contrast: 1.05,
+            warmth: 0.03,
+            vignette: 0.22,
+            sharpen: 0.12,
+        })?;
+        f.toon(&Toon {
+            bands: 2,
+            soft: 0.05,
+            shadow: [0.62, 0.66, 0.9],
+            flat: 0.66,
+            ink: 1.3,
+            ink_rgb: [0.03, 0.02, 0.03],
+            edge: 0.015,
+            crease: 55.0,
+        })?;
+        self.world.many(f, self.eye.at)?;
+        people.bends(f, rules)?;
+        self.world.glass(f, &self.veil)?;
+        self.fx.draws(f, rules, &self.world, self.now)
+    }
+
+    /// Goes into the game: alone, or in a room.
+    pub(crate) fn begins(&mut self, code: Option<&str>) {
+        let name = self.home.name.clone();
+        match code {
+            None => {
+                let seed = (1000.0 * self.now) as u64;
+                self.table.alone(seed, name.as_bytes());
+            }
+            Some(code) => {
+                if self.table.joins(code, name.as_bytes()).is_err() {
+                    // `seat` says why.
+                    return;
+                }
+            }
+        }
+        self.cam = Follow::new(0.0);
+        self.aim = Aim::new();
+        self.shows = Shows::Plays;
+        self.acts.rests();
+        self.keeps();
+        self.locks();
+    }
+
+    /// Asks for the mouse. Where there is none to lock the page goes on
+    /// without it.
+    pub(crate) fn locks(&mut self) {
+        if !self.locked && !self.acts.by_pad() {
+            let _ = pointer_lock(true);
+        }
+    }
+
+    pub(crate) fn pauses(&mut self) {
+        self.shows = Shows::Paused;
+        self.acts.rests();
+        if self.locked {
+            let _ = pointer_lock(false);
+        }
+    }
+
+    pub(crate) fn goes_on(&mut self) {
+        self.shows = Shows::Plays;
+        self.acts.rests();
+        self.locks();
+    }
+
+    pub(crate) fn leaves(&mut self) {
+        self.table.leaves();
+        self.table.alone(1, self.home.name.as_bytes());
+        self.shows = Shows::Title;
+        self.keeps();
+    }
+
+    /// The strengths of the buses, as the player has set them.
+    pub(crate) fn tunes(&mut self) {
+        let part = |v: u8| f32::from(v) / 100.0;
+        let desk = &mut self.sounds.desk;
+        desk.set_bus(sounds::WORLD, part(self.home.sound));
+        desk.set_bus(sounds::MUSIC, part(self.home.music));
+    }
+
+    /// Where a place in the world is in the window, and how far off; `None`
+    /// behind the eye.
+    pub(crate) fn seen(&self, p: V3) -> Option<(f32, f32, f32)> {
+        let scene = self.scene();
+        let v = vy_sdk::space::apply(&scene.view, p);
+        (v[2] > 0.3).then(|| {
+            let k = scene.focal / v[2];
+            (scene.centre[0] + k * v[0], scene.centre[1] - k * v[1], v[2])
+        })
+    }
+
+    pub(crate) fn people(&self) -> Option<&People> {
+        self.people.as_ref()
+    }
+
+    /// How much there is of what the page needs, 0 to 1.
+    pub(crate) fn share(&self) -> f32 {
+        0.7 * self.store.share() + 0.3 * self.world.share()
+    }
+}
+
+impl App for Page {
+    fn init(window: Window, _: i32) -> Result<Self, VyError> {
+        let (home, how) = SAVES.load();
+        if let Loaded::LaidAside(name) = how {
+            // Nothing is lost: a page that can read it finds it again.
+            let _ = log(Level::Warn, &name);
+        }
+        let mut acts = Acts::new(&ACTS);
+        acts.takes_up(&home.keys);
+        let mut page = Page {
+            window,
+            menu: Menu::new(&home)?,
+            table: Table::new(PAGE),
+            shelf: Shelf::new(PAGE),
+            home,
+            shows: Shows::Title,
+            acts,
+            aim: Aim::new(),
+            store: Store::new(&WARES),
+            world: World::default(),
+            people: None,
+            sounds: Sounds::new(),
+            whole: false,
+            fx: Fx::default(),
+            cam: Follow::new(0.0),
+            veil: Veil::default(),
+            eye: Eye {
+                at: [0.0, 9.0, -20.0],
+                target: [0.0, 6.0, 0.0],
+                wide: 1.0,
+                far: 9.0,
+            },
+            now: 0.0,
+            struck: (-9.0, 0.0),
+            bit: (-9.0, 0.0),
+            locked: false,
+        };
+        page.table.alone(1, page.home.name.as_bytes());
+        page.tunes();
+        // One who has kept their game under Vy-ID before finds it here again,
+        // without being asked anything.
+        if page.shelf.has_been(&SAVES) {
+            page.shelf.begins(&SAVES);
+        }
+        Ok(page)
+    }
+
+    fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
+        let dt = dt_ms.clamp(0, 100) as f32 / 1000.0;
+        self.now += dt;
+        // It is a game: there is always another frame.
+        request_frame();
+        if !self.loads()? {
+            return self.curtain(f);
+        }
+        self.sounds.desk.frame(now_ms());
+        // Alone a pause is a pause. In a room the others go on.
+        let stands = self.shows == Shows::Paused && self.table.seat() == Seat::Alone;
+        if !stands {
+            self.steps(dt)?;
+        }
+        if let Seat::Lost(_) = self.table.seat() {
+            // Back to the title, which says why.
+            if self.shows != Shows::Title {
+                self.pauses();
+                self.shows = Shows::Title;
+            }
+        }
+        if self
+            .shelf
+            .frame(&SAVES, &mut self.home, dt_ms.max(0) as u32)
+            .is_some()
+        {
+            self.acts.takes_up(&self.home.keys);
+            self.tunes();
+        }
+        self.looks(dt);
+        let way = unit(vy_sdk::space::sub(self.eye.target, self.eye.at));
+        let rules = self.table.world();
+        let burns = if rules.lit > 0 { 0.9 } else { 0.0 };
+        self.sounds.frame((self.eye.at, way), burns);
+        self.picture(f)?;
+        self.sounds.send();
+        self.over(f)
+    }
+
+    fn event(&mut self, event: Event<'_>) -> bool {
+        if self.table.event(&event) || self.shelf.event(&SAVES, &event) {
+            return true;
+        }
+        if let Event::PointerLock { locked, why } = event {
+            self.locked = locked;
+            // Escape lets go of the mouse, and that is how one pauses.
+            if !locked && why == lock::BY_USER && self.shows == Shows::Plays {
+                self.pauses();
+            }
+        }
+        if let Event::Pad(p) = event {
+            // Start is the menus' whatever is shown.
+            let start = p.down(pad::START);
+            if start && !self.menu.start {
+                match self.shows {
+                    Shows::Title => self.begins(None),
+                    Shows::Plays => self.pauses(),
+                    Shows::Paused => self.goes_on(),
+                }
+            }
+            self.menu.start = start;
+        }
+        if self.shows != Shows::Plays || self.done() {
+            self.acts.event(&event);
+            return self.chooses(event);
+        }
+        match event {
+            Event::KeyDown {
+                code: key::ESCAPE, ..
+            } => self.pauses(),
+            // A press in the game takes the mouse again.
+            Event::PointerDown { .. } if !self.locked => self.locks(),
+            _ => {}
+        }
+        self.acts.event(&event);
+        true
+    }
+
+    fn resize(&mut self, window: Window) {
+        self.window = window;
+    }
+}
+
+impl Page {
+    /// Whether it is over: the beacon has burnt for a while.
+    pub(crate) fn done(&self) -> bool {
+        let w = self.table.world();
+        w.lit > 0 && w.step.saturating_sub(w.lit) > 150
+    }
+
+    /// Whether the player lies on the ground.
+    pub(crate) fn lies(&self) -> bool {
+        self.table.world().heroes[self.table.me()].act == Does::Lies
+    }
+}
+
+vy_sdk::export!(Page);

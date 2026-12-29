@@ -1,0 +1,13 @@
+[package]
+name = "mitt-spel-room"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The rules behind the functions a room server calls"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rules = { package = "mitt-spel-rules", path = "../rules" }
+vy-rules = { git = "https://github.com/hammandevab/vy", rev = "252e76622830a7dec1ea04e4f97929108abe23ae" }

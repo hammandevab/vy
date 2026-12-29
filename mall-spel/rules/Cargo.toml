@@ -1,0 +1,9 @@
+[package]
+name = "mitt-spel-rules"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The game's rules, the same to the bit in the page and in its room"
+
+[dependencies]
+vy-rules = { git = "https://github.com/hammandevab/vy", rev = "252e76622830a7dec1ea04e4f97929108abe23ae" }
