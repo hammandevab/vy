@@ -104,6 +104,7 @@ impl People {
     }
 
     /// A frame: everyone posed. `me` is the seat of the one who plays here.
+    #[inline(never)]
     pub(crate) fn pose(&mut self, w: &World, me: usize, dt: f32) -> Result<(), VyError> {
         self.fell.clear();
         for (k, one) in self.all.iter_mut().enumerate() {

@@ -174,6 +174,7 @@ const HALF_TAN: f32 = 0.447;
 impl Page {
     /// A little more of the hill, the figures and the sounds; true when all
     /// is there. One thing a frame, so that none takes too long.
+    #[inline(never)]
     fn loads(&mut self) -> Result<bool, VyError> {
         if self.whole {
             return Ok(true);
@@ -243,6 +244,7 @@ impl Page {
     }
 
     /// The rules go on, and what came of it is heard, seen and kept.
+    #[inline(never)]
     fn steps(&mut self, dt: f32) -> Result<(), VyError> {
         let (mut ask, mut asked) = (self.ask(), false);
         self.table.frame(dt, false, |_| {
@@ -341,6 +343,7 @@ impl Page {
     }
 
     /// The eye: behind the one who plays, or round the hill before that.
+    #[inline(never)]
     fn looks(&mut self, dt: f32) {
         let me = self.table.me();
         let place = self.people.as_ref().and_then(|p| p.place(me));
@@ -432,6 +435,7 @@ impl Page {
         }
     }
 
+    #[inline(never)]
     fn picture(&mut self, f: &mut Frame) -> Result<(), VyError> {
         let Some(people) = &self.people else {
             return Ok(());
@@ -617,6 +621,10 @@ impl App for Page {
         Ok(page)
     }
 
+    /// Its parts are functions of their own in the module too, not only here:
+    /// what is called from one place the compiler lays in that place, and a
+    /// client takes no function with more than 4 096 branches. So the large
+    /// ones say `#[inline(never)]`.
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         let dt = dt_ms.clamp(0, 100) as f32 / 1000.0;
         self.now += dt;

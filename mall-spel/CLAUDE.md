@@ -70,6 +70,8 @@ värden bygger och kontrollerar resten (`Dockerfile`).
 - Högst 64 MiB modeller i taget, och hela paketet högst 192 MB. Allt laddas av den som spelar:
   under 20 MB känns snabbt.
 - Allt tungt görs en sak i taget medan det laddas (`Page::loads`), aldrig mitt i spelet.
+- Ingen funktion i modulen får ha fler än 4 096 förgreningar, och kompilatorn lägger gärna ihop allt som anropas från
+  ett enda ställe. Därför står det `#[inline(never)]` vid de stora delarna av `Page::frame`. Gör likadant med dina.
 - En textrad som ritas ska också stå i `f.sem.node`, så att den går att läsa upp.
 - Texter och knappar ska få plats i alla fönster. `every_text_has_room_in_every_window` säger vilka
   som ligger på varandra, sticker ut eller är för små att trycka på.
@@ -89,8 +91,8 @@ spel. Byt dem ändå så snart du kan: det är de som gör att spelet ser ut som
 
 Allt om motorn står i Vy:s repo på samma commit som verktygen:
 
-- `https://github.com/hammandevab/vy/blob/123afa761a3a6495e11688e093f02a883f16d085/docs/3d-lager/SPEL.md` : fötter som står, kameran, slagets takt, gnistor, ljus.
-- `https://github.com/hammandevab/vy/blob/123afa761a3a6495e11688e093f02a883f16d085/docs/BYGGHANDBOK-NY.md` : hela handboken, med varje funktion.
+- `https://github.com/hammandevab/vy/blob/0b49b34244ffcb75b8a069c98472b2e57429d31a/docs/3d-lager/SPEL.md` : fötter som står, kameran, slagets takt, gnistor, ljus.
+- `https://github.com/hammandevab/vy/blob/0b49b34244ffcb75b8a069c98472b2e57429d31a/docs/BYGGHANDBOK-NY.md` : hela handboken, med varje funktion.
 
 Når du inte nätet ligger samma filer på datorn efter första bygget, under
 `~/.cargo/git/checkouts/vy-*/*/docs/` (på Windows `%USERPROFILE%\.cargo\git\checkouts`).
