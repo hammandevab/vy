@@ -21,6 +21,7 @@ extern crate alloc;
 #[cfg(not(target_arch = "wasm32"))]
 extern crate std;
 
+pub mod acts;
 pub mod api;
 pub mod app;
 pub mod arena;
@@ -33,6 +34,7 @@ pub mod follow;
 pub mod frame;
 pub mod gait;
 pub mod id;
+pub mod keep;
 pub mod limb;
 pub mod lines;
 pub mod load;
