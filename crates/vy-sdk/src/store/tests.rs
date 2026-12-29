@@ -209,3 +209,31 @@ fn bytes_in_the_module_and_bytes_that_are_none() {
     let mut none = Store::new(&[]);
     assert!(none.is_there() && none.share() == 1.0 && none.frame(0) == Ok(0));
 }
+
+/// However much the page draws while it loads, it comes there, and never with
+/// two frames in a row that take more than a frame has.
+#[test]
+fn a_page_that_draws_much_still_comes_there() {
+    for (drawn, slower) in [
+        (100_000, 0),
+        (3_500_000, 0),
+        (7_000_000, 0),
+        (3_500_000, 60),
+    ] {
+        served();
+        let mut s = Store::new(&WARES);
+        s.goes(SAND);
+        for _ in 0..slower {
+            s.too_much();
+        }
+        let (mut frames, mut was) = (0, 0);
+        while !s.is_there() {
+            let spent = s.frame(drawn).unwrap();
+            assert!(spent <= BUDGET || was <= BUDGET, "two in a row: {was}");
+            was = spent;
+            frames += 1;
+            assert!(frames < 400, "{drawn} {slower}: {}", s.share());
+        }
+        assert_eq!(s.too_heavy().count(), 0);
+    }
+}

@@ -347,6 +347,11 @@ unsafe fn copies<T: Copy>(from: *const u8, to: *mut u8) {
 pub fn skin_bytes(model: &[u8], skin: &[u8], joints: u32) -> Option<Vec<u8>> {
     let word = |at: usize| Some(u32::from_le_bytes(model.get(at..at + 4)?.try_into().ok()?));
     let (n, k) = (word(0)? as usize, word(4)? as usize);
+    // A model has at most 65 536 corners (SPEC-D.5.1): the sums below then hold
+    // where a length is 32 bits too.
+    if n > 1 << 16 || k > 1 << 24 {
+        return None;
+    }
     if model.len() != 8 + 36 * n + 2 * k || skin.len() != 8 * n {
         return None;
     }

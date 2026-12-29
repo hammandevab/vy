@@ -47,6 +47,9 @@ pub const ROUNDS: usize = 4;
 const PIECES: f32 = 64.0;
 /// How far ahead one looks for whether a slope is a wall.
 const AHEAD: f32 = 0.6;
+/// The least thickness, in metres, of a wall that is only a height of the
+/// ground.
+pub const THIN: f32 = 0.1;
 
 fn sub(a: V2, b: V2) -> V2 {
     [a[0] - b[0], a[1] - b[1]]
@@ -186,6 +189,9 @@ pub struct Gait {
     pub footed: f32,
     /// How long a leap that was asked for too early is remembered.
     pub early: f32,
+    /// Nothing asked of it takes it on faster than this, metres a second: what
+    /// is asked in a room is whatever somebody sent.
+    pub fast: f32,
 }
 
 impl Gait {
@@ -199,6 +205,7 @@ impl Gait {
         leap: 5.4,
         footed: 0.22,
         early: 0.35,
+        fast: 20.0,
     };
 
     /// Nothing higher than this over the ground is ever come up on: a leap
@@ -283,9 +290,9 @@ impl Walker {
             (self.wants, self.vy) = (0.0, gait.leap);
             told.leapt = true;
         }
-        let mut to = add(self.at, ask.go, DT);
+        let mut to = add(self.at, tamed(ask.go, gait.fast), DT);
         if self.y < gait.sticks {
-            to = add(to, ask.carried, DT);
+            to = add(to, tamed(ask.carried, gait.fast), DT);
         }
         if to != self.at {
             self.strides(land, gait, to);
@@ -299,11 +306,13 @@ impl Walker {
     }
 
     /// Towards `to`, as far as the land lets it, in pieces no longer than it
-    /// is wide; and down from a ledge when there is nothing under it.
+    /// is wide; and down from a ledge when there is nothing under it. Of a
+    /// longer way than 64 such pieces it goes the first 64.
     pub fn strides(&mut self, land: &impl Land, gait: &Gait, to: V2) {
-        let way = sub(to, self.at);
-        let pieces = ceil(len(way) / gait.radius.max(0.01));
-        let pieces = pieces.clamp(1.0, PIECES);
+        let least = gait.radius.max(0.01);
+        let way = tamed(sub(to, self.at), PIECES * least);
+        let to = add(self.at, way, 1.0);
+        let pieces = ceil(len(way) / least).clamp(1.0, PIECES);
         for k in 0..pieces as u32 {
             // The last goes the whole way, to the bit.
             let next = if pieces == 1.0 {
@@ -324,8 +333,30 @@ impl Walker {
     }
 }
 
+/// `v`, no longer than `most`; nothing at all when it is no way.
+fn tamed(v: V2, most: f32) -> V2 {
+    let long = len(v);
+    if long <= most {
+        v
+    } else if long.is_finite() {
+        v.map(|c| c * (most / long))
+    } else {
+        // Too long for its square to be a number, or none.
+        let big = v[0].abs().max(v[1].abs());
+        if big.is_finite() {
+            let v = v.map(|c| c / big);
+            let k = most / len(v);
+            v.map(|c| c * k)
+        } else {
+            [0.0; 2]
+        }
+    }
+}
+
 /// Whether one whose feet are `feet` high at `from` may be at `to`, as far as
-/// the ground goes.
+/// the ground goes. A wall of the ground's own (a height, and not a [`Solid`])
+/// is to be at least [`THIN`] thick, or a quick one is past it between two
+/// looks.
 pub fn goes(land: &impl Land, gait: &Gait, from: V2, to: V2, feet: f32) -> bool {
     let Some(up) = land.ground(to) else {
         // Into the water one may always go.
@@ -333,6 +364,16 @@ pub fn goes(land: &impl Land, gait: &Gait, from: V2, to: V2, feet: f32) -> bool 
     };
     if up > feet + gait.step {
         return false;
+    }
+    // On the way there too: one who is quick goes further than a wall may be
+    // thick.
+    let way = sub(to, from);
+    let looks = ceil(len(way) / THIN) as u32;
+    for k in 1..looks.min(64) {
+        let p = add(from, way, k as f32 / looks as f32);
+        if land.ground(p).is_some_and(|up| up > feet + gait.step) {
+            return false;
+        }
     }
     // A wall of rock is no slope, however small a step up it is: looked at a
     // little further on.
@@ -497,6 +538,34 @@ mod tests {
         );
     }
 
+    /// What is asked is whatever somebody sent: the body stays where a number
+    /// is one.
+    #[test]
+    fn nothing_that_is_asked_takes_it_out_of_the_world() {
+        let land = yard(|_| Some(0.0));
+        for go in [
+            [3.0e38, 0.0],
+            [-3.0e38, 3.0e38],
+            [f32::INFINITY, 1.0],
+            [f32::NAN, 0.0],
+            [1.0e20, -1.0],
+        ] {
+            let mut b = Walker::new([1.0, 1.0]);
+            for k in 0..600 {
+                let was = b.at;
+                let ask = Ask {
+                    go,
+                    carried: go,
+                    leap: k % 90 == 0,
+                };
+                b.step(&land, &G, &ask);
+                let far = len(sub(b.at, was));
+                assert!(far <= 2.0 * G.fast * DT + 1.0e-3, "{go:?}: {far}");
+            }
+            assert!(b.at.iter().all(|v| v.is_finite()) && b.y.is_finite());
+        }
+    }
+
     #[test]
     fn a_way_is_clear_when_one_can_walk_it() {
         let mut yard = yard(|p| (p[0] < 8.0).then_some(if p[1] > 3.0 { 1.5 } else { 0.0 }));
@@ -626,10 +695,27 @@ mod tests {
         b.strides(&land, &G, [0.0, 12.0]);
         assert!(b.at[1] < 5.0, "{b:?}");
         // Nor over a wall of the ground's own.
-        let ridge = yard(|p| Some(if (4.0..4.3).contains(&p[1]) { 2.0 } else { 0.0 }));
+        let ridge = yard(|p| {
+            Some(if (4.0..4.11).contains(&p[1]) {
+                2.0
+            } else {
+                0.0
+            })
+        });
+        for k in 0..200 {
+            let from = [0.0, 0.0171 * k as f32];
+            let mut b = Walker::new(from);
+            b.strides(&ridge, &G, [0.0, 12.0]);
+            assert!(b.at[1] < 4.0, "{b:?} from {from:?}");
+            // And at a run of any speed.
+            let mut b = Walker::new(from);
+            goes_on(&ridge, &mut b, [0.0, 4.0 + 0.09 * k as f32], 120);
+            assert!(b.at[1] < 4.0, "{b:?} from {from:?}");
+        }
+        // Not through a block either, however far it is asked to.
         let mut b = Walker::new([0.0, 0.0]);
-        b.strides(&ridge, &G, [0.0, 12.0]);
-        assert!(b.at[1] < 4.0, "{b:?}");
+        b.strides(&land, &G, [0.0, 4_000.0]);
+        assert!(b.at[1] < 5.0, "{b:?}");
     }
 
     #[test]

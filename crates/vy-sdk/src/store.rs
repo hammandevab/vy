@@ -36,7 +36,7 @@ use alloc::vec::Vec;
 
 use crate::error::VyError;
 use crate::figure::Body;
-use crate::load::{Places, A_FRAME};
+use crate::load::{Places, A_FRAME, BUDGET};
 use crate::m3;
 use crate::prelude::ResourceId;
 use crate::res::{self, File};
@@ -75,6 +75,9 @@ fn uploading(bytes: usize, skin: bool) -> u64 {
     }
 }
 
+/// So much of a file is read in a frame that has no room, for it to be read at
+/// all.
+const SLICE: u64 = 300_000;
 /// A part of a file smaller than this is not worth a read of its own.
 const LEAST: u64 = 200_000;
 
@@ -146,6 +149,8 @@ struct Kept {
     state: State,
     /// The turn a place that needs it was last gone to.
     used: u32,
+    /// Fuel: the dearest step of it so far.
+    dearest: u64,
 }
 
 impl Kept {
@@ -185,6 +190,8 @@ pub struct Store {
     turn: u32,
     room: u32,
     most: usize,
+    /// The frame before took on more than a frame has.
+    over: bool,
     /// The most of this place that has been there: a size that becomes
     /// known on the way is no step back for whoever watches.
     shown: f32,
@@ -207,6 +214,7 @@ impl Store {
             ware,
             state: State::Waits,
             used: 0,
+            dearest: 0,
         });
         let mut store = Store {
             kept: kept.collect(),
@@ -214,6 +222,7 @@ impl Store {
             turn: 0,
             room: A_FRAME,
             most: MOST,
+            over: false,
             shown: 0.0,
         };
         store.goes(0);
@@ -300,6 +309,16 @@ impl Store {
         self.needs(place).map(of).sum()
     }
 
+    /// Those with a step that no frame has room for, of what has been read: a
+    /// figure of several megabytes. Each costs the page a frame that takes too
+    /// long, so make two of it or let `vy-dev import` make it coarser. A test
+    /// that goes to every place holds this to be empty.
+    pub fn too_heavy(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let all = self.kept.iter();
+        all.filter(|k| k.dearest > u64::from(BUDGET))
+            .map(|k| k.ware.name)
+    }
+
     /// The client said that a frame went past its budget
     /// ([`Event::Budget`](crate::Event::Budget)): every frame from here on
     /// loads a quarter less, down to a quarter of what it did.
@@ -309,11 +328,14 @@ impl Store {
 
     /// Loads for the place one is at as much as there is room for in a frame
     /// that has taken on `spent` fuel already, and says what it has taken on
-    /// after that. A frame that has done nothing else always comes a step on
-    /// the way, unless all is there or what is left has not come from the
-    /// site. `Quota` when the place needs more than the client can hold.
+    /// after that. A frame always comes a step on the way, unless all is there
+    /// or what is left has not come from the site: a step heavier than the
+    /// rest of the frame is done alone, and when that takes it past what a
+    /// frame has, never in two frames in a row. `Quota` when the place needs
+    /// more than the client can hold.
     pub fn frame(&mut self, spent: u32) -> Result<u32, VyError> {
-        let spent = self.loads(self.here, spent, spent == 0)?;
+        let spent = self.loads(self.here, spent, true)?;
+        self.over = spent > BUDGET;
         self.shown = self.share();
         Ok(spent)
     }
@@ -334,14 +356,15 @@ impl Store {
             }
             while !self.kept[k].is_there() {
                 // A step too heavy for any frame has one of its own.
-                let alone = must && spent == before;
+                let alone = (must && spent == before).then_some(spent);
                 let room = self.room.saturating_sub(spent);
                 match self.step(k, place, room, alone)? {
                     Some(took) => spent = spent.saturating_add(took),
                     None => break,
                 }
             }
-            if self.room.saturating_sub(spent) < EACH as u32 {
+            // Full, unless this frame has not come a step on the way yet.
+            if self.room.saturating_sub(spent) < EACH as u32 && !(must && spent == before) {
                 break;
             }
         }
@@ -349,17 +372,22 @@ impl Store {
     }
 
     /// The next step of ware `k`, if it is lighter than `room` or may be
-    /// done `alone`: what it took. `None` when it has to wait.
+    /// done alone in a frame that has taken on so much: what it took. `None` when it has to wait.
     fn step(
         &mut self,
         k: usize,
         place: u32,
         room: u32,
-        alone: bool,
+        alone: Option<u32>,
     ) -> Result<Option<u32>, VyError> {
-        let fits = |weighs: u64| weighs <= u64::from(room) || alone;
+        let over = self.over;
+        let may = |weighs: u64| {
+            alone.is_some_and(|spent| !over || u64::from(spent) + weighs <= u64::from(BUDGET))
+        };
+        let fits = |weighs: u64| weighs <= u64::from(room) || may(weighs);
         let ware = self.kept[k].ware;
-        let next = match &mut self.kept[k].state {
+        let Kept { state, dearest, .. } = &mut self.kept[k];
+        let next = match state {
             State::Waits => match ware.source {
                 Source::Here(bytes) => State::Whole(bytes),
                 Source::File(id) => {
@@ -372,15 +400,13 @@ impl Store {
             State::Reads(file) => {
                 let left = (file.size() - file.done()) as u64;
                 let take = left.min(u64::from(room).saturating_sub(EACH) / READ);
+                let slice = left.min(SLICE);
+                let alone = may(EACH + READ * slice);
                 if take < left.min(LEAST) && !alone {
                     return Ok(None);
                 }
-                // Alone in its frame it takes what a frame has.
-                let take = if alone {
-                    take.max(left.min(LEAST))
-                } else {
-                    take
-                };
+                // Alone in its frame it takes a slice, however full it is.
+                let take = if alone { take.max(slice) } else { take };
                 let whole = file.read_next(take as usize)?;
                 let took = fuel(EACH + READ * take);
                 if whole {
@@ -395,6 +421,7 @@ impl Store {
             }
             State::Whole(bytes) => {
                 let weighs = parsing(bytes);
+                *dearest = (*dearest).max(weighs);
                 if !fits(weighs) {
                     return Ok(None);
                 }
@@ -405,6 +432,7 @@ impl Store {
             State::Body(body) => {
                 let (bytes, skin) = body.next_bytes();
                 let weighs = uploading(bytes, skin);
+                *dearest = (*dearest).max(weighs);
                 if !fits(weighs) {
                     return Ok(None);
                 }

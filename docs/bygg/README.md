@@ -365,7 +365,7 @@ på: en assistent i en chatt har ingen kompilator.
 3. **Inloggningen för kopplingen i steg 3** är en kod som godkänns i VyberWeb på sidan `koppla`.
    Steg 3 byggs inte nu, men bygget ska kunna anropas med ett konto, inte bara med en
    publiceringsnyckel.
-4. **Inga crates** utöver `vy-sdk` och `vy-abi`, offline i bilden; **varje konto med en
+4. **Inga crates** utöver `vy-sdk` och dess egna `vy-abi` och `vy-rules`, offline i bilden; **varje konto med en
    publiceringsnyckel** får bygga; **ett bygge åt gången**; tjänsten tar bara sidans egna filer och
    skriver `Cargo.toml` själv (inget `build.rs`, inga proc-makron, ingen `.cargo/`).
 
@@ -414,7 +414,7 @@ Vad som håller nu, och hur det är prövat (`crates/vy-bygg/tests/sandbox.rs`):
 
 | Lager | Håller | Prövat |
 | --- | --- | --- |
-| 1. Ingen kod körs under bygget utom verktygskedjans | ja: tjänsten skriver `Cargo.toml`; `vy-sdk` och `vy-abi` har inga byggskript, proc-makron eller andra beroenden | filerna vägras vid dörren; en sida med `#[proc_macro]`, med `serde` och med `extern crate` byggs inte; ett test håller SDK:t utan byggskript och beroenden |
+| 1. Ingen kod körs under bygget utom verktygskedjans | ja: tjänsten skriver `Cargo.toml`; `vy-sdk`, `vy-abi` och `vy-rules` har inga byggskript, proc-makron eller andra beroenden | filerna vägras vid dörren; en sida med `#[proc_macro]`, med `serde` och med `extern crate` byggs inte; ett test håller SDK:t utan byggskript och beroenden |
 | 2. Ingen konfiguration utifrån | ja: verktygskedjans egen `cargo` och `rustc` med sina sökvägar (ingen `rustup`), `--offline --frozen`, tomt `CARGO_HOME` per bygge, tom miljö (`PATH`, `HOME`, `CARGO_HOME`, `CARGO_TARGET_DIR`, `TMPDIR`, `RUSTC` och några av cargos), ingen `.cargo/` ovanför arbetskatalogen (prövas när tjänsten startar), `--remap-path-prefix` och tjänstens sökvägar bortskrivna ur det som går tillbaka | `vy-bygg serve` startad med en hemlig variabel: `env!` bygger inte, `option_env!` ger inget, värdet står inte i modulen; inget svar nämner en sökväg i tjänsten |
 | 3. En egen uid | ja, när tjänsten är root (i bilden): uid och gid 61000 utan extra grupper, äger bara sin katalog; varje process med den uid:en dödas efter varje körning | beviset vid start: barnet har uid:en och kan inte läsa en fil som bara tjänsten får läsa (prövat som root här; i CI, som inte är root, att tjänsten vägrar utan uid) |
 | 4. `no_new_privs` | ja | (en förutsättning för seccomp-filtret, som håller) |
