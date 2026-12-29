@@ -49,6 +49,12 @@ pub(crate) struct Hosted {
     answered: AtomicU64,
 }
 
+/// Whether a server takes `wasm` as the room module of `page`: the check it
+/// makes when it starts, for a tool that builds one. `Err` says why not.
+pub fn check_room(page: &str, wasm: &[u8]) -> Result<(), String> {
+    Hosted::new().add(page, wasm)
+}
+
 fn text(status: u16, body: &str) -> Reply {
     Reply::new(
         status,

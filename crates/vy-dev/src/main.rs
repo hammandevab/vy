@@ -10,7 +10,7 @@ use vy_dev::{build_project, paths, Project, ServeConfig};
 fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  \
-         vy-dev new <dir> [--name <page-name>] [--sdk <vy-checkout>]\n  \
+         vy-dev new <dir> [--game] [--name <page-name>] [--sdk <vy-checkout>]\n  \
          vy-dev build [<dir>] [--key <dev.key>] [--out <page.vyp>]\n  \
          vy-dev build [<dir>] --remote [--to <site>] [--size WxH]   (built by the site: no Rust here)\n  \
          vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]\n  \
@@ -99,7 +99,7 @@ impl Args {
 }
 
 fn cmd_new(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &["name", "sdk"], &[])?;
+    let a = Args::parse(args, &["name", "sdk"], &["game"])?;
     let Some(dir) = a.positional.first() else {
         return Ok(usage());
     };
@@ -118,7 +118,13 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
         name: name.clone(),
         sdk: a.value("sdk").map(PathBuf::from),
     };
-    for f in scaffold.create()? {
+    let game = a.has("game");
+    let files = if game {
+        scaffold.create_game()?
+    } else {
+        scaffold.create()?
+    };
+    for f in files {
         println!("wrote {}", f.display());
     }
     if scaffold.sdk.is_none() {
@@ -134,6 +140,13 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
     println!(
         "  vy-dev serve      # builds on every change, serves vy://localhost:{DEFAULT_PORT}/{name} and Studio"
     );
+    if game {
+        println!("  cargo test --workspace   # someone plays the rules, and every text has room");
+        println!("  vy-dev build");
+        println!("  vy-cli shots target/vy-dev/{name}.vyp shots.txt --out bilder");
+        println!("CLAUDE.md in the project says where everything is and how to change it.");
+        return Ok(ExitCode::SUCCESS);
+    }
     println!("or by hand:");
     println!("  cargo build --release --target wasm32-unknown-unknown");
     let wasm = format!(

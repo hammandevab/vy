@@ -73,14 +73,25 @@ impl Project {
         self.dir.join("target").join("vy-dev")
     }
 
-    /// The files a build reads: everything under `src/` (and `res/` when
-    /// there is one), `Cargo.toml`, the draft and the resources it names.
+    /// The `Cargo.toml` of the page's room module, when the page has rooms:
+    /// `room/` in the project (`docs/multiplayer/README.md`).
+    pub fn room(&self) -> Option<PathBuf> {
+        let cargo = self.dir.join("room").join("Cargo.toml");
+        cargo.is_file().then_some(cargo)
+    }
+
+    /// The files a build reads: everything under `src/` (and `res/`,
+    /// `rules/` and `room/` when there are such), `Cargo.toml`, the draft
+    /// and the resources it names.
     /// `Cargo.lock` is left out: cargo writes it during the build, and a
     /// build must not schedule the next one.
     pub fn watched_files(&self) -> Vec<PathBuf> {
         let mut out = vec![self.dir.join("Cargo.toml"), self.manifest_path()];
         walk(&self.dir.join("src"), &mut out);
-        walk(&self.dir.join("res"), &mut out);
+        for part in ["res", "rules", "room"] {
+            walk(&self.dir.join(part), &mut out);
+        }
+        out.retain(|p| p.file_name() != Some("Cargo.lock".as_ref()));
         if let Ok(draft) = self.draft() {
             for r in &draft.resources {
                 out.push(self.dir.join(&r.path));

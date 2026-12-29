@@ -67,9 +67,14 @@ impl SdkPin {
 
     /// The line in the project's `Cargo.toml`.
     pub fn dependency(&self) -> String {
+        self.brings("vy-sdk")
+    }
+
+    /// The line that brings one of the repository's crates.
+    pub fn brings(&self, krate: &str) -> String {
         match self {
-            SdkPin::Commit(c) => format!("vy-sdk = {{ git = \"{SDK_GIT}\", rev = \"{c}\" }}"),
-            SdkPin::Tag => format!("vy-sdk = {{ git = \"{SDK_GIT}\", tag = \"{SDK_TAG}\" }}"),
+            SdkPin::Commit(c) => format!("{krate} = {{ git = \"{SDK_GIT}\", rev = \"{c}\" }}"),
+            SdkPin::Tag => format!("{krate} = {{ git = \"{SDK_GIT}\", tag = \"{SDK_TAG}\" }}"),
         }
     }
 
@@ -207,40 +212,9 @@ impl Scaffold {
     /// writing anything, when `dir` exists and is not empty, when `name` is
     /// not [`valid_name`], or when `sdk` has no `crates/vy-sdk/Cargo.toml`.
     pub fn create(&self) -> Result<Vec<PathBuf>> {
-        if !valid_name(&self.name) {
-            bail!(
-                "{:?} is not a valid page name: lowercase letters, digits, - and _, starting with a letter, not a name cargo reserves (--name sets it; the title users see is \"name\" in manifest.json)",
-                self.name
-            );
-        }
-        if self.dir.exists() {
-            let mut entries = std::fs::read_dir(&self.dir)
-                .with_context(|| format!("reading {}", self.dir.display()))?;
-            if entries.next().is_some() {
-                bail!("{} exists and is not empty", self.dir.display());
-            }
-        }
-        let sdk_dep = match &self.sdk {
-            Some(sdk) => {
-                let sdk = std::path::absolute(sdk)
-                    .with_context(|| format!("resolving {}", sdk.display()))?;
-                let crate_dir = sdk.join("crates").join("vy-sdk");
-                if !crate_dir.join("Cargo.toml").is_file() {
-                    bail!(
-                        "{} has no crates/vy-sdk/Cargo.toml: --sdk must name a checkout of {SDK_GIT}",
-                        sdk.display()
-                    );
-                }
-                let path = toml_path(&crate_dir);
-                if path.contains('"') {
-                    bail!("{path}: a path with a quote cannot be written into Cargo.toml");
-                }
-                format!("vy-sdk = {{ path = \"{path}\" }}")
-            }
-            None => SdkPin::this_build().dependency(),
-        };
+        self.can_be()?;
+        let sdk_dep = self.brings("vy-sdk")?;
         let name = self.name.as_str();
-        let lib = lib_name(name);
         // The page's own files are the template's (`vy_bygg::template`),
         // which the site's connector gives an assistant too.
         let [(lib_rs, lib_text), (manifest, manifest_text)] =
@@ -262,24 +236,108 @@ impl Scaffold {
                 "CLAUDE.md",
                 CLAUDE_MD
                     .replace("{name}", name)
-                    .replace("{lib}", &lib)
+                    .replace("{lib}", &lib_name(name))
                     .replace("{sdk_readme}", SDK_README.trim_end()),
             ),
         ];
-        // An SDK on this computer is not in an image that is built elsewhere.
-        if self.sdk.is_none() {
-            let vy = SdkPin::this_build().git_ref();
-            files.push(("Dockerfile", dockerfile(name, &vy)));
-            files.push((".dockerignore", DOCKERIGNORE.to_string()));
+        files.extend(self.hosted());
+        self.write(
+            files
+                .into_iter()
+                .map(|(rel, text)| (rel, text.into_bytes())),
+        )
+    }
+
+    /// The same for a game: a whole small one to begin one's own from, with
+    /// its rules, its room and its figures ([`crate::game`]).
+    pub fn create_game(&self) -> Result<Vec<PathBuf>> {
+        self.can_be()?;
+        let name = self.name.as_str();
+        // Its three crates are of one workspace, and "rules" is what the
+        // page calls the one in the middle.
+        if name == "rules" || name == "room" {
+            bail!("a game cannot be named {name:?}: a part of it is (--name sets another)");
         }
+        let (sdk, rules) = (self.brings("vy-sdk")?, self.brings("vy-rules")?);
+        let mut files = crate::game::files(name, &today(), |krate| {
+            if krate == "vy-rules" { &rules } else { &sdk }.clone()
+        });
+        files.push((".gitignore", format!("{GITIGNORE}/bilder\n").into_bytes()));
+        let told = crate::game::claude_md(name, &SdkPin::this_build());
+        files.push(("CLAUDE.md", told.into_bytes()));
+        files.extend(
+            self.hosted()
+                .into_iter()
+                .map(|(rel, text)| (rel, text.into_bytes())),
+        );
+        self.write(files)
+    }
+
+    /// Whether the project can be made, before anything is written.
+    fn can_be(&self) -> Result<()> {
+        if !valid_name(&self.name) {
+            bail!(
+                "{:?} is not a valid page name: lowercase letters, digits, - and _, starting with a letter, not a name cargo reserves (--name sets it; the title users see is \"name\" in manifest.json)",
+                self.name
+            );
+        }
+        if self.dir.exists() {
+            let mut entries = std::fs::read_dir(&self.dir)
+                .with_context(|| format!("reading {}", self.dir.display()))?;
+            if entries.next().is_some() {
+                bail!("{} exists and is not empty", self.dir.display());
+            }
+        }
+        Ok(())
+    }
+
+    /// The line of a `Cargo.toml` that brings one of Vy's crates: from the
+    /// checkout, or from where this `vy-dev` came.
+    fn brings(&self, krate: &str) -> Result<String> {
+        let Some(sdk) = &self.sdk else {
+            return Ok(SdkPin::this_build().brings(krate));
+        };
+        let sdk =
+            std::path::absolute(sdk).with_context(|| format!("resolving {}", sdk.display()))?;
+        let crate_dir = sdk.join("crates").join(krate);
+        if !crate_dir.join("Cargo.toml").is_file() {
+            bail!(
+                "{} has no crates/{krate}/Cargo.toml: --sdk must name a checkout of {SDK_GIT}",
+                sdk.display()
+            );
+        }
+        let path = toml_path(&crate_dir);
+        if path.contains('"') {
+            bail!("{path}: a path with a quote cannot be written into Cargo.toml");
+        }
+        Ok(format!("{krate} = {{ path = \"{path}\" }}"))
+    }
+
+    /// What makes the project a site of its own on a host. An SDK on this
+    /// computer is not in an image that is built elsewhere.
+    fn hosted(&self) -> Vec<(&'static str, String)> {
+        if self.sdk.is_some() {
+            return Vec::new();
+        }
+        let vy = SdkPin::this_build().git_ref();
+        vec![
+            ("Dockerfile", dockerfile(&self.name, &vy)),
+            (".dockerignore", DOCKERIGNORE.to_string()),
+        ]
+    }
+
+    fn write(
+        &self,
+        files: impl IntoIterator<Item = (&'static str, Vec<u8>)>,
+    ) -> Result<Vec<PathBuf>> {
         let mut written = Vec::new();
-        for (rel, text) in files {
+        for (rel, bytes) in files {
             let path = self.dir.join(rel);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .with_context(|| format!("creating {}", parent.display()))?;
             }
-            std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+            std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
             written.push(path);
         }
         Ok(written)
@@ -323,16 +381,13 @@ RUN CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar CARGO_TARG
     && tools/webb_site.sh target/wasm32-unknown-unknown/release/vy_webb_prov.wasm /webb
 
 # 2. Sidan: byggd, kontrollerad mot ABI:t och manifestet, och signerad med en nyckel som ingen
-#    behåller. Ett fel här stoppar bygget, och den förra versionen ligger kvar hos värden.
+#    behåller. Har projektet en mapp room/ byggs rummet med och läggs bredvid. Ett fel här
+#    stoppar bygget, och den förra versionen ligger kvar hos värden.
 FROM verktyg AS sida
 WORKDIR /sida
 COPY . .
 RUN /vy/target/release/vy-dev build . --key /tmp/bygg.key --out /sajt/{name}.vyp \
-    && cp -r /webb/webb /sajt/webb \
-    && if [ -f room/Cargo.toml ]; then \
-         cargo build --release --target wasm32-unknown-unknown --manifest-path room/Cargo.toml --target-dir /rum \
-         && cp /rum/wasm32-unknown-unknown/release/*.wasm /sajt/{name}.room.wasm; \
-       fi
+    && cp -r /webb/webb /sajt/webb
 
 # 3. Det som körs: sajten och ett program. Sidan signeras om när det startar, med utgivarens
 #    nyckel: VY_KEY, eller en som skapas på volymen, eller en tillfällig.
