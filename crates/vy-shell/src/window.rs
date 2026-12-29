@@ -475,7 +475,7 @@ impl App {
     fn leave_gpu(&mut self, el: &ActiveEventLoop, why: String) {
         let left = self.gpu.take();
         let why = format!(
-            "{} failed ({why})",
+            "{} ({why})",
             left.as_ref().map_or("GL failed", Drawing::left)
         );
         eprintln!("vy-shell: {why}; presenting on the CPU");
