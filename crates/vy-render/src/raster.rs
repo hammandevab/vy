@@ -2309,6 +2309,48 @@ pub fn render(
     render_limited(display_list, width, height, scale, text, images, None).map(|(r, _)| r)
 }
 
+/// Rasterize only the 2D part of `display_list`, over nothing: the pixels
+/// are premultiplied, and transparent where no op of it draws. For whoever
+/// draws the list's 3D layer some other way and lays the rest over it. The
+/// report is of the 2D part alone; without a `SCENE` that is the whole list.
+pub fn render_over(
+    display_list: &[u8],
+    width: u32,
+    height: u32,
+    scale: f32,
+    text: &mut TextEngine,
+    images: &ImageCache,
+) -> Result<Rendered, RenderError> {
+    let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
+    let size = check_size(width, height, scale)?;
+    let budget = raster_budget_units(width, height);
+    let start = vec![0; width as usize * height as usize * 4];
+    let pixmap = Pixmap::from_vec(start, size).ok_or(RenderError::BadSize)?;
+    let mut canvas = Canvas::new(
+        pixmap,
+        scale,
+        budget,
+        TextSource::Engine(text),
+        images,
+        true,
+        whole(width, height),
+    );
+    let (ops_done, truncated) = canvas.run(&ops, ops.len(), None, None);
+    Ok(Rendered {
+        image: RgbaImage {
+            width,
+            height,
+            data: canvas.pixmap.take(),
+        },
+        report: RasterReport {
+            truncated,
+            ops_done,
+            units: canvas.budget.used,
+            budget,
+        },
+    })
+}
+
 /// What became of a list's 3D layer in a frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LayerFate {

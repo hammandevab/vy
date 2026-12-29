@@ -36,6 +36,8 @@ mod matter_tests;
 #[cfg(test)]
 mod mirror_tests;
 pub mod model;
+#[cfg(test)]
+mod over_tests;
 pub mod picture;
 pub mod raster;
 #[cfg(test)]
@@ -76,8 +78,8 @@ pub use cosmic_text::SwashImage;
 pub use image::{diff_ratio, ImageCache, ImageError, Resource, RgbaImage, MAX_IMAGE_CACHE_BYTES};
 pub use model::{Model, Models, Skin};
 pub use raster::{
-    raster_budget_units, render, render_limited, LayerFate, RasterReport, RenderError, Rendered,
-    MASK_WEIGHT, OP_UNITS, PIPELINE_WEIGHT, RASTER_BUDGET_OVERDRAWS, RASTER_BUDGET_UNITS,
+    raster_budget_units, render, render_limited, render_over, LayerFate, RasterReport, RenderError,
+    Rendered, MASK_WEIGHT, OP_UNITS, PIPELINE_WEIGHT, RASTER_BUDGET_OVERDRAWS, RASTER_BUDGET_UNITS,
 };
 pub use renderer::{FrameInfo, RasterPath, Renderer};
 pub use text::{pack_x100, CacheStats, Size, TextEngine};
