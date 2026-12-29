@@ -70,6 +70,8 @@ värden bygger och kontrollerar resten (`Dockerfile`).
 - Högst 64 MiB modeller i taget, och hela paketet högst 192 MB. Allt laddas av den som spelar:
   under 20 MB känns snabbt.
 - Allt tungt görs en sak i taget medan det laddas (`Page::loads`), aldrig mitt i spelet.
+- Ingen funktion i modulen får ha fler än 4 096 förgreningar, och kompilatorn lägger gärna ihop allt som anropas från
+  ett enda ställe. Därför står det `#[inline(never)]` vid de stora delarna av `Page::frame`. Gör likadant med dina.
 - En textrad som ritas ska också stå i `f.sem.node`, så att den går att läsa upp.
 - Texter och knappar ska få plats i alla fönster. `every_text_has_room_in_every_window` säger vilka
   som ligger på varandra, sticker ut eller är för små att trycka på.

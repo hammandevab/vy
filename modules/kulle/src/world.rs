@@ -205,6 +205,7 @@ fn bowl() -> Model {
 
 impl World {
     /// The next piece of it; true when there is no more to build.
+    #[inline(never)]
     pub(crate) fn builds(&mut self) -> Result<bool, VyError> {
         match self.built {
             k if k < PIECES => self.ground.push(upload(&ground(k))?),

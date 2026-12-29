@@ -262,6 +262,7 @@ impl Page {
     }
 
     /// Everything over the picture.
+    #[inline(never)]
     pub(crate) fn over(&mut self, f: &mut Frame) -> Result<(), VyError> {
         let (w, h) = (self.window.width, self.window.height);
         let whole = Rect::new(0.0, 0.0, w, h);
