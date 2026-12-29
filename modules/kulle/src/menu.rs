@@ -375,8 +375,8 @@ impl Page {
         let mut y = 0.12 * h;
         y += self.middle(f, y, m.middle, words::WHICH, Role::Heading)? + 6.0;
         y += self.middle(f, y, m.small, words::WHICH_WHY, Role::Text)? + 6.0;
-        for (name, one) in [(words::HERE, &self.home), (words::THERE, there)] {
-            let line = format!("{name}: {}", words::far(one.lit, one.best));
+        for (whose, one) in [(words::HERE, &self.home), (words::THERE, there)] {
+            let line = format!("{whose}: {}", words::far(one.lit, one.best));
             y += self.middle(f, y, m.small, &line, Role::Text)? + 4.0;
         }
         let theme = m.theme;
