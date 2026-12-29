@@ -446,6 +446,8 @@ impl<const N: usize> Acts<N> {
         let mouse = (b.mouse > 0).then_some(Sign::Mouse(b.mouse));
         let pad = (b.pad != 0).then_some(Sign::Pad(b.pad));
         match self.last {
+            // The page's own list says which of the two is the usual one.
+            Last::Keys if self.acts[k].bind.mouse > 0 => mouse.or(key).or(pad),
             Last::Keys => key.or(mouse).or(pad),
             Last::Pad => pad.or(key).or(mouse),
         }

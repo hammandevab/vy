@@ -50,6 +50,7 @@ pub mod res;
 pub mod sealed;
 pub mod sem;
 pub mod shapes;
+pub mod shots;
 pub mod sight;
 pub mod site;
 pub mod snd;

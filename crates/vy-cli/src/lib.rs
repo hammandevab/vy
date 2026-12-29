@@ -7,6 +7,7 @@ pub mod abi_doc;
 pub mod bench;
 pub mod conformance;
 pub mod id;
+pub mod shots;
 pub mod sound;
 pub mod weigh;
 

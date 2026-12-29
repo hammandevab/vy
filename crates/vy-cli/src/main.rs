@@ -16,6 +16,8 @@ fn usage() -> ExitCode {
          vy-cli conformance [--update] [--stats] [--frames <jsonl>] [--root <dir>] [case-prefix..]   (--stats: what each case's frames cost, SPEC-12.2.4;\n  \
          \x20   --frames: a line of JSON for every frame: fuel, living models, memory, and each part marked with vy_sdk::span!;\n  \
          \x20   under <dir>: conformance/cases.toml, conformance/manifests/<module>.json, target/wasm/<module>.wasm)\n  \
+         vy-cli shots <page.vyp> <list.txt> [--out <dir>] [--frames] [--against <dir>] [--only <name>]   (many pictures and every\n  \
+         \x20   frame's cost out of one build: a line for each, `name 1280x800 until:Play tap:Play down:W wait90`, docs/3d-lager/SPEL.md)\n  \
          vy-cli weigh <jsonl> --out <weights.rs>   (what each job of a page's loader costs, from --frames, docs/SDK.md)\n  \
          vy-cli sound <case> [--headphones] [--out <wav>] [--root <dir>]   (what a conformance case sounds like, mixed as the client does, SPEC-11.3.6)\n  \
          vy-cli abi-dump [1.1|1.2|1.3|1.4] (the frozen ABI 1.0 listing, docs/ABI-1.0.md; with 1.1 to 1.4 what it adds)\n  \
@@ -67,6 +69,7 @@ fn main() -> ExitCode {
             }
             return ExitCode::SUCCESS;
         }
+        Some("shots") => shots(&args[1..]),
         Some("bench") => bench(&args[1..]),
         Some("id") => vy_cli::id::run(
             &args[1..],
@@ -124,6 +127,36 @@ impl Args {
     fn has(&self, name: &str) -> bool {
         self.flags.iter().any(|(n, _)| n == name)
     }
+}
+
+/// `vy-cli shots`: the pictures of a list (`vy_cli::shots`).
+fn shots(args: &[String]) -> Result<ExitCode> {
+    let a = Args::parse(args, &["out", "against", "only"], &["frames"])?;
+    let [page, list] = a.positional.as_slice() else {
+        return Ok(usage());
+    };
+    let bytes = std::fs::read(page).with_context(|| format!("read {page}"))?;
+    let package = vy_manifest::Package::unpack(&bytes).map_err(|e| anyhow!("{page}: {e}"))?;
+    let text = std::fs::read_to_string(list).with_context(|| format!("read {list}"))?;
+    let mut lines = vy_cli::shots::lines(&text).with_context(|| list.clone())?;
+    if let Some(only) = a.value("only") {
+        lines.retain(|l| l.name.starts_with(only));
+        if lines.is_empty() {
+            bail!("no line of {list} is called {only}");
+        }
+    }
+    let out = Path::new(a.value("out").unwrap_or("shots"));
+    let against = a.value("against").map(Path::new);
+    let (said, all) = vy_cli::shots::write(&package, &lines, out, a.has("frames"), against)?;
+    for line in said {
+        println!("{line}");
+    }
+    println!("{} line(s), in {}", lines.len(), out.display());
+    Ok(if all {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 fn check_abi(args: &[String]) -> Result<ExitCode> {

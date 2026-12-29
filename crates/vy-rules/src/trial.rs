@@ -229,6 +229,7 @@ mod tests {
         }
         fn joins(_: &mut World, _: usize, _: &[u8], _: Option<()>) {}
         fn leaves(_: &mut World, _: usize) {}
+        fn knows(_: &mut World, _: usize, _: &crate::room::Account, _: Option<()>) {}
         fn does(_: &mut World, _: usize, (): ()) {}
         fn held(_: bool) -> bool {
             false

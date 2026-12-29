@@ -11,6 +11,11 @@ description = "Module-side SDK for Vy pages: typed ABI bindings, frame builder, 
 # a build that is measured, not for one that is published: without it the
 # marks are nothing at all.
 spans = []
+# `shots::said` reads what `vy-cli shots` tells the page before it starts: which
+# place, which hour. For a build that is looked at, not for one that is
+# published: without it nobody is ever told anything, and the module has no
+# place for it.
+shots = []
 
 [dependencies]
 vy-abi.workspace = true

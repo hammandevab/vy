@@ -1101,7 +1101,7 @@ pub struct EachFrame {
 
 impl EachFrame {
     /// What the frame `rt` has just run cost.
-    fn of(rt: &vy_runtime::Runtime) -> Self {
+    pub(crate) fn of(rt: &vy_runtime::Runtime) -> Self {
         let frame = rt.last_frame();
         let (models, model_bytes) = rt.models();
         Self {

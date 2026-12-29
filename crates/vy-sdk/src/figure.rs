@@ -23,8 +23,8 @@ use core::cell::RefCell;
 
 use crate::asset::{mul, Asset, Part, Pose, IDENTITY, M34};
 use crate::error::VyError;
-use crate::gait::{Feet, On};
 use crate::frame::Frame;
+use crate::gait::{Feet, On};
 use crate::m3::{self, Instance, Many, Mesh, ModelId};
 use crate::prelude::ResourceId;
 use crate::sight::{moved, Sight};
