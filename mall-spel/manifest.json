@@ -1,0 +1,18 @@
+{
+  "abi": "1.10",
+  "name": "Mitt spel",
+  "summary": "Ett litet men helt spel att börja sitt eget från. En kulle med en stig, en svärdsman som går, hoppar, rullar undan och slår, och vakter som varnar innan de slår. Slå vakterna och tänd fyren på toppen. Spelas ensam eller upp till fyra i samma rum, med tangentbord och mus, handkontroll eller telefon. Reglerna är en egen del som körs likadant i sidan och på servern. Sidan sparar namnet, bästa tiden och inställningarna på datorn.",
+  "lang": "sv",
+  "memory_max": 128,
+  "published": "2026-12-29",
+  "capabilities": {"identity": {}, "ime": {}, "net": {"origins": ["http://localhost:8080"]}, "storage": {"quota_kb": 64}},
+  "touch": {"buttons": {"X": "Slå", "B": "Rulla", "A": "Hoppa", "START": ""}},
+  "resources": [
+    {"path": "res/gnista.png", "mime": "image/png", "w": 64, "h": 64},
+    {"path": "res/hjalte.png", "mime": "image/png", "w": 1024, "h": 1024},
+    {"path": "res/vakt.png", "mime": "image/png", "w": 512, "h": 512},
+    {"path": "res/hjalte.vyt", "mime": "application/octet-stream"},
+    {"path": "res/vakt.vyt", "mime": "application/octet-stream"}
+  ],
+  "fallback": "# Mitt spel\n\nFyren på toppen av kullen har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, slå med vänster musknapp eller E, rulla undan med höger musknapp eller skift och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10; ingen sådan klient är släppt än. Världen ritas av grafikkortet."
+}

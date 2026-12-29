@@ -258,6 +258,20 @@ fn finite(b: &[u8]) -> bool {
     !bad
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+impl<'a> Channel<'a> {
+    /// One for a test, of bytes as they lie in a file.
+    pub(crate) fn of(node: u16, path: Path, times: &'a [u8], values: &'a [u8]) -> Self {
+        Channel {
+            node,
+            path,
+            step: false,
+            times,
+            values,
+        }
+    }
+}
+
 impl Channel<'_> {
     /// Number of keys.
     pub fn keys(&self) -> usize {

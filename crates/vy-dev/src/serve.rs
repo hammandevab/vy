@@ -272,6 +272,7 @@ pub fn start(config: ServeConfig) -> Result<Handle> {
             .and_then(|p| p.parent().map(Path::to_path_buf)),
         env,
     };
+    let here = (package_path.clone(), key.clone());
     let dev = Arc::new(Dev::new(project, key, package_path, address, agent, access));
     dev.request_build();
 
@@ -281,7 +282,11 @@ pub fn start(config: ServeConfig) -> Result<Handle> {
         let page_site = Arc::clone(&page_site);
         threads.push(std::thread::spawn(move || {
             dev.builder_loop(|outcome| {
-                if outcome.ok() {
+                if let Some(package) = &outcome.package {
+                    let (out, key) = &here;
+                    if let Err(e) = fits_here(package, port, key, out) {
+                        eprintln!("vy-dev: {e:#}");
+                    }
                     page_site.reopen();
                 }
             })
@@ -403,6 +408,20 @@ pub fn install_studio(
     Ok(p)
 }
 
+/// A page that talks to its own server is told where this one is, as
+/// `vy-dev host` tells it: unpublished it looks at port [`DEFAULT_PORT`],
+/// where this server is unless it was asked to be elsewhere.
+fn fits_here(package: &Package, port: u16, key: &SigningKey, out: &Path) -> Result<()> {
+    if port == DEFAULT_PORT || !vy_publish::has_origin_block(&package.module) {
+        return Ok(());
+    }
+    let origin = format!("http://localhost:{port}");
+    let package =
+        vy_publish::sign_again(package.clone(), &origin, key).map_err(|e| anyhow!("{e}"))?;
+    let bytes = package.pack().map_err(|e| anyhow!("packing: {e}"))?;
+    crate::build::write_atomically(out, &bytes)
+}
+
 /// Poll the sources every [`POLL_INTERVAL`]. Sources that stayed put for
 /// one interval (an editor's save of several files is one build) and
 /// differ from what the last build started from request a build. While
@@ -445,8 +464,9 @@ fn request_info(request: &tiny_http::Request) -> RequestInfo {
         accept: header("Accept"),
         if_none_match: header("If-None-Match"),
         host: header("Host"),
-        // The development server has no rooms and is no ID service: a
-        // body is never read, and nothing counts by address.
+        // Read for the rooms alone ([`serve_page`]), and nothing counts by
+        // address: this server is no ID service, and answers this computer
+        // only.
         body: Vec::new(),
         from: None,
     }
@@ -516,13 +536,23 @@ fn json_reply(reply: dev::ApiReply) -> Reply {
     }
 }
 
+/// Most bytes read of what a page says to its room. What a room takes is
+/// less, and `vy-serve` holds it to that.
+const MAX_ROOM_BODY: u64 = 64 * 1024;
+
 /// The page origin answers only under its own name (`localhost:<port>`
 /// or `127.0.0.1:<port>`), so a web page that rebinds its name to
 /// 127.0.0.1 cannot read the page under development. Browser headers are
 /// let through here: the HTML fallback is for browsers, and nothing on
 /// this origin acts or holds the run's token.
-fn serve_page(site: &Site, port: u16, request: tiny_http::Request, log: bool) {
-    let info = request_info(&request);
+fn serve_page(site: &Site, port: u16, mut request: tiny_http::Request, log: bool) {
+    let mut info = request_info(&request);
+    if info.method == "POST" && info.url.starts_with(vy_serve::ROOM_PREFIX) {
+        // The page's own rooms, as the site it is published on has them.
+        use std::io::Read;
+        let most = MAX_ROOM_BODY + 1;
+        let _ = request.as_reader().take(most).read_to_end(&mut info.body);
+    }
     let reply = if dev::host_matches(info.host.as_deref(), port) {
         fresh(site.reply(&info))
     } else {

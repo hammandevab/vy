@@ -110,7 +110,7 @@ pub use mcp::{
     MODERN_VERSIONS as MCP_MODERN_VERSIONS, PENDING_MS as MCP_PENDING_MS, PRM_PATH as MCP_PRM_PATH,
     REGISTER_PATH as MCP_REGISTER_PATH, TOKEN_PATH as MCP_TOKEN_PATH, WAIT_S as MCP_WAIT_S,
 };
-pub use rooms::{ROOM_EXTENSION, ROOM_PREFIX};
+pub use rooms::{check_room, ROOM_EXTENSION, ROOM_PREFIX};
 pub use sidor::{
     label_of as sidor_label, page_name_ok as sidor_page_name_ok, parse_token_text, token_text,
     DEFAULT_MAX_BYTES as SIDOR_DEFAULT_MAX_BYTES, MAX_ACCOUNT_BYTES as SIDOR_MAX_ACCOUNT_BYTES,

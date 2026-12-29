@@ -9,7 +9,7 @@
 //! ```ignore
 //! // Once:
 //! let steps = Clip::open(STEPS)?;          // a QOA file of the package
-//! desk.duck(SPEECH, MUSIC, 0.3);           // music steps back for speech
+//! desk.duck_over(SPEECH, MUSIC, 0.3, DuckTimes::SPEECH); // music steps back
 //! desk.music.play(Tune::new(vec![CALM, DRUMS], 120.0, 4), now);
 //! // Each frame:
 //! desk.frame(now_ms());
@@ -109,6 +109,7 @@ pub struct Voice {
     bus: Bus,
     priority: u8,
     looped: Option<(u32, u32)>,
+    part: Option<(u32, u32)>,
 }
 
 impl Voice {
@@ -126,7 +127,42 @@ impl Voice {
             bus: Bus(0),
             priority: 100,
             looped: None,
+            part: None,
         }
+    }
+
+    /// Only `samples` samples of the clip from sample `from` on: one take of
+    /// a file that holds many. A file is a line of the manifest and one of
+    /// the page's sounds, a take in it is neither.
+    ///
+    /// What does not begin with the clip is faded in over 5 ms (SPEC
+    /// appendix M), so it begins that much before, for its first stroke to
+    /// be whole: leave 10 ms of silence between two takes, and begin each at
+    /// a frame of the file (a multiple of 5 120 samples).
+    ///
+    /// Beyond the end of the file, or of no samples, it is its last one or its
+    /// first: nothing one hears, and a list the client takes.
+    pub fn part(self, from: u32, samples: u32) -> Voice {
+        let all = self.clip.samples.max(1);
+        let from = from.min(all - 1);
+        let part = (from, from.saturating_add(samples.max(1)).min(all));
+        Voice {
+            looped: match self.looped {
+                Some(all) if all == (0, self.clip.samples) => Some(part),
+                other => other,
+            },
+            part: Some(part),
+            ..self
+        }
+    }
+
+    /// How long it is heard, in milliseconds, when it is not looped.
+    pub fn ms(&self) -> f32 {
+        let samples = match self.part {
+            Some((from, to)) => to.saturating_sub(from),
+            None => self.clip.samples,
+        };
+        samples as f32 * 1000.0 / self.clip.rate.max(1) as f32 / self.pitch
     }
 
     /// At `place` in the world, in the axes of the listener.
@@ -190,9 +226,10 @@ impl Voice {
         Voice { priority, ..self }
     }
 
-    /// Around and around the whole clip.
+    /// Around and around the whole clip, or its [part](Voice::part).
     pub fn looped(self) -> Voice {
-        self.around(0, self.clip.samples)
+        let (from, to) = self.part.unwrap_or((0, self.clip.samples));
+        self.around(from, to)
     }
 
     /// From the start and then around and around from sample `from` up to
@@ -211,14 +248,26 @@ impl Voice {
             Place::Pan(x) => (false, [x, 0.0, 0.0], 0.0, 0.0),
             Place::At(at) => (true, at, self.near, self.far),
         };
-        let (loop_from, loop_to) = self.looped.unwrap_or((0, 0));
+        // Shorter than the client goes round: it is heard once.
+        let round = |(from, to): &(u32, u32)| to.saturating_sub(*from) >= scene::MIN_LOOP;
+        let looped = self.looped.filter(round);
+        let (loop_from, loop_to) = looped.unwrap_or((0, 0));
+        let (from, until) = match self.part {
+            Some((from, to)) => {
+                let fade = FADE_MS / 1000.0 * self.clip.rate as f32 * self.pitch;
+                let from = from.saturating_sub(crate::math::ceil(fade) as u32);
+                // One that goes round has no end.
+                (from, if looped.is_some() { 0 } else { to })
+            }
+            None => (0, 0),
+        };
         scene::Voice {
             key,
             sound: self.clip.id.0,
             after: 0,
             at: 0,
-            from: 0,
-            until: 0,
+            from,
+            until,
             loop_from,
             loop_to,
             strength: whole(self.strength.clamp(0.0, 1.0) * bus),
@@ -281,10 +330,39 @@ struct Duck {
     what: usize,
     to: f32,
     now: f32,
+    times: DuckTimes,
+    waits: f32,
 }
 
-/// How fast a bus steps back and how fast it comes again: the whole way.
-const DUCK_MS: [f32; 2] = [80.0, 400.0];
+/// How a bus steps back while another is heard, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DuckTimes {
+    /// How long it takes to step back.
+    pub down: f32,
+    /// How long it takes to come again.
+    pub up: f32,
+    /// How long it waits before it does, after the last that was heard: so
+    /// that it does not pump between two sentences.
+    pub wait: f32,
+}
+
+impl DuckTimes {
+    /// At once and at once again: what [`Desk::duck`] does.
+    pub const QUICK: DuckTimes = DuckTimes {
+        down: 80.0,
+        up: 400.0,
+        wait: 0.0,
+    };
+    /// Music under one who speaks.
+    pub const SPEECH: DuckTimes = DuckTimes {
+        down: 220.0,
+        up: 1_800.0,
+        wait: 900.0,
+    };
+}
+
+/// What does not begin with its clip is faded in so long (SPEC appendix M).
+const FADE_MS: f32 = 5.0;
 /// A shot stays in the list so long past its end: the client's clock is
 /// not the page's.
 const AFTER_MS: f32 = 200.0;
@@ -301,12 +379,17 @@ pub struct Desk {
     pub echo: Echo,
     /// The music.
     pub music: Music,
+    /// How much of all of it is heard, 0 to 1, the echo's tail with it: 0
+    /// while the page shows something that is to be silent.
+    pub gate: f32,
     buses: [f32; BUSES],
     ducks: Vec<Duck>,
     shots: Vec<Fired>,
     held: Vec<(u32, Voice)>,
     last_shot: u32,
     now_ms: Option<i64>,
+    /// The buses something is about to be heard on.
+    soon: [bool; BUSES],
 }
 
 impl Default for Desk {
@@ -322,12 +405,14 @@ impl Desk {
             listener: Listener::default(),
             echo: Echo::default(),
             music: Music::default(),
+            gate: 1.0,
             buses: [1.0; BUSES],
             ducks: Vec::new(),
             shots: Vec::new(),
             held: Vec::new(),
             last_shot: 0,
             now_ms: None,
+            soon: [false; BUSES],
         }
     }
 
@@ -339,12 +424,26 @@ impl Desk {
 
     /// While anything of `by` sounds, `what` is `to` of itself.
     pub fn duck(&mut self, by: Bus, what: Bus, to: f32) {
+        self.duck_over(by, what, to, DuckTimes::QUICK);
+    }
+
+    /// The same in a time of its own.
+    pub fn duck_over(&mut self, by: Bus, what: Bus, to: f32, times: DuckTimes) {
         self.ducks.push(Duck {
             by: usize::from(by.0) % BUSES,
             what: usize::from(what.0) % BUSES,
             to: to.clamp(0.0, 1.0),
             now: 1.0,
+            times,
+            waits: 0.0,
         });
+    }
+
+    /// Something of `by` is about to be heard: what steps back for it begins
+    /// to, and is there by the first word. Say it in every frame until then;
+    /// said no more, it is as if it never was.
+    pub fn soon(&mut self, by: Bus) {
+        self.soon[usize::from(by.0) % BUSES] = true;
     }
 
     /// A new frame, with the client's clock ([`crate::api::now_ms`]):
@@ -356,17 +455,23 @@ impl Desk {
         // What was in the last list decides who steps back.
         for d in &mut self.ducks {
             let of = |v: &Voice| usize::from(v.bus.0) % BUSES == d.by;
-            let speaks = self
-                .shots
-                .iter()
-                .any(|s| s.left_ms > AFTER_MS && of(&s.voice))
+            let speaks = self.soon[d.by]
+                || self
+                    .shots
+                    .iter()
+                    .any(|s| s.left_ms > AFTER_MS && of(&s.voice))
                 || self.held.iter().any(|(_, v)| of(v));
+            let way = since * (1.0 - d.to);
             if speaks {
-                d.now = (d.now - since / DUCK_MS[0] * (1.0 - d.to)).max(d.to);
+                d.now = (d.now - way / d.times.down.max(1.0)).max(d.to);
+                d.waits = d.times.wait;
+            } else if d.waits > 0.0 {
+                d.waits -= since;
             } else {
-                d.now = (d.now + since / DUCK_MS[1] * (1.0 - d.to)).min(1.0);
+                d.now = (d.now + way / d.times.up.max(1.0)).min(1.0);
             }
         }
+        self.soon = [false; BUSES];
         self.shots.retain_mut(|s| {
             s.left_ms -= since;
             s.left_ms > 0.0
@@ -382,7 +487,7 @@ impl Desk {
         let left_ms = if voice.looped.is_some() {
             f32::INFINITY
         } else {
-            voice.clip.ms() / voice.pitch + AFTER_MS
+            voice.ms() + AFTER_MS
         };
         self.shots.push(Fired {
             key: self.last_shot,
@@ -424,12 +529,15 @@ impl Desk {
             || self.ducks.iter().any(|d| d.now < 1.0)
     }
 
-    fn bus(&self, bus: Bus) -> f32 {
+    /// How strong `bus` is now, with what steps back.
+    pub fn bus(&self, bus: Bus) -> f32 {
         let bus = usize::from(bus.0) % BUSES;
         self.ducks
             .iter()
             .filter(|d| d.what == bus)
-            .fold(self.buses[bus], |all, d| all * d.now)
+            .fold(self.buses[bus] * self.gate.clamp(0.0, 1.0), |all, d| {
+                all * d.now
+            })
     }
 
     /// The list of this frame's sound.
@@ -438,7 +546,8 @@ impl Desk {
             at: self.listener.at,
             forward: self.listener.forward,
             up: self.listener.up,
-            decay: self.echo.decay_ms.clamp(0.0, f32::from(scene::MAX_DECAY)) as u16,
+            decay: (self.echo.decay_ms * self.gate.clamp(0.0, 1.0))
+                .clamp(0.0, f32::from(scene::MAX_DECAY)) as u16,
             damp: (self.echo.damp.clamp(0.0, 1.0) * f32::from(scene::WHOLE)) as u16,
         };
         let mut voices = self.music.listed(self.bus(self.music.bus));
@@ -563,6 +672,16 @@ struct Going {
     since: Option<f64>,
     /// It ends at this sample, at this time, and the next begins there.
     ends: Option<(u32, f64)>,
+    /// How far in it has faded, 0 to 1, and how much a millisecond.
+    faded: f32,
+    fades: f32,
+}
+
+impl Going {
+    /// As strong together with one that goes the other way as either alone.
+    fn strength(&self) -> f32 {
+        crate::math::sin(core::f32::consts::FRAC_PI_2 * self.faded.clamp(0.0, 1.0))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -583,6 +702,8 @@ pub struct Music {
     layers: [Layer; LAYERS],
     going: Option<Going>,
     next: Option<Going>,
+    /// Those that fade out, the last of them last.
+    leaves: Vec<Going>,
     wanted: Option<Tune>,
     last_key: u32,
 }
@@ -599,6 +720,7 @@ impl Default for Music {
             }; LAYERS],
             going: None,
             next: None,
+            leaves: Vec::new(),
             wanted: None,
             last_key: 0,
         }
@@ -620,6 +742,8 @@ impl Music {
             key: MUSIC | self.last_key,
             since: None,
             ends: None,
+            faded: 1.0,
+            fades: 0.0,
         }
     }
 
@@ -627,7 +751,36 @@ impl Music {
     pub fn play(&mut self, tune: Tune) {
         self.next = None;
         self.wanted = None;
+        self.leaves.clear();
         self.going = Some(self.new_going(tune));
+    }
+
+    /// `tune` from now over `ms` milliseconds, while what plays goes out in
+    /// the same time: from one place to another, where a bar has no say.
+    /// Asked for again in the middle of it, what is heard then goes out.
+    pub fn fade_to(&mut self, tune: Tune, ms: f32) {
+        self.fade_out(ms);
+        let mut new = self.new_going(tune);
+        if !self.leaves.is_empty() {
+            (new.faded, new.fades) = (0.0, 1.0 / ms.max(1.0));
+        }
+        self.going = Some(new);
+    }
+
+    /// Silence, over `ms` milliseconds.
+    pub fn fade_out(&mut self, ms: f32) {
+        (self.next, self.wanted) = (None, None);
+        for g in &mut self.leaves {
+            g.fades = g.fades.min(-1.0 / ms.max(1.0));
+        }
+        if let Some(mut g) = self.going.take() {
+            (g.ends, g.fades) = (None, -1.0 / ms.max(1.0));
+            self.leaves.push(g);
+        }
+        // More than three at a time is a mess, and layers are few.
+        while self.leaves.len() > 3 {
+            self.leaves.remove(0);
+        }
     }
 
     /// `tune` from the next bar of what plays, to the sample; at once
@@ -658,16 +811,21 @@ impl Music {
     /// Silence, at once: what plays goes out.
     pub fn stop(&mut self) {
         (self.going, self.next, self.wanted) = (None, None, None);
+        self.leaves.clear();
     }
 
     /// Whether anything plays or is about to. A tune that goes
     /// [once](Tune::once) does until a frame after its end.
     pub fn playing(&self) -> bool {
-        self.going.is_some()
+        self.going.is_some() || !self.leaves.is_empty()
     }
 
     fn moving(&self) -> bool {
-        self.wanted.is_some() || self.next.is_some() || self.layers.iter().any(|l| l.now != l.to)
+        self.wanted.is_some()
+            || self.next.is_some()
+            || !self.leaves.is_empty()
+            || self.going.as_ref().is_some_and(|g| g.faded < 1.0)
+            || self.layers.iter().any(|l| l.now != l.to)
     }
 
     fn frame(&mut self, now_ms: i64, since: f32) {
@@ -681,6 +839,10 @@ impl Music {
                 l.now += step;
             }
         }
+        for g in self.leaves.iter_mut().chain(&mut self.going) {
+            g.faded = (g.faded + g.fades * since).min(1.0);
+        }
+        self.leaves.retain(|g| g.faded > 0.0);
         // The change has been: the one that ended leaves the list.
         let over = self.going.as_ref().and_then(|g| g.ends);
         if over.is_some_and(|(_, at)| now > at + 2.0 * AHEAD_MS) && self.next.is_some() {
@@ -747,13 +909,13 @@ impl Music {
     fn listed(&self, bus: f32) -> Vec<scene::Voice> {
         let mut out = Vec::new();
         let before = self.going.as_ref().and_then(|g| Some((g.key, g.ends?.0)));
-        for (g, waits) in [(&self.going, None), (&self.next, before)] {
-            let Some(g) = g else { continue };
+        let goes = self.leaves.iter().chain(&self.going).map(|g| (g, None));
+        for (g, waits) in goes.chain(self.next.iter().map(|g| (g, before))) {
             for (k, clip) in g.tune.layers.iter().enumerate() {
                 if clip.samples == 0 {
                     continue;
                 }
-                let strength = self.layers[k].now * self.strength;
+                let strength = self.layers[k].now * self.strength * g.strength();
                 let mut v = Voice::new(*clip)
                     .strength(strength)
                     .priority(255)

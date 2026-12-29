@@ -423,3 +423,172 @@ fn spec_m_3_5_a_tune_that_goes_once_ends() {
     let voices = frame(&mut desk, 832, |_| {});
     assert_eq!((voices.len(), voices[0].after), (1, 0));
 }
+
+/// A take that lies beyond the file, or is of nothing, does not make the
+/// client refuse all that is heard.
+#[test]
+fn a_part_that_is_not_there_takes_nothing_with_it() {
+    let [step, ..] = clips();
+    let all = step.samples;
+    for (from, samples) in [(0, 0), (all, 100), (30_000_000, 100), (u32::MAX, u32::MAX)] {
+        for voice in [
+            Voice::new(step).part(from, samples),
+            Voice::new(step).looped().part(from, samples),
+        ] {
+            let mut desk = Desk::new();
+            desk.frame(0);
+            let v = frame(&mut desk, 16, |d| d.hold(1, voice));
+            assert_eq!(v.len(), 1);
+            assert!(
+                v[0].until != 0 || v[0].loop_to != 0,
+                "all of it: {:?}",
+                v[0]
+            );
+            assert!(v[0].fits(all, 1), "{from} {samples}: {:?}", v[0]);
+        }
+    }
+}
+
+/// SPEC-M.3.3, SPEC-M.3.4: a take of a file with many is heard from its first
+/// sample and never after its last.
+#[test]
+fn spec_m_3_4_a_part_is_heard_from_its_first_and_never_after_its_last() {
+    let [step, tune, _] = clips();
+    let mut desk = Desk::new();
+    desk.frame(0);
+    // The fade of 5 ms is over where the take begins.
+    let v = frame(&mut desk, 16, |d| {
+        d.shot(Voice::new(step).part(10_240, 4_800));
+    });
+    assert_eq!((v[0].from, v[0].until), (10_240 - 240, 15_040));
+    // It is over after its own tenth of a second, not after the file's half.
+    let v = frame(&mut desk, 16 + 100 + 199, |_| {});
+    assert_eq!(v.len(), 1);
+    assert!(frame(&mut desk, 16 + 100 + 201, |_| {}).is_empty());
+    // At another pitch the fade is as long, and the take is not.
+    for (pitch, before) in [(4.0, 960), (0.25, 60)] {
+        let v = frame(&mut desk, 1_000, |d| {
+            d.hold(1, Voice::new(step).pitch(pitch).part(10_240, 4_800));
+        });
+        assert_eq!((v[0].from, v[0].until), (10_240 - before, 15_040));
+        assert_eq!(
+            Voice::new(step).pitch(pitch).part(0, 4_800).ms(),
+            100.0 / pitch
+        );
+    }
+    // The first of the file has nothing before it, the last nothing after.
+    let v = frame(&mut desk, 1_016, |d| {
+        d.hold(1, Voice::new(step).part(100, 99_999));
+    });
+    assert_eq!((v[0].from, v[0].until), (0, 24_000));
+    // Around and around it, whichever is said first.
+    for voice in [
+        Voice::new(tune).part(5_120, 48_000).looped(),
+        Voice::new(tune).looped().part(5_120, 48_000),
+    ] {
+        let v = frame(&mut desk, 1_032, |d| d.hold(2, voice));
+        assert_eq!((v[0].from, v[0].until), (4_880, 0));
+        assert_eq!((v[0].loop_from, v[0].loop_to), (5_120, 53_120));
+    }
+}
+
+/// The music is down as the first word comes, stays there between two
+/// sentences and comes back slowly.
+#[test]
+fn the_music_does_not_pump_between_two_sentences() {
+    let [word, tune, _] = clips();
+    let (speech, music) = (Bus(1), Bus(2));
+    let mut desk = Desk::new();
+    desk.duck_over(speech, music, 0.4, DuckTimes::SPEECH);
+    let mut at = 0;
+    let mut run = |desk: &mut Desk, ms: i64, soon: bool| -> Vec<u16> {
+        let until = at + ms;
+        let mut all = Vec::new();
+        while at < until {
+            at += 20;
+            let v = frame(desk, at, |d| {
+                d.hold(1, Voice::new(tune).looped().bus(music));
+                if soon {
+                    d.soon(speech);
+                }
+            });
+            all.extend(
+                v.iter()
+                    .filter(|v| v.sound == tune.id.0)
+                    .map(|v| v.strength),
+            );
+        }
+        all
+    };
+    let whole = scene::WHOLE;
+    let low = (0.4 * f32::from(whole) + 0.5) as u16;
+    assert_eq!(run(&mut desk, 40, false), [whole; 2]);
+    // It is being unpacked.
+    let down = run(&mut desk, 300, true);
+    assert_eq!(down.last(), Some(&low), "{down:?}");
+    for _ in 0..2 {
+        desk.shot(Voice::new(word).bus(speech));
+        // Half a second of speech, and as long a silence.
+        assert!(run(&mut desk, 1_000, false).iter().all(|s| *s == low));
+    }
+    run(&mut desk, 600, false);
+    let up = run(&mut desk, 1_800, false);
+    assert!(up.is_sorted() && up.last() == Some(&whole), "{up:?}");
+    assert!(up.windows(2).all(|w| w[1] - w[0] < whole / 60));
+    // Said once and never again: it comes back by itself.
+    run(&mut desk, 20, true);
+    run(&mut desk, 3_000, false);
+    assert_eq!(run(&mut desk, 20, false), [whole]);
+}
+
+/// From one tune to another in a time of its own, and to a third in the
+/// middle of it.
+#[test]
+fn a_tune_fades_into_another() {
+    let [_, one, two] = clips();
+    let tune = |c: Clip| Tune::new(vec![c], 120.0, 4);
+    let mut desk = Desk::new();
+    let strong = |v: &[scene::Voice], c: Clip| {
+        v.iter()
+            .filter(|v| v.sound == c.id.0)
+            .map(|v| f32::from(v.strength) / f32::from(scene::WHOLE))
+            .collect::<Vec<f32>>()
+    };
+    let v = frame(&mut desk, 0, |d| d.music.fade_to(tune(one), 1_000.0));
+    assert_eq!(strong(&v, one), [1.0], "with nothing before it is there");
+    assert!(!desk.moving());
+    let key = v[0].key;
+    frame(&mut desk, 100, |d| d.music.fade_to(tune(two), 1_000.0));
+    assert!(desk.moving());
+    let v = frame(&mut desk, 600, |_| {});
+    let (a, b) = (strong(&v, one)[0], strong(&v, two)[0]);
+    assert!((a * a + b * b - 1.0).abs() < 0.01 && (a - b).abs() < 0.01);
+    assert!(v.iter().any(|v| v.key == key && v.until == 0));
+    // Back again: the first goes on out, and begins anew under another key.
+    frame(&mut desk, 610, |d| d.music.fade_to(tune(one), 500.0));
+    let v = frame(&mut desk, 800, |_| {});
+    assert_eq!(strong(&v, one).len(), 2, "{v:?}");
+    let v = frame(&mut desk, 1_200, |_| {});
+    assert_eq!((strong(&v, one), v.len()), (vec![1.0], 1));
+    assert!(v[0].key != key && !desk.moving());
+    // And out.
+    desk.music.fade_out(300.0);
+    assert_eq!(frame(&mut desk, 1_350, |_| {}).len(), 1);
+    assert!(frame(&mut desk, 1_520, |_| {}).is_empty() && !desk.music.playing());
+}
+
+/// Everything, and the echo's tail, is silent behind the gate.
+#[test]
+fn nothing_is_heard_when_the_gate_is_shut() {
+    let [step, tune, _] = clips();
+    let mut desk = Desk::new();
+    desk.echo = Echo {
+        decay_ms: 2_000.0,
+        damp: 0.5,
+    };
+    desk.music.play(Tune::new(vec![tune], 120.0, 4));
+    desk.gate = 0.0;
+    let v = frame(&mut desk, 16, |d| d.hold(1, Voice::new(step)));
+    assert!(v.len() == 2 && v.iter().all(|v| v.strength == 0));
+    assert_eq!(last().0.decay, 0);
+}

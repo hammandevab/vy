@@ -36,6 +36,8 @@
 pub mod agent;
 pub mod build;
 pub mod dev;
+pub mod gait;
+pub mod game;
 pub mod gltf;
 pub mod handbook;
 pub mod host;

@@ -5,8 +5,9 @@
 //! fight as it stands: every spark's way is a hash of its number.
 
 use alloc::vec::Vec;
+use vy_sdk::burst::{burst, puffs, spark, Burst};
 use vy_sdk::m3::{Glass, Light, Spark, Sparks, Trail, TrailPoint};
-use vy_sdk::math::{cos, exp, sin, sqrt};
+use vy_sdk::math::{cos, sin};
 use vy_sdk::prelude::*;
 use vy_sdk::space::{add, chance, columns, lerp, scale, stretch, sub, unit, M34, TAU, V3};
 
@@ -51,57 +52,6 @@ fn mark(m: M34, tint: V3, opacity: f32) -> Glass {
     g.additive = true;
     g.tint = tint;
     g
-}
-
-/// A spark at `at`, `size` across, `fade` (0–1) of its light, in `cell` of
-/// the sparks' image: 0 a soft glow, 1 a glint, 2 a hot dot, 3 a puff.
-fn spark(at: V3, size: f32, i: u32, fade: f32, cell: u8) -> Spark {
-    Spark {
-        at,
-        size,
-        rgba: [255, 255, 255, (255.0 * fade.clamp(0.0, 1.0)) as u8],
-        cell,
-        turn: (chance(i, 31, 7) * 65_535.0) as u16,
-    }
-}
-
-/// A burst's sparks: how many, how long they last, how fast they fly at
-/// most, in metres a second, and how large they are.
-type Burst = (u32, f32, f32, f32);
-
-/// The sparks of a burst at `at`, `age` seconds ago, slowed by the water
-/// and risen a little.
-fn burst(out: &mut Vec<Spark>, at: V3, seed: u32, age: f32, (n, long, speed, size): Burst) {
-    let k = 1.0 - age / long;
-    if k <= 0.0 {
-        return;
-    }
-    let far = (1.0 - exp(-4.0 * age)) / 4.0;
-    for i in 0..n {
-        let j = seed.wrapping_mul(977).wrapping_add(i);
-        let up = 2.0 * chance(j, 11, 1) - 0.7;
-        let ph = TAU * chance(j, 12, 1);
-        let flat = sqrt((1.0 - (up * 0.7) * (up * 0.7)).max(0.0));
-        let v = speed * (0.35 + 0.65 * chance(j, 13, 1));
-        let p = add(
-            at,
-            [
-                v * far * flat * cos(ph),
-                v * far * up + 0.5 * age * age,
-                v * far * flat * sin(ph),
-            ],
-        );
-        if p[1] < 0.02 {
-            continue;
-        }
-        out.push(spark(
-            p,
-            size * (0.5 + chance(j, 14, 1)) * (0.4 + 0.6 * k),
-            j,
-            k,
-            if i % 4 == 0 { 1 } else { 2 },
-        ));
-    }
 }
 
 /// The lights of what happens now.
@@ -273,7 +223,7 @@ pub(crate) fn glass(
         match h.what {
             What::Cut => {
                 let at = on(h.at, 1.35);
-                burst(&mut cold, at, h.n, age, (34, 0.5, 11.0, 0.11));
+                burst(&mut cold, at, h.n, age, &Burst::water(34, 0.5, 11.0, 0.11));
                 if age < 0.12 {
                     cold.push(spark(at, 2.4 * (1.0 - 4.0 * age), h.n, 1.0, 1));
                     cold.push(spark(at, 1.5, h.n + 1, 0.8, 0));
@@ -281,9 +231,15 @@ pub(crate) fn glass(
             }
             What::Slam => {
                 let at = on(h.at, 0.15);
-                burst(&mut hot, at, h.n, age, (40, 0.55, 12.0, 0.12));
-                burst(&mut foam, at, h.n + 7, age, (46, 1.1, 9.0, 0.17));
-                puffs(&mut dust, h.at, h.n, 22, age, 0.9, 2.4);
+                burst(&mut hot, at, h.n, age, &Burst::water(40, 0.55, 12.0, 0.12));
+                burst(
+                    &mut foam,
+                    at,
+                    h.n + 7,
+                    age,
+                    &Burst::water(46, 1.1, 9.0, 0.17),
+                );
+                puffs(&mut dust, on(h.at, 0.0), h.n, 22, age, 0.9, 2.4);
                 if let (Some(ring), true) = (world.ring, age < 0.4) {
                     let r = sim::SLAM * (0.8 + 2.2 * age);
                     let k = 1.0 - age / 0.4;
@@ -296,20 +252,44 @@ pub(crate) fn glass(
             What::Sweep => {
                 let ahead = sim::ahead(b.yaw);
                 let at = sim::add(h.at, ahead, 3.0);
-                burst(&mut foam, on(at, 0.8), h.n, age, (60, 0.8, 11.0, 0.15));
+                burst(
+                    &mut foam,
+                    on(at, 0.8),
+                    h.n,
+                    age,
+                    &Burst::water(60, 0.8, 11.0, 0.15),
+                );
             }
-            What::Rush => puffs(&mut dust, h.at, h.n, 26, age, 1.1, 3.0),
+            What::Rush => puffs(&mut dust, on(h.at, 0.0), h.n, 26, age, 1.1, 3.0),
             What::Wave => {
-                puffs(&mut dust, h.at, h.n, 30, age, 1.0, 4.4);
-                burst(&mut foam, on(h.at, 0.2), h.n, age, (50, 1.2, 14.0, 0.2));
+                puffs(&mut dust, on(h.at, 0.0), h.n, 30, age, 1.0, 4.4);
+                burst(
+                    &mut foam,
+                    on(h.at, 0.2),
+                    h.n,
+                    age,
+                    &Burst::water(50, 1.2, 14.0, 0.2),
+                );
             }
             What::Hurt | What::Fell => {
-                burst(&mut hot, on(h.at, 1.1), h.n, age, (26, 0.45, 8.0, 0.1));
+                burst(
+                    &mut hot,
+                    on(h.at, 1.1),
+                    h.n,
+                    age,
+                    &Burst::water(26, 0.45, 8.0, 0.1),
+                );
             }
             What::Water => {
                 let at = add(on(h.at, 1.9), [0.0, 0.0, 0.0]);
-                burst(&mut foam, at, h.n, age, (150, 1.5, 17.0, 0.26));
-                burst(&mut cold, at, h.n + 3, age, (70, 0.9, 20.0, 0.16));
+                burst(&mut foam, at, h.n, age, &Burst::water(150, 1.5, 17.0, 0.26));
+                burst(
+                    &mut cold,
+                    at,
+                    h.n + 3,
+                    age,
+                    &Burst::water(70, 0.9, 20.0, 0.16),
+                );
                 if age < 0.3 {
                     cold.push(spark(
                         add(at, [0.0, 0.9, 0.0]),
@@ -320,14 +300,32 @@ pub(crate) fn glass(
                     ));
                 }
             }
-            What::Bubble => burst(&mut green, on(h.at, 1.0), h.n, age, (44, 1.0, 5.0, 0.14)),
+            What::Bubble => burst(
+                &mut green,
+                on(h.at, 1.0),
+                h.n,
+                age,
+                &Burst::water(44, 1.0, 5.0, 0.14),
+            ),
             What::Roll => {
-                puffs(&mut dust, h.at, h.n, 8, age, 0.5, 0.8);
-                burst(&mut foam, on(h.at, 0.3), h.n, age, (14, 0.9, 2.6, 0.1));
+                puffs(&mut dust, on(h.at, 0.0), h.n, 8, age, 0.5, 0.8);
+                burst(
+                    &mut foam,
+                    on(h.at, 0.3),
+                    h.n,
+                    age,
+                    &Burst::water(14, 0.9, 2.6, 0.1),
+                );
             }
             What::Won => {
-                burst(&mut foam, on(h.at, 1.6), h.n, age, (130, 2.4, 12.0, 0.24));
-                puffs(&mut dust, h.at, h.n, 30, age - 1.4, 1.2, 4.0);
+                burst(
+                    &mut foam,
+                    on(h.at, 1.6),
+                    h.n,
+                    age,
+                    &Burst::water(130, 2.4, 12.0, 0.24),
+                );
+                puffs(&mut dust, on(h.at, 0.0), h.n, 30, age - 1.4, 1.2, 4.0);
             }
             What::Roar | What::Swing | What::Call => {}
         }
@@ -500,28 +498,4 @@ pub(crate) fn glass(
         )?;
     }
     Ok(())
-}
-
-/// Silt whirled up round `at`, `age` seconds ago, out to `r` metres.
-fn puffs(out: &mut Vec<Spark>, at: sim::V2, seed: u32, n: u32, age: f32, long: f32, r: f32) {
-    let k = 1.0 - age / long;
-    if k <= 0.0 || age < 0.0 {
-        return;
-    }
-    let far = 1.0 - k * k;
-    for i in 0..n {
-        let j = seed.wrapping_mul(613).wrapping_add(i);
-        let a = TAU * chance(j, 21, 1);
-        let q = r * (0.25 + 0.75 * far) * (0.5 + 0.5 * chance(j, 22, 1));
-        let y = 0.2 + 0.9 * far * chance(j, 23, 1);
-        let mut s = spark(
-            on([at[0] + q * cos(a), at[1] + q * sin(a)], y),
-            0.5 + 1.3 * far * (0.4 + chance(j, 24, 1)),
-            j,
-            0.42 * k,
-            3,
-        );
-        s.rgba = [205, 220, 205, s.rgba[3]];
-        out.push(s);
-    }
 }

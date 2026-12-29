@@ -498,6 +498,16 @@ match bord.send() {
   det fullt starkt, vid det andra tyst. Utan `.at` hörs det lika överallt: musik, menyer, berättaren.
 - **Ett ljud som saknas.** `Clip::open(id).unwrap_or_default()` ger ett tyst klipp, så att sidan fungerar
   utan det.
+- **Många ljud i en fil.** `Voice::new(fil).part(från, prover)` spelar en bit av filen. En fil är en rad i
+  manifestet och ett av sidans 256 ljud, en bit är ingetdera. Lägg 10 ms tystnad mellan bitarna och börja
+  varje på en egen frame i filen (jämna 5 120 prover).
+- **Musik under tal.** `duck_over(TAL, MUSIK, 0.36, DuckTimes::SPEECH)` går ned mjukare, väntar mellan två
+  meningar och kommer långsamt igen. Säg `bord.soon(TAL)` i varje frame medan repliken hämtas, så är det
+  tyst vid första ordet. `bord.gate = 0.0` tystar allt, även ekots svans.
+- **Från ett stycke till ett annat.** `music.next` byter på taktstrecket, `music.fade_to(stycke, 1800.0)`
+  tonar över på tid och `music.fade_out` till tystnad.
+- **Vem som talar.** `vy_sdk::lines::Lines` är kön: en röst åt gången, efter vikt, och en replik som har
+  väntat för länge för att vara sann sägs inte. Den ger undertexten och hur mycket av den som syns.
 - **Två sorters ljud.** `shot` spelar en gång. `hold(namn, …)` ljuder så länge sidan nämner det i varje
   frame, och flyttar sig dit den säger.
 - **Musik.** Lagren i en `Tune` är lika långa och går i takt på provet. `music.layer(1, 0.0, 600.0)`
@@ -1193,9 +1203,29 @@ kropp) utan att göra något anrop. Testet svarar själv: `h.answer_fetch(id, by
 säger till sidan att det har kommit. Så provas en sida mot en låtsasserver som är sen eller tappar
 svar (`modules/arena/src/tests.rs`).
 
+`h.crowds(fönster, minst)` är en lista över det som är i vägen i den senaste framen: texter som ligger på
+varandra, sticker ut ur fönstret eller går över kanten på en knapp, och det som är mindre att trycka på än
+`minst`. Den ska vara tom i varje fönster sidan är till för, och för varje meny:
+
+```rust
+for (width, height) in [(1280.0, 800.0), (844.0, 390.0), (390.0, 844.0)] {
+    let window = Window { width, height, scale: 1.0 };
+    sida.resize(window);
+    mock::run_frame(&mut sida, 16).unwrap();
+    let bad = mock::with(|h| h.crowds(window, 24.0));
+    assert!(bad.is_empty(), "{width} x {height}: {bad:#?}");
+}
+```
+
 Mocken äger inget fokus. Flytta det som värden gör vid Tab: först
 `Event::Focus { node: gamla, gained: false, .. }`, sedan `gained: true` för den nya noden. Annars
 tar den förra kontrollen fortfarande tangenterna. Tangentkoder är `i32` (`vy_sdk::event::key`).
+
+### Många bilder ur ett bygge
+
+`vy-cli shots sida.vyp lista.txt --out bilder` spelar sidan en gång för varje rad i listan, tar bilderna och
+skriver vad den dyraste framen kostade: `meny 844x390@2 until:Spela tap:Spela wait40 shot`. Orden står i
+`docs/3d-lager/SPEL.md`, "Bilderna och texterna".
 
 ### Händelser utan fönster
 

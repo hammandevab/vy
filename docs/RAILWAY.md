@@ -18,6 +18,10 @@ hämtar Vy:s verktyg, bygger sidan, kontrollerar den och kör den som en sajt.
    > den, byt namn på sidan till `<namn>` och bygg sedan `<det du vill ha>`.
 
    Namnet står på två ställen: `name` i `Cargo.toml` och överallt där `min-sida` står i `Dockerfile`.
+
+   **Ska det bli ett spel** tar du [`mall-spel/`](../mall-spel) i stället. Det är ett helt litet 3D-spel med rum
+   för fyra, och Claude ändrar det till ditt. Där heter sidan `mitt-spel`, och namnet står i tre `Cargo.toml`,
+   i `Dockerfile` och i `CLAUDE.md`.
 2. **Railway.** *New Project → Deploy from GitHub repo*, och välj repot. Railway hittar `Dockerfile`
    själv. Första bygget tar längst tid, för då byggs Vy:s verktyg; de ligger sedan kvar i cachen.
 3. **Adressen.** I tjänstens *Settings → Networking*: *Generate Domain*. Sidan finns på
@@ -79,8 +83,8 @@ Loggen säger då att sajten tar tjänstens konton. Hur sidan frågar och sparar
 | `sida` | `vy-dev build`: bygger modulen, kontrollerar ABI:t och manifestet, provkör den mot tidsbudgeten | någon minut |
 | det som körs | `vy-dev host`: signerar sidan med utgivarens nyckel, skriver in sajtens adress om sidan talar med sin egen server, och serverar den | direkt |
 
-Har projektet en regelmodul i `room/` (spel med flera spelare, `docs/multiplayer/README.md`) byggs den
-med, och sidan får sina rum.
+Har projektet en regelmodul i `room/` (spel med flera spelare, `docs/multiplayer/README.md`) bygger `vy-dev
+build` den med, och sidan får sina rum. Så är det i det spel `vy-dev new <namn> --game` ger.
 
 ## En nyare Vy
 

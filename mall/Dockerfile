@@ -14,7 +14,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git clang llvm \
     && rm -rf /var/lib/apt/lists/* \
     && rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
-ARG VY=35d84a69278c04f04613fa8ceee0502968e3fdc7
+ARG VY=0b49b34244ffcb75b8a069c98472b2e57429d31a
 WORKDIR /vy
 RUN git init -q . \
     && for paus in 5 20 60 0; do \
@@ -29,16 +29,13 @@ RUN CC_wasm32_unknown_unknown=clang AR_wasm32_unknown_unknown=llvm-ar CARGO_TARG
     && tools/webb_site.sh target/wasm32-unknown-unknown/release/vy_webb_prov.wasm /webb
 
 # 2. Sidan: byggd, kontrollerad mot ABI:t och manifestet, och signerad med en nyckel som ingen
-#    behåller. Ett fel här stoppar bygget, och den förra versionen ligger kvar hos värden.
+#    behåller. Har projektet en mapp room/ byggs rummet med och läggs bredvid. Ett fel här
+#    stoppar bygget, och den förra versionen ligger kvar hos värden.
 FROM verktyg AS sida
 WORKDIR /sida
 COPY . .
 RUN /vy/target/release/vy-dev build . --key /tmp/bygg.key --out /sajt/min-sida.vyp \
-    && cp -r /webb/webb /sajt/webb \
-    && if [ -f room/Cargo.toml ]; then \
-         cargo build --release --target wasm32-unknown-unknown --manifest-path room/Cargo.toml --target-dir /rum \
-         && cp /rum/wasm32-unknown-unknown/release/*.wasm /sajt/min-sida.room.wasm; \
-       fi
+    && cp -r /webb/webb /sajt/webb
 
 # 3. Det som körs: sajten och ett program. Sidan signeras om när det startar, med utgivarens
 #    nyckel: VY_KEY, eller en som skapas på volymen, eller en tillfällig.

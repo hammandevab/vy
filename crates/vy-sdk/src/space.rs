@@ -152,14 +152,4 @@ pub fn look(eye: V3, target: V3) -> M34 {
     ]
 }
 
-/// A number in 0–1 that looks thrown but follows from `a`, `b` and `k`: for
-/// sparks that fly and stones that lie the same way in every run (SPEC §2,
-/// principle 5).
-pub fn chance(a: u32, b: u32, k: u32) -> f32 {
-    let mut v =
-        a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77) ^ k.wrapping_mul(0xC2B2_AE3D);
-    v ^= v >> 15;
-    v = v.wrapping_mul(0x2C1B_3C6D);
-    v ^= v >> 12;
-    (v & 0xFFFF) as f32 / 65_535.0
-}
+pub use crate::math::chance;

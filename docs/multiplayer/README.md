@@ -68,7 +68,8 @@ också under `up.railway.app`, eftersom ingen sida kunde nå den därifrån.
 ## Vad som är byggt
 
 1. **Rum.** `vy-serve` ger en sida rum när `<namn>.room.wasm` ligger bredvid `<namn>.vyp`.
-   Servern håller rummen i minnet och lämnar ut dem under `/_vy/room/<namn>/`.
+   Servern håller rummen i minnet och lämnar ut dem under `/_vy/room/<namn>/`. `vy-dev build` bygger
+   regelmodulen i projektets `room/` och lägger den där, och `vy-dev serve` har samma rum medan man bygger.
 2. **Regelmodul.** Spelets regler är en egen WebAssembly-modul utan en enda import. Servern kör
    den instängd, med bränsle och minnestak. Servern har inget spel inbyggt: nästa spel är en ny
    regelmodul bredvid sitt paket, inte en ny server.

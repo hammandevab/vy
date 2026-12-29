@@ -6,65 +6,16 @@
 //! from the fight as it stands.
 
 use alloc::vec::Vec;
-use vy_sdk::m3::{Glass, Light, Spark, Sparks, Trail};
-use vy_sdk::math::{cos, exp, sin, sqrt};
+use vy_sdk::burst::{burst, spark, Burst};
+use vy_sdk::m3::{Glass, Light, Sparks, Trail};
+use vy_sdk::math::{cos, sin};
 use vy_sdk::prelude::*;
-use vy_sdk::space::{add, chance, place_sized, TAU, V3};
+use vy_sdk::space::{add, chance, place_sized, TAU};
 
 use crate::figures::Figures;
 use crate::sim::{self, Bears, Does, Fight, What};
 use crate::world::{on, World};
 use crate::BAND;
-
-fn spark(at: V3, size: f32, i: u32, fade: f32, cell: u8) -> Spark {
-    Spark {
-        at,
-        size,
-        rgba: [255, 255, 255, (255.0 * fade.clamp(0.0, 1.0)) as u8],
-        cell,
-        turn: (chance(i, 31, 7) * 65_535.0) as u16,
-    }
-}
-
-/// `n` sparks thrown from `at` `age` seconds ago, for `long` seconds.
-fn burst(
-    out: &mut Vec<Spark>,
-    at: V3,
-    seed: u32,
-    age: f32,
-    (n, long, speed, size): (u32, f32, f32, f32),
-) {
-    let k = 1.0 - age / long;
-    if k <= 0.0 {
-        return;
-    }
-    let far = (1.0 - exp(-5.0 * age)) / 5.0;
-    for i in 0..n {
-        let j = seed.wrapping_mul(977).wrapping_add(i);
-        let up = 1.7 * chance(j, 11, 1) - 0.5;
-        let ph = TAU * chance(j, 12, 1);
-        let flat = sqrt((1.0 - (0.75 * up) * (0.75 * up)).max(0.0));
-        let v = speed * (0.35 + 0.65 * chance(j, 13, 1));
-        let p = add(
-            at,
-            [
-                v * far * flat * cos(ph),
-                v * far * up - 2.6 * age * age,
-                v * far * flat * sin(ph),
-            ],
-        );
-        if p[1] > 0.02 {
-            let cell = if i % 4 == 0 { 1 } else { 2 };
-            out.push(spark(
-                p,
-                size * (0.5 + chance(j, 14, 1)) * (0.4 + 0.6 * k),
-                j,
-                k,
-                cell,
-            ));
-        }
-    }
-}
 
 pub(crate) fn lights(fight: &Fight) -> Vec<Light> {
     let mut out = Vec::new();
@@ -188,30 +139,66 @@ pub(crate) fn glass(
         let age = now - h.when;
         match h.what {
             What::Cut => {
-                burst(&mut violet, on(h.at, 1.25), h.n, age, (14, 0.45, 9.0, 0.1));
+                burst(
+                    &mut violet,
+                    on(h.at, 1.25),
+                    h.n,
+                    age,
+                    &Burst::air(14, 0.45, 9.0, 0.1),
+                );
                 if age < 0.1 {
                     gold.push(spark(on(h.at, 1.25), 1.5 * (1.0 - 5.0 * age), h.n, 1.0, 1));
                 }
             }
             What::Chop => {
-                burst(&mut violet, on(h.at, 1.2), h.n, age, (18, 0.5, 8.0, 0.11));
-                burst(&mut smoke, on(h.at, 1.1), h.n + 7, age, (6, 0.5, 3.0, 0.5));
+                burst(
+                    &mut violet,
+                    on(h.at, 1.2),
+                    h.n,
+                    age,
+                    &Burst::air(18, 0.5, 8.0, 0.11),
+                );
+                burst(
+                    &mut smoke,
+                    on(h.at, 1.1),
+                    h.n + 7,
+                    age,
+                    &Burst::air(6, 0.5, 3.0, 0.5),
+                );
                 if age < 0.1 {
                     gold.push(spark(on(h.at, 1.2), 1.7 * (1.0 - 5.0 * age), h.n, 1.0, 1));
                 }
             }
             What::Thorns => {
-                burst(&mut dust, on(h.at, 0.3), h.n, age, (10, 0.5, 5.0, 0.5));
+                burst(
+                    &mut dust,
+                    on(h.at, 0.3),
+                    h.n,
+                    age,
+                    &Burst::air(10, 0.5, 5.0, 0.5),
+                );
             }
             What::Slap => {
                 let fast = sim::SLAP.1;
                 if age > fast {
                     let at = add(on(h.at, 1.0), [0.0, 0.0, 0.0]);
-                    burst(&mut leaves, at, h.n, age - fast, (12, 0.5, 7.0, 0.1));
+                    burst(
+                        &mut leaves,
+                        at,
+                        h.n,
+                        age - fast,
+                        &Burst::air(12, 0.5, 7.0, 0.1),
+                    );
                 }
             }
             What::Hurt | What::Fell => {
-                burst(&mut gold, on(h.at, 1.2), h.n, age, (22, 0.45, 8.0, 0.09));
+                burst(
+                    &mut gold,
+                    on(h.at, 1.2),
+                    h.n,
+                    age,
+                    &Burst::air(22, 0.45, 8.0, 0.09),
+                );
             }
             What::Roll => {
                 for i in 0..7u32 {

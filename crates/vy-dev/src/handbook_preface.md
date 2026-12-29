@@ -76,8 +76,9 @@ vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bo
 - Sidan fungerar med tangentbordet och har ett semantiskt träd (del 2, avsnitt 7).
 
 **Ett spel med rum.** På en egen sajt (`docs/RAILWAY.md`) räcker det att projektet har regelmodulen i
-mappen `room/`: den byggs med, och sidan får sina rum. På den egna datorn har `vy-dev serve` inga rum
-och ingen ID-tjänst. Så här går det där i stället:
+mappen `room/`: den byggs med, och sidan får sina rum. På den egna datorn gör `vy-dev build` och `vy-dev serve`
+detsamma: regelmodulen läggs bredvid paketet som `<namn>.room.wasm`, och två fönster kan spela ihop.
+`vy-dev serve` är ingen ID-tjänst. Den som vill ha allt för hand, eller med ID-tjänst, gör så här:
 
 1. Regelmodulen är en egen crate med `crate-type = ["cdylib"]`, `#![no_std]` och utan `vy-sdk`,
    så att den inte importerar något (del 9, "Regelmodulen"). Bygg den med

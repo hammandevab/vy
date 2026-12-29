@@ -10,7 +10,7 @@ use vy_dev::{build_project, paths, Project, ServeConfig};
 fn usage() -> ExitCode {
     eprintln!(
         "usage:\n  \
-         vy-dev new <dir> [--name <page-name>] [--sdk <vy-checkout>]\n  \
+         vy-dev new <dir> [--game] [--name <page-name>] [--sdk <vy-checkout>]\n  \
          vy-dev build [<dir>] [--key <dev.key>] [--out <page.vyp>]\n  \
          vy-dev build [<dir>] --remote [--to <site>] [--size WxH]   (built by the site: no Rust here)\n  \
          vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]\n  \
@@ -19,7 +19,8 @@ fn usage() -> ExitCode {
          vy-dev unpublish <page> [--to <site>]\n  \
          vy-dev host <site> [--data <dir>]   (serves built packages, signed here: docs/RAILWAY.md)\n  \
          vy-dev handbook [--newest] [--out <file.md>]\n  \
-         vy-dev import <file.glb|file.gltf> <out-dir> [--triangles <most>] [--name <asset>]"
+         vy-dev import <file.glb|file.gltf> <out-dir> [--triangles <most>] [--name <asset>]\n       \
+         vy-dev gait <file.vyt> [--hips <joint> --left <thigh,shin,foot> --right <thigh,shin,foot>] [--out <file.rs>]"
     );
     ExitCode::from(2)
 }
@@ -35,6 +36,7 @@ fn main() -> ExitCode {
         Some("host") => cmd_host(&args[1..]),
         Some("handbook") => cmd_handbook(&args[1..]),
         Some("import") => cmd_import(&args[1..]),
+        Some("gait") => cmd_gait(&args[1..]),
         _ => return usage(),
     };
     match result {
@@ -97,7 +99,7 @@ impl Args {
 }
 
 fn cmd_new(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &["name", "sdk"], &[])?;
+    let a = Args::parse(args, &["name", "sdk"], &["game"])?;
     let Some(dir) = a.positional.first() else {
         return Ok(usage());
     };
@@ -116,7 +118,13 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
         name: name.clone(),
         sdk: a.value("sdk").map(PathBuf::from),
     };
-    for f in scaffold.create()? {
+    let game = a.has("game");
+    let files = if game {
+        scaffold.create_game()?
+    } else {
+        scaffold.create()?
+    };
+    for f in files {
         println!("wrote {}", f.display());
     }
     if scaffold.sdk.is_none() {
@@ -132,6 +140,13 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
     println!(
         "  vy-dev serve      # builds on every change, serves vy://localhost:{DEFAULT_PORT}/{name} and Studio"
     );
+    if game {
+        println!("  cargo test --workspace   # someone plays the rules, and every text has room");
+        println!("  vy-dev build");
+        println!("  vy-cli shots target/vy-dev/{name}.vyp shots.txt --out bilder");
+        println!("CLAUDE.md in the project says where everything is and how to change it.");
+        return Ok(ExitCode::SUCCESS);
+    }
     println!("or by hand:");
     println!("  cargo build --release --target wasm32-unknown-unknown");
     let wasm = format!(
@@ -258,6 +273,34 @@ fn cmd_import(args: &[String]) -> Result<ExitCode> {
         "  {{\"path\": \"{}\", \"mime\": \"application/octet-stream\"}}",
         out.join(format!("{stem}.vyt")).display()
     );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `vy-dev gait`: how far each clip's steps bring the body, and when the feet
+/// come down (`vy_dev::gait`).
+fn cmd_gait(args: &[String]) -> Result<ExitCode> {
+    use anyhow::Context;
+    let a = Args::parse(args, &["hips", "left", "right", "out"], &[])?;
+    let [file] = a.positional.as_slice() else {
+        return Ok(usage());
+    };
+    let bytes = std::fs::read(file).with_context(|| format!("read {file}"))?;
+    let asset = vy_sdk::asset::Asset::parse(&bytes)
+        .map_err(|e| anyhow!("{file} is not an asset of vy-dev import: {}", e.0))?;
+    let joints = vy_dev::gait::Joints {
+        hips: a.value("hips"),
+        left: a.value("left"),
+        right: a.value("right"),
+    };
+    let legs = vy_dev::gait::legs(&asset, &joints)?;
+    let clips = vy_dev::gait::all(&asset, &legs);
+    print!("{}", vy_dev::gait::lines(&clips));
+    if let Some(out) = a.value("out") {
+        let name = Path::new(file).file_name().unwrap_or_default();
+        let text = vy_dev::gait::rust(&clips, &name.to_string_lossy());
+        std::fs::write(out, text).with_context(|| format!("write {out}"))?;
+        println!("wrote {out}");
+    }
     Ok(ExitCode::SUCCESS)
 }
 

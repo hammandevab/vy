@@ -24,6 +24,7 @@ use core::cell::RefCell;
 use crate::asset::{mul, Asset, Part, Pose, IDENTITY, M34};
 use crate::error::VyError;
 use crate::frame::Frame;
+use crate::gait::{Feet, On};
 use crate::m3::{self, Instance, Many, Mesh, ModelId};
 use crate::prelude::ResourceId;
 use crate::sight::{moved, Sight};
@@ -199,6 +200,39 @@ impl<'a> Figure<'a> {
         };
         self.world = self.body.asset.world(&now);
         self.pose = Some(now);
+        self.at = at;
+    }
+
+    /// The same on its own feet ([`Feet`]): its legs are bent last, after the
+    /// pose is mixed with the one before, so that a foot that bears does not
+    /// drift.
+    ///
+    /// ```ignore
+    /// let at = place([p[0], height(p), p[1]], yaw);
+    /// figure.stands(pose, w, at, &mut self.feet, &On { at: p, yaw, goes, turns, stands }, &height, dt);
+    /// ```
+    #[allow(clippy::too_many_arguments)]
+    pub fn stands(
+        &mut self,
+        pose: Pose,
+        w: f32,
+        at: M34,
+        feet: &mut Feet,
+        on: &On,
+        ground: &dyn Fn([f32; 2]) -> f32,
+        dt: f32,
+    ) {
+        let mut now = match self.pose.take() {
+            Some(mut was) if w < 1.0 => {
+                was.blend(&pose, w.max(0.0));
+                was
+            }
+            _ => pose,
+        };
+        // What the next is mixed with is the clips', without the ground.
+        self.pose = Some(now.clone());
+        feet.stand(&self.body.asset, &mut now, on, ground, dt);
+        self.world = self.body.asset.world(&now);
         self.at = at;
     }
 

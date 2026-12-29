@@ -1,0 +1,39 @@
+[package]
+name = "kulle"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: Kullen, a small whole game to begin one's own from: a hill with a path, someone who walks, leaps and strikes, guards that warn before they do, up to four in the same room, saving, sound and a pause"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+# The game itself: `rules::` in the page.
+rules = { package = "kulle-rules", path = "rules" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The room module runs on a server, where what a call costs counts and the
+# size of the module hardly does.
+[profile.room]
+inherits = "release"
+opt-level = 3
+
+[profile.dev]
+panic = "abort"
+
+# The trial players go through the whole game many times over.
+[profile.test]
+opt-level = 2
+
+# The page, its rules and the room module that runs the rules on a server.
+[workspace]
+members = ["rules", "room"]

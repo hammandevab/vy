@@ -9,6 +9,8 @@
 //! wrapped greedily at word boundaries. Pixels are never produced; that is
 //! what `vy-cli render` and the conformance suite are for.
 
+mod crowds;
+
 use crate::app::App;
 use crate::error::VyError;
 use crate::frame::Frame;
@@ -440,6 +442,9 @@ pub struct MockHost {
     pub rng: u64,
     /// Storage behind `state_*` when `caps.storage`.
     pub state: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// How many bytes that may hold in all, keys and values, before
+    /// `state_put` answers `E_QUOTA`; `None` for no end.
+    pub state_quota: Option<usize>,
     /// Clipboard behind `clipboard_*` when `caps.clipboard`.
     pub clipboard: String,
     /// The requests the page has open when `caps.net`, oldest first. The
@@ -2767,6 +2772,15 @@ impl MockHost {
         {
             self.refuse("state_put", err::E_ARG);
             return err::E_ARG;
+        }
+        let others = self.state.iter().filter(|(k, _)| k.as_slice() != key);
+        let all: usize = others.map(|(k, v)| k.len() + v.len()).sum();
+        if self
+            .state_quota
+            .is_some_and(|most| all + key.len() + val.len() > most)
+        {
+            self.refuse("state_put", err::E_QUOTA);
+            return err::E_QUOTA;
         }
         self.state.insert(key.to_vec(), val.to_vec());
         err::OK

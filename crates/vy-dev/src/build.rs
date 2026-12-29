@@ -131,53 +131,8 @@ fn run(
     log: &mut Log<'_>,
     wasm_path: &mut Option<PathBuf>,
 ) -> Result<Package> {
-    // 1. cargo. Diagnostics and progress are rendered on stderr (the log);
-    //    stdout carries the JSON messages that name the artifact, so the
-    //    module is found wherever the target directory is.
-    log.line(&format!(
-        "$ cargo build --release --target {WASM_TARGET}   ({})",
-        project.dir.display()
-    ));
-    let mut command = Command::new(cargo_program());
-    command
-        .args([
-            "build",
-            "--release",
-            "--target",
-            WASM_TARGET,
-            "--message-format=json-render-diagnostics",
-        ])
-        .current_dir(&project.dir)
-        .env("CARGO_TERM_COLOR", "never")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if let Some(dir) = &project.target_dir {
-        command.env("CARGO_TARGET_DIR", dir);
-    }
-    let mut child = command
-        .spawn()
-        .context("starting cargo (is Rust installed and cargo on PATH?)")?;
-    let stdout = child.stdout.take().expect("piped");
-    let stderr = child.stderr.take().expect("piped");
-    let artifacts = std::thread::spawn(move || {
-        BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-            .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
-            .collect::<Vec<Value>>()
-    });
-    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-        log.line(&line);
-    }
-    let status = child.wait().context("waiting for cargo")?;
-    let messages = artifacts.join().unwrap_or_default();
-    if !status.success() {
-        bail!("cargo build failed ({status})");
-    }
-    let wasm = find_wasm(&messages, &lib_name(&project.name)).ok_or_else(|| {
-        anyhow!("cargo built no .wasm (is crate-type = [\"cdylib\"] in Cargo.toml?)")
-    })?;
+    // 1. cargo.
+    let wasm = cargo_wasm(project, &["--release"], &lib_name(&project.name), log)?;
     *wasm_path = Some(wasm.clone());
 
     // 2. The ABI check, the same code as `vy-cli check-abi`.
@@ -213,9 +168,19 @@ fn run(
     // 4. The 8 ms frame check `vy-publish build` makes (SPEC-13.4.1).
     frame_check(&package, log);
 
-    // 5. The package, written whole or not at all.
+    // 5. The room module, when the page has rooms: it is what the server
+    //    runs, and it is to lie beside the package.
+    let room = room_module(project, log)?;
+
+    // 6. The package, written whole or not at all, and the room.
     let bytes = package.pack().map_err(|e| anyhow!("packing: {e}"))?;
     write_atomically(out, &bytes)?;
+    let beside = room_beside(out);
+    match room {
+        Some(room) => write_atomically(&beside, &room)?,
+        // One from before is not a room of this page.
+        None => drop(std::fs::remove_file(&beside)),
+    }
     log.line(&format!(
         "package: {} bytes, {} resources, identity {}",
         bytes.len(),
@@ -223,6 +188,94 @@ fn run(
         package.identity()
     ));
     Ok(package)
+}
+
+/// `cargo build` for wasm32 with `args`, its output in the log; the module
+/// of the crate whose library is `lib`.
+fn cargo_wasm(project: &Project, args: &[&str], lib: &str, log: &mut Log<'_>) -> Result<PathBuf> {
+    // Diagnostics and progress are rendered on stderr (the log); stdout
+    // carries the JSON messages that name the artifact, so the module is
+    // found wherever the target directory is.
+    log.line(&format!(
+        "$ cargo build {} --target {WASM_TARGET}   ({})",
+        args.join(" "),
+        project.dir.display()
+    ));
+    let mut command = Command::new(cargo_program());
+    command
+        .arg("build")
+        .args(args)
+        .args([
+            "--target",
+            WASM_TARGET,
+            "--message-format=json-render-diagnostics",
+        ])
+        .current_dir(&project.dir)
+        .env("CARGO_TERM_COLOR", "never")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(dir) = &project.target_dir {
+        command.env("CARGO_TARGET_DIR", dir);
+    }
+    let mut child = command
+        .spawn()
+        .context("starting cargo (is Rust installed and cargo on PATH?)")?;
+    let stdout = child.stdout.take().expect("piped");
+    let stderr = child.stderr.take().expect("piped");
+    let artifacts = std::thread::spawn(move || {
+        BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|line| serde_json::from_str::<Value>(&line).ok())
+            .collect::<Vec<Value>>()
+    });
+    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+        log.line(&line);
+    }
+    let status = child.wait().context("waiting for cargo")?;
+    let messages = artifacts.join().unwrap_or_default();
+    if !status.success() {
+        bail!("cargo build failed ({status})");
+    }
+    find_wasm(&messages, lib).ok_or_else(|| {
+        anyhow!("cargo built no .wasm (is crate-type = [\"cdylib\"] in Cargo.toml?)")
+    })
+}
+
+/// Where the room module of the package `out` lies: `game.room.wasm` beside
+/// `game.vyp`, as `vy-serve` and `vy-dev host` look for it.
+pub fn room_beside(out: &Path) -> PathBuf {
+    out.with_extension(vy_serve::ROOM_EXTENSION)
+}
+
+/// The project's room module, built and tried as a server takes it in;
+/// `None` for a page without rooms.
+fn room_module(project: &Project, log: &mut Log<'_>) -> Result<Option<Vec<u8>>> {
+    let Some(cargo) = project.room() else {
+        return Ok(None);
+    };
+    let text =
+        std::fs::read_to_string(&cargo).with_context(|| format!("reading {}", cargo.display()))?;
+    let name = crate::project::package_name(&text)
+        .ok_or_else(|| anyhow!("{}: no [package] name", cargo.display()))?;
+    // On a server speed is what counts, and a project can have a profile for
+    // it: in the room's own Cargo.toml, or in the page's, whose workspace the
+    // room is then of.
+    let page = std::fs::read_to_string(project.dir.join("Cargo.toml")).unwrap_or_default();
+    let has = |toml: &str, table: &str| toml.lines().any(|l| l.trim() == table);
+    let own = has(&text, "[workspace]");
+    let profile = if has(&text, "[profile.room]") || !own && has(&page, "[profile.room]") {
+        "--profile=room"
+    } else {
+        "--release"
+    };
+    let args = [profile, "--manifest-path", "room/Cargo.toml"];
+    let wasm = cargo_wasm(project, &args, &lib_name(&name), log)?;
+    let module = std::fs::read(&wasm).with_context(|| format!("reading {}", wasm.display()))?;
+    vy_serve::check_room(&project.name, &module).map_err(|why| anyhow!("room: {why}"))?;
+    log.line(&format!("room: {} bytes", module.len()));
+    Ok(Some(module))
 }
 
 /// What `manifest.json` says of the ABI against the module and this tool

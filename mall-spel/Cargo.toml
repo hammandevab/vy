@@ -1,0 +1,40 @@
+[package]
+name = "mitt-spel"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A Vy game"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Vy's crates are of one commit, here, in rules/ and in room/, and the
+# Dockerfile's ARG VY is the same.
+vy-sdk = { git = "https://github.com/hammandevab/vy", rev = "0b49b34244ffcb75b8a069c98472b2e57429d31a" }
+# The game itself: `rules::` in the page.
+rules = { package = "mitt-spel-rules", path = "rules" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The room module runs on a server, where what a call costs counts and the
+# size of the module hardly does.
+[profile.room]
+inherits = "release"
+opt-level = 3
+
+[profile.dev]
+panic = "abort"
+
+# Those who play the rules without a picture go through the game many times.
+[profile.test]
+opt-level = 2
+
+# The page, its rules and the room module that runs the rules on a server.
+[workspace]
+members = ["rules", "room"]

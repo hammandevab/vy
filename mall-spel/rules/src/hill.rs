@@ -1,0 +1,169 @@
+//! The place: how high the hill is and what stands on it. The rules walk on
+//! it, the page draws it, and the eye keeps out of it: there is one hill.
+//!
+//! Make it your own: another `height`, other trees. The tests in `tests.rs`
+//! walk into every corner of it.
+
+use vy_rules::lazy::Lazy;
+use vy_rules::math::{cos, sin, sqrt};
+use vy_rules::walk::{self, Block, Gait, Land, Solid, V2};
+use vy_rules::ways::Ways;
+
+/// Where one comes in, and the beacon at the top.
+pub const START: V2 = [0.0, -25.0];
+pub const TOP: V2 = [0.0, 0.0];
+/// How wide the hill is, and where a ledge of rock goes round it, higher than
+/// anyone leaps (`Gait::reach`).
+pub const FOOT: f32 = 24.0;
+pub const EDGE: f32 = 30.0;
+const LEDGE: f32 = 2.6;
+
+/// The path from the start to the top.
+pub const PATH: [V2; 9] = [
+    START,
+    [5.5, -20.0],
+    [12.0, -14.0],
+    [14.5, -5.0],
+    [11.0, 5.0],
+    [2.0, 10.5],
+    [-6.5, 7.5],
+    [-7.0, 0.5],
+    [-2.2, -1.6],
+];
+
+/// Trees, and how large each is; stones, and how wide.
+pub const TREES: [(V2, f32); 16] = [
+    ([-6.0, -23.5], 1.0),
+    ([8.5, -25.0], 0.9),
+    ([-13.0, -19.0], 1.15),
+    ([17.5, -17.0], 1.1),
+    ([6.5, -12.0], 0.85),
+    ([-4.5, -14.5], 0.95),
+    ([21.5, -6.5], 1.2),
+    ([-20.0, -9.0], 1.1),
+    ([-13.5, -5.5], 0.9),
+    ([18.5, 7.0], 1.0),
+    ([-22.0, 4.5], 1.25),
+    ([12.0, 15.0], 1.05),
+    ([-13.0, 12.5], 1.0),
+    ([2.5, 20.5], 1.2),
+    ([-6.0, 23.0], 0.95),
+    ([22.0, 16.0], 1.1),
+];
+pub const STONES: [(V2, f32); 8] = [
+    ([2.8, -16.5], 0.8),
+    ([16.8, -9.5], 0.7),
+    ([7.5, 1.5], 1.0),
+    ([-2.0, 13.0], 0.9),
+    ([-10.0, 5.0], 0.75),
+    ([-9.5, -10.5], 1.1),
+    ([9.5, 10.5], 0.6),
+    ([-17.0, 17.0], 1.2),
+];
+/// What is left of a house by the top: walls along the axes, their middle and
+/// half their sides. Nobody gets over them.
+pub const WALLS: [(V2, V2); 3] = [
+    ([0.0, 4.6], [3.6, 0.35]),
+    ([-3.4, 2.6], [0.35, 2.0]),
+    ([4.2, -3.0], [0.35, 1.6]),
+];
+pub const WALL_HIGH: f32 = 2.2;
+/// A tree's trunk, for one of size 1.
+pub const TRUNK: f32 = 0.32;
+/// The bowl the beacon burns in.
+pub const BOWL: f32 = 0.7;
+
+fn soft(u: f32) -> f32 {
+    let u = u.clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// How high the ground is at `p`.
+pub fn height(p: V2) -> f32 {
+    let r = sqrt(p[0] * p[0] + p[1] * p[1]);
+    let hill = 6.5 * soft(1.0 - r / FOOT);
+    let waves = 0.22 * sin(0.21 * p[0] + 0.6) * cos(0.18 * p[1]);
+    // Over the ledge the land goes on, in hills nobody comes to.
+    let out = r - EDGE;
+    let far = 6.0 * soft((out - 2.0) / 26.0) * (1.0 + 0.4 * sin(0.13 * p[0] + 0.09 * p[1]));
+    hill + waves + LEDGE * soft(out / 0.5) + far
+}
+
+/// The hill as the walking body asks for it.
+pub struct Hill;
+
+impl Land for Hill {
+    fn ground(&self, p: V2) -> Option<f32> {
+        Some(height(p))
+    }
+
+    fn water(&self, _: V2) -> f32 {
+        -100.0
+    }
+
+    fn solids(&self, p: V2, reach: f32, each: &mut dyn FnMut(&Solid)) {
+        let near = |at: V2, wide: f32| {
+            (at[0] - p[0]).abs() < wide + reach && (at[1] - p[1]).abs() < wide + reach
+        };
+        let mut post = |at: V2, wide: f32| {
+            if near(at, wide) {
+                each(&Solid::Post(at, wide));
+            }
+        };
+        for (at, size) in TREES {
+            post(at, TRUNK * size);
+        }
+        for (at, wide) in STONES {
+            post(at, wide);
+        }
+        post(TOP, BOWL);
+        for (at, half) in WALLS {
+            if near(at, half[0].max(half[1])) {
+                each(&Solid::Block(Block::new(at, half)));
+            }
+        }
+    }
+}
+
+/// Whether one may go straight from `a` to `b`.
+pub fn clear(a: V2, b: V2) -> bool {
+    walk::clear(&Hill, &Gait::HUMAN, a, b, 0.0)
+}
+
+/// Where one turns, to come round the walls and the bowl.
+pub static WAYS: Lazy<Ways<10>> = Lazy::new(|| {
+    let points = [
+        [4.6, 5.6],
+        [-4.4, 5.6],
+        [-4.4, 0.0],
+        [-2.4, 0.0],
+        [4.4, 3.4],
+        [2.4, 2.6],
+        [5.2, -5.2],
+        [3.2, -5.2],
+        [5.4, -0.6],
+        [1.6, -1.6],
+    ];
+    Ways::new(points, &clear)
+});
+
+/// Whether an eye may be at `p`: over the ground, in no wall and in no stone.
+/// Of the trees it may go through the crowns; the page makes those glass.
+pub fn open(p: [f32; 3]) -> bool {
+    let at = [p[0], p[2]];
+    let over = p[1] - height(at);
+    if over < 0.25 {
+        return false;
+    }
+    let inside = |(mid, half): &(V2, V2)| {
+        (at[0] - mid[0]).abs() < half[0] + 0.15 && (at[1] - mid[1]).abs() < half[1] + 0.15
+    };
+    if over < WALL_HIGH + 0.15 && WALLS.iter().any(inside) {
+        return false;
+    }
+    let stone = |(mid, wide): &(V2, f32)| {
+        let (x, z) = (at[0] - mid[0], at[1] - mid[1]);
+        over < 1.1 * wide && x * x + z * z < wide * wide
+    };
+    !STONES.iter().any(stone)
+}

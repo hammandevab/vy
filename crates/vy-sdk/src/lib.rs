@@ -21,27 +21,37 @@ extern crate alloc;
 #[cfg(not(target_arch = "wasm32"))]
 extern crate std;
 
+pub mod acts;
+pub mod aim;
 pub mod api;
 pub mod app;
 pub mod arena;
 pub mod asset;
+pub mod burst;
 pub mod error;
 pub mod event;
 pub mod figure;
+pub mod follow;
 pub mod frame;
+pub mod gait;
 pub mod id;
+pub mod keep;
+pub mod limb;
+pub mod lines;
 pub mod load;
 pub mod m3;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mock;
 pub mod msg;
 pub mod num;
+pub mod once;
 pub mod qoa;
 mod raw;
 pub mod res;
 pub mod sealed;
 pub mod sem;
 pub mod shapes;
+pub mod shots;
 pub mod sight;
 pub mod site;
 pub mod snd;
@@ -55,7 +65,7 @@ pub mod heap;
 
 /// The rules a page and its room share: the numbers, the wire, a body that
 /// walks, and the room itself (docs/multiplayer/README.md).
-pub use vy_rules::{math, room, walk, wire};
+pub use vy_rules::{beat, math, room, walk, ways, wire};
 
 pub use api::{
     abi_version, clipboard_read, clipboard_write, exit, fetch_begin, fetch_cancel, fetch_poll,

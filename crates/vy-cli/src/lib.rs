@@ -7,6 +7,7 @@ pub mod abi_doc;
 pub mod bench;
 pub mod conformance;
 pub mod id;
+pub mod shots;
 pub mod sound;
 pub mod weigh;
 
@@ -2581,11 +2582,12 @@ mod tests {
         // carries in its module (about 5.9 MB, ABI 1.9), and Djupet, the
         // boss fight in the same graphics (about 4.1 MB), and Hamnen, the
         // crowd to fight in them (about 3.6 MB), and Ängen, the meadow in
-        // them, whose figures are files beside it.
+        // them, whose figures are files beside it, and Kullen, the whole
+        // small game one begins one's own from (225 KB).
         not_held.sort();
         assert_eq!(
             not_held,
-            ["angen", "arena", "dacket", "djupet", "hamnen", "hopp3d"],
+            ["angen", "arena", "dacket", "djupet", "hamnen", "hopp3d", "kulle"],
             "the modules over {HIT_HELD_UP_TO} bytes, whose cache hit only the backlog test holds"
         );
         let modules = std::fs::read_dir(
