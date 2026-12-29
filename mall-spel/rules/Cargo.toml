@@ -6,4 +6,4 @@ publish = false
 description = "The game's rules, the same to the bit in the page and in its room"
 
 [dependencies]
-vy-rules = { git = "https://github.com/hammandevab/vy", rev = "c2cc08a86c20f48208bcea3923e446bc751388d5" }
+vy-rules = { git = "https://github.com/hammandevab/vy", rev = "123afa761a3a6495e11688e093f02a883f16d085" }
