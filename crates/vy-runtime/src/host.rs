@@ -670,7 +670,8 @@ impl Host {
 
     /// The mark the last call to `log` made, for the engine to say when it
     /// was: only it knows the fuel.
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
+    // Only the client's own engine calls it; the web view builds without.
+    #[allow(dead_code)]
     pub(crate) fn new_mark(&mut self) -> Option<&mut Mark> {
         if !std::mem::take(&mut self.marked) {
             return None;
