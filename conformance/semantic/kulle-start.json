@@ -1,0 +1,16 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "En tecknad scen på en grön kulle: en stig slingrar sig upp mellan granar och stenar till en murrest och en stenskål på toppen. En svärdsman med röd mantel är på väg upp, och hornprydda skuggvarelser vaktar skålen."},
+    {"id": 2, "parent_id": 0, "role": 2, "role_name": "heading", "x": 562.01, "y": 136, "w": 155.98, "h": 55, "text": "Kullen"},
+    {"id": 3, "parent_id": 0, "role": 1, "role_name": "text", "x": 466.235, "y": 197, "w": 347.53, "h": 18.75, "text": "Fyren på toppen har slocknat, och den vaktas."},
+    {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 477.66498, "y": 215.75, "w": 324.67, "h": 18.75, "text": "Ta dig upp, slå vakterna och tänd den igen."},
+    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 430, "y": 368, "w": 0, "h": 0, "text": "Ditt namn"},
+    {"id": -1, "parent_id": 0, "role": 5, "role_name": "textbox", "x": 430, "y": 368, "w": 205, "h": 40, "text": ""},
+    {"id": 6, "parent_id": 0, "role": 1, "role_name": "text", "x": 645, "y": 368, "w": 0, "h": 0, "text": "Kod, om någon väntar"},
+    {"id": -2, "parent_id": 0, "role": 5, "role_name": "textbox", "x": 645, "y": 368, "w": 205, "h": 40, "text": ""},
+    {"id": -3, "parent_id": 0, "role": 4, "role_name": "button", "x": 430, "y": 418, "w": 420, "h": 46, "text": "Spela"},
+    {"id": -4, "parent_id": 0, "role": 4, "role_name": "button", "x": 430, "y": 474, "w": 420, "h": 40, "text": "Spela med andra"},
+    {"id": 7, "parent_id": 0, "role": 1, "role_name": "text", "x": 526.97, "y": 526, "w": 226.06, "h": 18.75, "text": "Gå: WASD. Se dig om: musen."},
+    {"id": 8, "parent_id": 0, "role": 1, "role_name": "text", "x": 359.955, "y": 544.75, "w": 560.09, "h": 18.75, "text": "Slå: vänster musknapp. Rulla undan: höger musknapp. Hoppa: Mellanslag."}
+  ]
+}
