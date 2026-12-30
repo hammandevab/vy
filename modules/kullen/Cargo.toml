@@ -1,0 +1,34 @@
+[package]
+name = "kullen"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: Kullen with figures, stones and walls that were written as code: the rules of modules/kulle on a hill in autumn"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vy-sdk = { path = "../../crates/vy-sdk" }
+# The game itself is the one `vy-dev new --game` writes: `rules::` in the page.
+rules = { package = "kulle-rules", path = "../kulle/rules" }
+
+# The page holds a hill, a wood and four players: what a frame costs counts for
+# more than the size of the module.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.room]
+inherits = "release"
+opt-level = 3
+
+[profile.dev]
+panic = "abort"
+
+[workspace]
+members = ["room"]

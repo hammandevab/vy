@@ -64,13 +64,14 @@ ARG RAILWAY_PUBLIC_DOMAIN=
 # sedan v0.4.0 också sidorna för ABI 1.1. En äldre klient (v0.3.x) avvisar en
 # sådan sidas modul innan något körs, för importerna den inte har (SPEC-5.2),
 # och visar sidans reservtext (SPEC-8.3.1). Arena, som ritar med ljus och glas
-# (ABI 1.5), låg här före sin release fram till v0.8.0. Nu ritar den med skugga
-# i vrår, relief och bildens färg (ABI 1.6), som ingen släppt klient har: den
-# ligger här före sin release igen, för ägaren som spelar den med ett
-# provbygge av klienten (VY_SITE_AHEAD, docs/notes/motor-2.md). Brev (ABI 1.8,
-# SPEC bilaga J och K, under arbete) ligger också här före sin release, med reläet
-# under sajtens egen origin, så att ägaren provar den med Windows-provbygget
-# (docs/brev/README.md, beslut 20, ändrat av ägaren den 16 december 2026).
+# (ABI 1.5), låg här före sin release fram till v0.8.0, och igen fram till
+# v0.9.0, med skugga i vrår, relief och bildens färg (ABI 1.6). En sida som ska
+# ligga här före sin release namnges i VY_SITE_AHEAD (docs/RELEASING.md); i dag
+# är det ingen. Kullens och Brevs manifest har fält som v0.7.0 inte känner
+# (`touch`, `messaging`): den säger att manifestet är ogiltigt (SPEC-4.3.3) och
+# visar inte reservtexten. Brev (ABI 1.8, SPEC bilaga J och K) har reläet under sajtens
+# egen origin (docs/brev/README.md, beslut 20, ändrat av ägaren den 16 december
+# 2026).
 RUN set -eu; \
     key=""; \
     if [ -n "$VY_KEY" ]; then \
@@ -87,7 +88,7 @@ RUN set -eu; \
     if [ "$rooms" = 0 ]; then \
         echo "rooms: left out. With no address given no page can reach them; with the site's address in VY_SITE_ORIGIN, or RAILWAY_PUBLIC_DOMAIN, they are published."; \
     fi; \
-    VY_SITE_AHEAD="arena brev" VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" VY_SITE_WEBB=1 tools/publish_site.sh /srv $key; \
+    VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" VY_SITE_WEBB=1 tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key; \
     test -s /srv/webb/vy-webb.wasm
 

@@ -1,6 +1,6 @@
 ﻿; Installeraren för VyberWeb på Windows (NSIS 3):
 ;
-;   makensis -DVERSION=0.8.0 -DEXE=/hel/väg/VyberWeb.exe -DUT=/hel/väg/VyberWeb-installera.exe VyberWeb.nsi
+;   makensis -DVERSION=0.9.0 -DEXE=/hel/väg/VyberWeb.exe -DUT=/hel/väg/VyberWeb-installera.exe VyberWeb.nsi
 ;
 ; Den lägger programmet under användarens egen mapp och ber aldrig om
 ; administratörens lösenord: ett program, en genväg i Start, länkarna vy:// och en rad under

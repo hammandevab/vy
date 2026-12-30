@@ -634,7 +634,7 @@ fn an_assistant_is_connected_with_a_code_and_calls_the_tools() {
         "vy_handbook",
         serde_json::json!({}),
     ));
-    assert!(index.contains("Delarna") && index.contains("vy_handbook, part 1 to 11"));
+    assert!(index.contains("Delarna") && index.contains("vy_handbook, part 1 to 18"));
     let two = tool(
         &server,
         &access,

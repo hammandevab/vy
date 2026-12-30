@@ -2861,15 +2861,11 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         assert_eq!(status(&out), "Ctrl+C: urklippet nekades (E_DENIED).");
     }
 
-    /// SPEC-J.2.4, SPEC-J.2.9: the most a page may hand `msg_open` is the
-    /// longest envelope the wallet reads, sealed sender and all: no more,
-    /// and no less.
+    /// SPEC-J.2.4, SPEC-J.2.9: a page may hand `msg_open` every envelope the
+    /// wallet reads, sealed sender and all.
     #[test]
     fn spec_j_2_4_the_abi_takes_the_envelopes_the_wallet_reads() {
-        assert_eq!(
-            vy_abi::msg::MAX_ENVELOPE as usize,
-            vy_brev::envelope::MAX_ENVELOPE
-        );
+        assert!(vy_abi::msg::MAX_ENVELOPE as usize >= vy_brev::envelope::MAX_ENVELOPE);
     }
 
     /// SPEC-J.2.10, SPEC-J.2.9, SPEC-K.2.15: the envelope in

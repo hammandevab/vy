@@ -5,14 +5,13 @@ Claude-projekt, eller ge den till en assistent i början av en chatt, och be om 
 Den görs av `vy-dev handbook --newest` ur dokumenten i Vy:s repo (github.com/hammandevab/vy), så den
 stämmer med den version av Vy som `vy-dev` kom med.
 
-**Vilken handbok ska du ha?** Det finns två, och de har samma elva delar först.
+**Vilken handbok ska du ha?** Det finns två, och de har samma arton delar först, med allt som är låst
+(ABI 1.0–1.10): figurer med skelett, många saker i en ritning, vatten, väder och tecknat ljus, ljud med plats och
+musik i lager. Del 12 är registret över allt en 3D-scen kan ha, och del 13 visar hur det blir ett spel.
 
-- **BYGGHANDBOK.md** har det som är låst (ABI 1.0–1.5). En sida för ABI 1.0–1.4 går att visa i den
-  senaste släppta VyberWeb, v0.7.0, och 1.5 från v0.8.0, som inte är släppt än.
-- **Den här** har dessutom det som är under arbete (ABI 1.6–1.10): figurer med skelett, många saker i
-  en ritning, vatten, väder och tecknat ljus, ljud med plats och musik i lager. Välj den när sidan ska
-  ligga på en egen sajt (del 12), där en vanlig webbläsare visar den. Del 13 är registret över allt en
-  3D-scen kan ha, och del 14 visar hur det blir ett spel.
+- **BYGGHANDBOK.md** är för en sida som ska visas i VyberWeb.
+- **Den här** har dessutom vägen med en egen sajt (del 19), där en vanlig webbläsare visar sidan. Den
+  får också det som är under arbete, när något är det. I dag är inget det.
 
 Tre saker följer med det nyaste:
 
@@ -21,8 +20,8 @@ Tre saker följer med det nyaste:
   den commit den ligger på. Läs därför den som hör till ditt projekt:
   `https://github.com/hammandevab/vy/blob/<commit>/docs/BYGGHANDBOK-NY.md`, med commiten som står i
   `vy/LAS-MIG.md`.
-- **En släppt VyberWeb visar bara sidans reservtext**, tills versionen är låst och släppt. Provbygget av
-  VyberWeb för Windows, som byggs varje gång något ändras, visar den.
+- **VyberWeb måste ha sidans ABI.** En sida för ABI 1.6–1.10 visas från v0.9.0; en äldre VyberWeb visar
+  sidans reservtext, eller att den inte kan läsa sidans manifest.
 - **Webbläsaren har inte riktigt allt.** På en egen sajt når sidan bara sin egen sajt: sina rum och det den
   sparar per konto. Brev (`messaging`) och urklipp finns inte där. Skriv
   alltid en väg med tangenter och mus: alla har ingen handkontroll.
@@ -36,7 +35,7 @@ Avsnittet efter det här beskriver samma arbete med verktygen på den egna dator
    spel: den är ett helt litet 3D-spel med rum för fyra att ändra i. Assistenten måste kunna skriva i
    repot (Claude Code på webben eller Claude med GitHub kopplat). Kan den inte det skriver den hela filer
    här, och människan lägger in dem på GitHub själv: *Add file → Create new file*.
-2. **Railway** bygger repot och ger en adress (del 12, "Kom igång"). Gör det först, med mallen som den är, så
+2. **Railway** bygger repot och ger en adress (del 19, "Kom igång"). Gör det först, med mallen som den är, så
    att ni vet att kedjan håller innan något eget finns i den.
 3. **En sak i taget.** Assistenten ändrar `src/lib.rs`, och manifestet när det behövs, och pushar. Bygget på
    Railway är kontrollen: det kompilerar, prövar ABI:t och manifestet, och provkör sidan i några bilder.
@@ -111,7 +110,7 @@ assistent genom vyber.se".
 - Inga egna importer. Bara de som står i ABI-listningarna (delarna som heter något med ABI). `check-abi` fäller allt annat.
 
 **Spel.** Hur ett spel sätts ihop, från världen och tiden till ritningen, ljudet, rummen och
-testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
+testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret: del 12 är registret över allt det kan, och del 13 går från en modell till ett färdigt spel.
 Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). Flera spelare får
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
@@ -170,14 +169,14 @@ säger. `docs/SDK.md` är del 2.
 9. Rum för flera spelare
 10. Vy-ID
 11. Ett spel från grunden
-12. En egen sajt på Railway
-13. Grafikmotorn: allt en 3D-scen kan ha
-14. Ett tecknat 3D-spel från början till slut
-15. ABI 1.6 (under arbete)
-16. ABI 1.7 (under arbete): Brev
-17. ABI 1.8 (under arbete): förseglad text
-18. ABI 1.9 (under arbete): figurer, många av dem, och handkontroll
-19. ABI 1.10 (under arbete): ljud i rymden
+12. Grafikmotorn: allt en 3D-scen kan ha
+13. Ett tecknat 3D-spel från början till slut
+14. ABI 1.6: hur ljuset faller
+15. ABI 1.7: Brev
+16. ABI 1.8: förseglad text
+17. ABI 1.9: figurer, många av dem, och handkontroll
+18. ABI 1.10: ljud i rymden
+19. En egen sajt på Railway
 
 
 # Del 1: Arbetsgången: bygga, kontrollera, publicera
@@ -264,7 +263,7 @@ tools/build_release.sh "$(rustc -vV | sed -n 's/^host: //p')" ~/vy-verktyg
 Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
 `VyberWeb.exe`.
 
-### Ett spel (ABI 1.10, under arbete)
+### Ett spel (ABI 1.10)
 
 ```sh
 vy-dev new mitt-spel --game          # ett helt litet 3D-spel att ändra i, inte en tom sida
@@ -275,8 +274,8 @@ vy-cli shots target/vy-dev/mitt-spel.vyp shots.txt --out bilder
 vy-dev serve                         # två fönster på samma dator kan spela ihop
 ```
 
-`CLAUDE.md` i projektet säger var allt finns. Spelet kräver ABI 1.10, som ingen släppt klient har än: det visas av
-webbvisningen på en egen sajt (`docs/RAILWAY.md`), av provbygget för Windows och av `vy-cli`. Så är det gjort:
+`CLAUDE.md` i projektet säger var allt finns. Spelet kräver ABI 1.10, som VyberWeb har från v0.9.0. Det visas också av
+webbvisningen på en egen sajt (`docs/RAILWAY.md`) och av `vy-cli`. Så är det gjort:
 `docs/3d-lager/SPEL.md`.
 
 ### För hand
@@ -1036,9 +1035,9 @@ Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft muse
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
 spelaren märkte det inte stängs under fingrarna.
 
-#### Ljud i rymden och musik (ABI 1.10, under arbete)
+#### Ljud i rymden och musik (ABI 1.10)
 
-ABI 1.10 är under arbete: ingen klient med den är släppt. Den lägger till två saker (SPEC bilaga M).
+ABI 1.10 finns i klienten från v0.9.0. Den lägger till två saker (SPEC bilaga M).
 Klienten spelar QOA-filer direkt ur paketet, i en eller två kanaler, och sidan skickar en **ljudlista**
 i varje frame: vem som lyssnar, var allt är, vad som är i vägen och hur rummet klingar. Resten gör
 klienten. Den lägger varje ljud på sin plats runt huvudet och låter allt glida, så att inget knäpper.
@@ -1209,7 +1208,7 @@ ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen e
   upplysta pixlar dyrare (SPEC-9.3.3). Ett lager med `LOOK` ritas därför bara med grafikkort i ett
   fönster; utan ett fylls ytan med `clear` och klienten säger att sidan behöver ett grafikkort.
 
-ABI 1.5 finns från v0.8.0, som inte är släppt än (den senaste släppta är v0.7.0). En sida som använder
+ABI 1.5 finns från v0.9.0 (v0.8.0, som frös den, släpptes aldrig). En sida som använder
 den skriver `"abi": "1.5"` i sitt manifest; en äldre klient avvisar sidan innan något körs och visar dess
 reservtext. Arena använder den. Vad varje del av lagret gör, också det som kom efter 1.5, står i
 `docs/3d-lager/MOTORN.md`.
@@ -1259,9 +1258,9 @@ tunnor.meshes(f)?;
 1,5 % av en frame varje gång den ritas. `vy-dev import modell.glb res --triangles 2000 --name modell-langt`
 gör en grövre variant bredvid den hela, med samma bild. Formen, bildens sömmar och öppna kanter håller.
 
-#### Figurer som rör sig, och många av dem (ABI 1.9, under arbete)
+#### Figurer som rör sig, och många av dem (ABI 1.9)
 
-ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för Windows har den.
+ABI 1.9 finns i klienten från v0.9.0.
 
 - **`figure::Figure`** är en figur med skelett. `clip("Spring", t, Some("Hips"))` ger en pose ur ett
   klipp, `go` tar figuren dit, helt eller en bit i taget så att ett språng går över i ett hugg utan ryck,
@@ -1306,7 +1305,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
 `modules/kulle` är ett helt spel gjort så här: figurer, saker, varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
 som går att vinna.
 
-#### Målade bilder i alla storlekar (ABI 1.9, under arbete)
+#### Målade bilder i alla storlekar (ABI 1.9)
 
 `Frame::image` och `Frame::sprite` tar en källpixel för varje pixel på skärmen. Det är rätt för
 pixelkonst, men en målad ikon blir taggig när den krymps. `Frame::picture` filtrerar i stället, och
@@ -1332,7 +1331,7 @@ f.picture(Rect::new(x, y, 64.0, 64.0), IKONER, ruta, Color(0x7070_7880))?;
   högst fyra. Den räknas om när dess storlek ändras; en bild som växer varje frame är dyrare för
   klienten än en som står still.
 
-#### Handkontroll (ABI 1.9, under arbete)
+#### Handkontroll (ABI 1.9)
 
 Kontrollen kommer som en händelse, `Event::Pad(pad)`, med hela sitt läge: knapparna, båda spakarna
 och avtryckarna. Spara den senaste, så vet sidan vad som hålls nere; jämförd med den förra säger den
@@ -3117,7 +3116,7 @@ Händelser i världen, som ett skott eller ett steg, blir korta ljud med en plat
 delar som följer varandra. Arena gör sina ljud med ett skript (`modules/arena/res/make_sounds.py`)
 och packar dem i en fil som byggs in i sidan (`modules/arena/res/ljud.vyl`).
 
-#### Ljud i rymden (ABI 1.10, under arbete)
+#### Ljud i rymden (ABI 1.10)
 
 Med ABI 1.10 ligger ljuden i manifestet som QOA-filer, och `vy_sdk::sound` gör det som annars är
 varje spels eget arbete: platser runt huvudet, musik i lager som byter på takten, väggar, rum och
@@ -3547,122 +3546,14 @@ mod tests {
 ```
 
 
-# Del 12: En egen sajt på Railway
-
-## En egen sajt för en Vy-sida: ett repo och Railway
-
-För den som vill bygga en sida eller ett spel för Vy och få ut det på nätet, utan att installera något
-på den egna datorn. Det enda som behövs är ett konto på GitHub och ett på Railway. En annan värd som
-bygger en `Dockerfile` går lika bra.
-
-Ett projekt som `vy-dev new` skriver, eller en kopia av [`mall/`](../mall), har allt i sig: sidan
-(`src/lib.rs`, `manifest.json`), reglerna för den som bygger den (`CLAUDE.md`), och en `Dockerfile` som
-hämtar Vy:s verktyg, bygger sidan, kontrollerar den och kör den som en sajt.
-
-### Kom igång
-
-1. **Repot.** Skapa ett tomt repo på GitHub och lägg innehållet i `mall/` i det. Bygger du med Claude
-   räcker det att be om det, om din Claude kan skriva i repot (Claude Code på webben, eller Claude med
-   GitHub kopplat):
-
-   > Hämta mappen `mall/` ur https://github.com/hammandevab/vy till det här repot. Läs `CLAUDE.md` i
-   > den, byt namn på sidan till `<namn>` och bygg sedan `<det du vill ha>`.
-
-   Namnet står på två ställen: `name` i `Cargo.toml` och överallt där `min-sida` står i `Dockerfile`.
-
-   **Ska det bli ett spel** tar du [`mall-spel/`](../mall-spel) i stället. Det är ett helt litet 3D-spel med rum
-   för fyra, och Claude ändrar det till ditt. Där heter sidan `mitt-spel`, och namnet står i tre `Cargo.toml`,
-   i `Dockerfile` och i `CLAUDE.md`.
-2. **Railway.** *New Project → Deploy from GitHub repo*, och välj repot. Railway hittar `Dockerfile`
-   själv. Första bygget tar längst tid, för då byggs Vy:s verktyg; de ligger sedan kvar i cachen.
-3. **Adressen.** I tjänstens *Settings → Networking*: *Generate Domain*. Sidan finns på
-   - `https://<adressen>/webb/<namn>` i en vanlig webbläsare, och
-   - `vy://<adressen>/<namn>` i VyberWeb.
-4. **Ändra.** Varje push till huvudgrenen bygger om och byter sidan. Går bygget inte igenom ligger den
-   förra versionen kvar, och felet står i Railways bygglogg.
-
-Inga variabler, ingen nyckel och ingen volym behövs för det här.
-
-### Vad en sida får på en adress från Railway
-
-Vy visar vem som har gett ut en sida genom en post i DNS för domänen (SPEC-7.4.5). På en adress som
-slutar på `up.railway.app` kan ingen lägga en sådan post. VyberWeb visar därför sidan som "utgivaren är
-inte bekräftad" (SPEC-7.4.7): den körs, och frågar innan den når sin egen server, men den får inte spara
-något på besökarens dator.
-
-Med en egen domän försvinner det.
-
-1. Lägg till en **volym** på tjänsten, med valfri monteringsväg (till exempel `/data`). Vid nästa start
-   skapar sajten utgivarens nyckel där (`vy/signing.key`) och behåller den.
-2. Lägg till domänen i *Settings → Networking → Custom Domain*, och sätt variabeln `VY_HOST_NAME` till
-   den.
-3. I tjänstens logg står nu en rad för DNS, `_vy.<domänen>. IN TXT "v=vy1; k=…"`. Lägg in den hos den
-   som har domänens DNS. Samma rad finns på `https://<domänen>/.well-known/vy-dns`.
-
-**Behåll volymen.** Den som har besökt sidan en gång känner igen den på nyckeln (SPEC-7.4.4). Är den borta
-ser alla som varit där förut sidan utan rättigheter, och det går inte att ta tillbaka. Vill du ha nyckeln
-som en hemlighet hos värden i stället, sätt variabeln `VY_KEY` till 64 hextecken
-(`openssl rand -hex 32`) och spara en kopia. Nyckeln hör aldrig hemma i repot; `.gitignore` och
-`.dockerignore` håller `*.key` utanför.
-
-### Besökarna loggar in med sitt Vy-ID
-
-Det är på från början. En besökare trycker "Logga in", loggar in på `www.vyber.se` om den inte redan är
-det, och kommer tillbaka inloggad. Du ställer inte in något, och sajten ger inga egna konton.
-
-En sida kan också spara upp till 32 KiB per person på sajten, så att det följer med från dator till dator.
-För det behövs en **volym**, som ovan. Utan den loggas besökarna ut när sajten startar om.
-
-Vill du ta en annan tjänsts konton:
-
-1. Sätt variabeln `VY_ID_TRUST` till raden på tjänstens `/.well-known/vy-id`, utan det första ordet:
-
-   ```sh
-   VY_ID_TRUST="www.vyber.se dac89a93feb5b5965d3e0c5d9629d3b85f88605f68eeb579fdd3ee1c7417f581"
-   ```
-
-2. `VY_ID_TRUST=nej` stänger av inloggningen helt.
-
-Loggen säger då att sajten tar tjänstens konton. Hur sidan frågar och sparar står i
-`docs/identitet/README.md`, "Det en sida sparar" och "Konton från en annan tjänst".
-
-### Vad som händer i bygget
-
-| Steg | Vad | Hur länge |
-| --- | --- | --- |
-| `verktyg` | hämtar Vy vid commiten i `ARG VY` och bygger `vy-dev` och webbvisningen | länge första gången, sedan ur cachen |
-| `sida` | `vy-dev build`: bygger modulen, kontrollerar ABI:t och manifestet, provkör den mot tidsbudgeten | någon minut |
-| det som körs | `vy-dev host`: signerar sidan med utgivarens nyckel, skriver in sajtens adress om sidan talar med sin egen server, och serverar den | direkt |
-
-Har projektet en regelmodul i `room/` (spel med flera spelare, `docs/multiplayer/README.md`) bygger `vy-dev
-build` den med, och sidan får sina rum. Så är det i det spel `vy-dev new <namn> --game` ger.
-
-### En nyare Vy
-
-SDK:t i mappen `vy/` och verktygen i `Dockerfile` (`ARG VY=…`) är samma commit. `vy-dev upgrade` byter
-båda på en gång. En sida som behöver en ABI-version som ingen släppt klient har visas i webbläsaren, av
-din egen sajts webbvisning, men i en släppt VyberWeb visas bara dess reservtext (SPEC-4.3.3).
-
-### Prova på den egna datorn
-
-Det behövs inte, men med Docker går det:
-
-```sh
-docker build -t min-sida . && docker run -p 8080:8080 min-sida
-```
-
-Sidan finns då på <http://localhost:8080/webb/min-sida>. Med Rust i stället för Docker är `vy-dev serve`
-snabbare: den bygger om vid varje ändring (`docs/DEVELOPING.md`).
-
-
-# Del 13: Grafikmotorn: allt en 3D-scen kan ha
+# Del 12: Grafikmotorn: allt en 3D-scen kan ha
 
 ## Grafikmotorn: allt en 3D-scen kan ha
 
 3D-lagret är den del av klienten som ritar en värld: modeller, ljus, skuggor, väder, vatten och det
 som lyser. En sida säger i varje bild vad som finns och hur det ska se ut, och klienten ritar det med
 grafikkortet. Den här sidan är registret över delarna: vad var och en gör, värden att börja med, och ett
-exempel som har allt. Hur man gör ett helt spel av det står i `docs/3d-lager/SPEL.md` (i handboken: del 14), och hur man får in
+exempel som har allt. Hur man gör ett helt spel av det står i `docs/3d-lager/SPEL.md` (i handboken: del 13), och hur man får in
 modeller i `docs/SDK.md` ("Matte, platser, former och figurer").
 
 **Manifestet.** En sida som använder allt det här skriver `"abi": "1.9"` och ber om mer minne än mallens 2 MB:
@@ -3670,8 +3561,8 @@ modeller i `docs/SDK.md` ("Matte, platser, former och figurer").
 för låg.
 
 **Vad som är låst.** `scene` och `mesh` finns från ABI 1.1, och `look`, `light` och `glass` från 1.5.
-Resten är ABI 1.6 och 1.9, som är under arbete: ingen släppt klient har dem, men webbvisningen på en egen
-sajt och provbygget för Windows har dem.
+Resten är ABI 1.6 och 1.9. Allt är låst och ändras inte: VyberWeb har det från v0.9.0, och webbvisningen på en
+egen sajt har det.
 
 ### Delarna, i den ordning de måste komma
 
@@ -3983,7 +3874,7 @@ utan grafikkort, bara långsammare. Kör det efter varje ändring av utseendet, 
 fel mitt i lagret ger en bild som ser hel ut men saknar allt som skulle ha kommit efter.
 
 
-# Del 14: Ett tecknat 3D-spel från början till slut
+# Del 13: Ett tecknat 3D-spel från början till slut
 
 ## Ett tecknat 3D-spel från början till slut
 
@@ -3991,9 +3882,9 @@ Så bygger du ett spel som Kullen: från en modell i en fil till en strid som g�
 Guiden är skriven för den som redan har gjort en sida med `docs/SDK.md`, människa eller maskin, och pekar
 in i Kullen (`modules/kulle`), som är ett helt spel och går att kopiera ifrån.
 
-**ABI 1.9 är under arbete.** Ingen klient med den är släppt, och det som står här kan ändras tills
-bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless. Vad varje
-del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 13).
+**ABI 1.9 och 1.10** har VyberWeb från v0.9.0. Webbvisningen på en egen sajt har dem, och `vy-cli` ritar allt
+utan fönster. Vad varje
+del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 12).
 
 **Manifestet** säger `"abi": "1.9"` och `"memory_max": 128` (8 MB; en enhet är 64 KB). Mallen har `1.0` och 2 MB,
 som är för lite för en värld med figurer.
@@ -4257,14 +4148,14 @@ per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värl
 5. `Role::Image` på hela sidan beskriver scenen för den som inte ser den.
 
 
-# Del 15: ABI 1.6 (under arbete)
+# Del 14: ABI 1.6: hur ljuset faller
 
 ## Vy ABI 1.6 – tillägg till 1.5
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.6`; testet \
 `spec_i_1_1_abi_1_6_listing` i `vy-cli` fallerar när filen avviker från \
 konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.5.md` gäller oförändrat; det \
-här är det 1.6 lägger till. ABI 1.6 är under arbete (SPEC bilaga I). Normativ \
+här är det 1.6 lägger till. ABI 1.6 är fryst sedan v0.9.0 (SPEC-I.1.2). Normativ \
 text står i `SPEC.md` bilaga I; detta är registret.
 
 - ABI-version: 1.6 (`abi_version()` returnerar 106; `vy_init` får `abi_minor` 6).
@@ -4300,14 +4191,14 @@ text står i `SPEC.md` bilaga I; detta är registret.
 | skuggan i vrår och strålarna | 16 punkter i 16 vridningar (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5), 32 steg | SPEC-I.3.2, SPEC-I.3.7 |
 
 
-# Del 16: ABI 1.7 (under arbete): Brev
+# Del 15: ABI 1.7: Brev
 
 ## Vy ABI 1.7 – tillägg till 1.6
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.7`; testet \
 `spec_j_1_1_abi_1_7_listing` i `vy-cli` fallerar när filen avviker från \
 konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.6.md` gäller oförändrat; det \
-här är det 1.7 lägger till. ABI 1.7 är under arbete (SPEC bilaga J). Normativ \
+här är det 1.7 lägger till. ABI 1.7 är fryst sedan v0.9.0 (SPEC-J.1.2). Normativ \
 text står i `SPEC.md` bilaga J; detta är registret.
 
 - ABI-version: 1.7 (`abi_version()` returnerar 107; `vy_init` får `abi_minor` 7).
@@ -4341,21 +4232,21 @@ text står i `SPEC.md` bilaga J; detta är registret.
 | `msg_seal`: mottagaren | 1 och ett nyckelpaket med längden i 2 byte, eller 2 och en session (16 byte) | SPEC-J.2.3 |
 | `msg_seal` och `msg_open`: nyttolastens art | 1 byte: 0 text, 1 sidans data | SPEC-J.2.3 |
 | `msg_seal`: texten, och allt `msg_seal` läser | högst 32768 byte, högst 40960 byte | SPEC-J.2.3 |
-| `msg_open`: kuvertet | 1–34322 byte | SPEC-J.2.4 |
+| `msg_open`: kuvertet | 1–40960 byte | SPEC-J.2.4 |
 | lägen i svaret från `msg_open` | 0 skrivit till, 1 förfrågan, 2 ny nyckel eller enhet | SPEC-J.2.4 |
 | begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |
 | begäranden per minut | 600 | SPEC-J.2.6 |
 | tryckets fönster när klienten behöver fråga | 1000 ms | SPEC-J.2.2, SPEC-J.2.3 |
 
 
-# Del 17: ABI 1.8 (under arbete): förseglad text
+# Del 16: ABI 1.8: förseglad text
 
 ## Vy ABI 1.8 – tillägg till 1.7
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.8`; testet \
 `spec_k_1_2_bilaga_k_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \
 avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.7.md` gäller \
-oförändrat; det här är det 1.8 lägger till. ABI 1.8 är under arbete (SPEC bilaga K). \
+oförändrat; det här är det 1.8 lägger till. ABI 1.8 är fryst sedan v0.9.0 (SPEC-K.1.2). \
 Normativ text står i `SPEC.md` bilaga K; detta är registret.
 
 - ABI-version: 1.8 (`abi_version()` returnerar 108; `vy_init` får `abi_minor` 8).
@@ -4397,7 +4288,7 @@ Normativ text står i `SPEC.md` bilaga K; detta är registret.
 | Gräns | Värde | Regel |
 | --- | --- | --- |
 | brev, samtal och text i en instans | högst 4096 brev, 64 samtal och 16 MiB | SPEC-K.2.2 |
-| `msg_hold`: kuvertet | 1–34322 byte | SPEC-K.2.3 |
+| `msg_hold`: kuvertet | 1–40960 byte | SPEC-K.2.3 |
 | de fasta stilarna (`look` 0–3) | rollen `ui`, vikten 400, 14, 16, 20, 24 logiska pixlar | SPEC-K.2.4 |
 | `msg_measure`: bredden | 192–16384 logiska pixlar, avrundad nedåt till 64 | SPEC-K.2.4 |
 | par av bredd och stil per brev | högst 4 | SPEC-K.2.4 |
@@ -4407,14 +4298,14 @@ Normativ text står i `SPEC.md` bilaga K; detta är registret.
 | begäranden | högst 16 som väntar och 600 i minuten, med bilaga J:s | SPEC-K.2.14 |
 
 
-# Del 18: ABI 1.9 (under arbete): figurer, många av dem, och handkontroll
+# Del 17: ABI 1.9: figurer, många av dem, och handkontroll
 
 ## Vy ABI 1.9 – tillägg till 1.8
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.9`; testet \
 `spec_l_1_2_bilaga_l_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \
 avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.8.md` gäller \
-oförändrat; det här är det 1.9 lägger till. ABI 1.9 är under arbete (SPEC bilaga L). \
+oförändrat; det här är det 1.9 lägger till. ABI 1.9 är fryst sedan v0.9.0 (SPEC-L.1.2). \
 Normativ text står i `SPEC.md` bilaga L; detta är registret.
 
 - ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
@@ -4506,11 +4397,11 @@ En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägr
 | `dl_trail`: det den läser | 20 byte (image: i32; tint[3]: f32; flags: i32; count × point) och 20 per punkt: x, y, z, width: f32; r, g, b, a: u8 | SPEC-L.4.2 |
 | gnistor och punkter | 1–16384 gnistor i en `SPARKS`, i ett rutnät om 1–16 rutor per sida; 2–256 punkter i en `TRAIL` | SPEC-L.4.1, SPEC-L.4.2 |
 | `SPARKS` och `TRAIL` i en lista | högst 65536 gnistor; var och en räknas som en `MESH` med 2 trianglar och 4 hörn per gnista och 2 · (count − 1) trianglar och 2 · count hörn per band | SPEC-L.4.3 |
-| `dl_toon`: det den läser | 48 byte: bands: i32; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32; `bands` 0–4; högst en `TOON` i en lista, efter dess `LOOK` | SPEC-L.6.1, SPEC-L.6.2 |
-| `dl_focus`: det den läser | 20 byte: distance, sharp, range, blur: f32; size: i32; `size` 1–4; högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON` | SPEC-L.8.1, SPEC-L.8.2 |
-| `dl_rim`: det den läser | 12 byte: image: i32; strength, width: f32; högst 64 `RIM` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.10.1, SPEC-L.10.2 |
-| `dl_air`: det den läser | 8 byte: base, falloff: f32; högst en `AIR` i en lista, efter dess `LOOK` | SPEC-L.12.1, SPEC-L.12.2 |
-| `dl_water`: det den läser | 128 byte: m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32; högst 16 `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en räknad som en `MESH` | SPEC-L.14.1, SPEC-L.14.2 |
+| `dl_toon`: det den läser | 48 byte: bands: i32; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32; `bands` 0–4, `soft` 0–0,25, `shadow` 0–2, `flat` 0–1, `ink` 0–4, `ink_rgb` 0–1, `edge` 0,001–1, `crease` 0–180; högst en `TOON` i en lista, efter dess `LOOK` | SPEC-L.6.1, SPEC-L.6.2 |
+| `dl_focus`: det den läser | 20 byte: distance, sharp, range, blur: f32; size: i32; `distance` och `sharp` 0–1000000, `range` 0,001–1000000, `blur` 0–1, `size` 1–4; högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON` | SPEC-L.8.1, SPEC-L.8.2 |
+| `dl_rim`: det den läser | 12 byte: image: i32; strength, width: f32; `strength` 0–16, `width` 0,01–1; högst 64 `RIM` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.10.1, SPEC-L.10.2 |
+| `dl_air`: det den läser | 8 byte: base, falloff: f32; `base` ±1048576, `falloff` 0,001–1048576; högst en `AIR` i en lista, efter dess `LOOK` | SPEC-L.12.1, SPEC-L.12.2 |
+| `dl_water`: det den läser | 128 byte: m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32; `m` och `time` ±1048576, `colour` 0–4, `angle` ±1000, `length` 0,01–100000, `height` 0–1000, `speed` ±100000; högst 16 `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en räknad som en `MESH` | SPEC-L.14.1, SPEC-L.14.2 |
 | `dl_many`: det den läser | 12 + 60 · count byte: image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32); count 1–4096, högst 65536 instanser i en lista, var och en räknad med modellens trianglar och hörn; `flags` som `dl_mesh`, och 8 `utan linjer` | SPEC-L.16.1, SPEC-L.16.2, SPEC-L.17.2 |
 | `dl_matter`: det den läser | 12 byte: image, map: i32; glow: f32; `glow` 0–64; högst 64 `MATTER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.18.1, SPEC-L.18.2 |
 | `dl_cut`: det den tar | bildens nummer och `edge` 0.01–1, inget minne; högst 64 `CUT` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.20.1, SPEC-L.20.2 |
@@ -4523,14 +4414,14 @@ En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägr
 | `dl_picture`: det den tar | det `dl_sprite` tar med en färg `0xRRGGBBAA` i stället för `flags`; filtret når högst 4 källpixlar från målpixelns mitt | SPEC-L.34.2, SPEC-L.35.2, SPEC-L.35.4 |
 
 
-# Del 19: ABI 1.10 (under arbete): ljud i rymden
+# Del 18: ABI 1.10: ljud i rymden
 
 ## Vy ABI 1.10 – tillägg till 1.9
 
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.10`; testet \
 `spec_m_1_2_bilaga_m_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \
 avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.9.md` gäller \
-oförändrat; det här är det 1.10 lägger till. ABI 1.10 är under arbete (SPEC bilaga M). \
+oförändrat; det här är det 1.10 lägger till. ABI 1.10 är fryst sedan v0.9.0 (SPEC-M.1.2). \
 Normativ text står i `SPEC.md` bilaga M; detta är registret.
 
 - ABI-version: 1.10 (`abi_version()` returnerar 110; `vy_init` får `abi_minor` 10).
@@ -4548,10 +4439,118 @@ Normativ text står i `SPEC.md` bilaga M; detta är registret.
 
 | Gräns | Värde | Regel |
 | --- | --- | --- |
-| `snd_scene`: det den läser | 40 byte och 64 per röst | SPEC-M.3.1 |
+| `snd_scene`: det den läser | 40 byte och 64 per röst; fälten och deras värden står i tabellerna i M.3 | SPEC-M.3.1 |
 | röster i en lista | 0–256; högst 64 hörs samtidigt | SPEC-M.3.2, SPEC-M.3.7 |
 | listor mellan två frames | 8 | SPEC-M.3.2 |
 | en slinga | minst 64 prover | SPEC-M.3.1 |
 | ekots längd | 0–10000 ms | SPEC-M.3.1 |
 | platser, riktningar och avstånd | belopp högst 1048576; `near` minst 0.015625 | SPEC-M.3.1 |
 | levande ljud, med dem ur paketet | 256 | SPEC-M.2.2 |
+
+
+# Del 19: En egen sajt på Railway
+
+## En egen sajt för en Vy-sida: ett repo och Railway
+
+För den som vill bygga en sida eller ett spel för Vy och få ut det på nätet, utan att installera något
+på den egna datorn. Det enda som behövs är ett konto på GitHub och ett på Railway. En annan värd som
+bygger en `Dockerfile` går lika bra.
+
+Ett projekt som `vy-dev new` skriver, eller en kopia av [`mall/`](../mall), har allt i sig: sidan
+(`src/lib.rs`, `manifest.json`), reglerna för den som bygger den (`CLAUDE.md`), och en `Dockerfile` som
+hämtar Vy:s verktyg, bygger sidan, kontrollerar den och kör den som en sajt.
+
+### Kom igång
+
+1. **Repot.** Skapa ett tomt repo på GitHub och lägg innehållet i `mall/` i det. Bygger du med Claude
+   räcker det att be om det, om din Claude kan skriva i repot (Claude Code på webben, eller Claude med
+   GitHub kopplat):
+
+   > Hämta mappen `mall/` ur https://github.com/hammandevab/vy till det här repot. Läs `CLAUDE.md` i
+   > den, byt namn på sidan till `<namn>` och bygg sedan `<det du vill ha>`.
+
+   Namnet står på två ställen: `name` i `Cargo.toml` och överallt där `min-sida` står i `Dockerfile`.
+
+   **Ska det bli ett spel** tar du [`mall-spel/`](../mall-spel) i stället. Det är ett helt litet 3D-spel med rum
+   för fyra, och Claude ändrar det till ditt. Där heter sidan `mitt-spel`, och namnet står i tre `Cargo.toml`,
+   i `Dockerfile` och i `CLAUDE.md`.
+2. **Railway.** *New Project → Deploy from GitHub repo*, och välj repot. Railway hittar `Dockerfile`
+   själv. Första bygget tar längst tid, för då byggs Vy:s verktyg; de ligger sedan kvar i cachen.
+3. **Adressen.** I tjänstens *Settings → Networking*: *Generate Domain*. Sidan finns på
+   - `https://<adressen>/webb/<namn>` i en vanlig webbläsare, och
+   - `vy://<adressen>/<namn>` i VyberWeb.
+4. **Ändra.** Varje push till huvudgrenen bygger om och byter sidan. Går bygget inte igenom ligger den
+   förra versionen kvar, och felet står i Railways bygglogg.
+
+Inga variabler, ingen nyckel och ingen volym behövs för det här.
+
+### Vad en sida får på en adress från Railway
+
+Vy visar vem som har gett ut en sida genom en post i DNS för domänen (SPEC-7.4.5). På en adress som
+slutar på `up.railway.app` kan ingen lägga en sådan post. VyberWeb visar därför sidan som "utgivaren är
+inte bekräftad" (SPEC-7.4.7): den körs, och frågar innan den når sin egen server, men den får inte spara
+något på besökarens dator.
+
+Med en egen domän försvinner det.
+
+1. Lägg till en **volym** på tjänsten, med valfri monteringsväg (till exempel `/data`). Vid nästa start
+   skapar sajten utgivarens nyckel där (`vy/signing.key`) och behåller den.
+2. Lägg till domänen i *Settings → Networking → Custom Domain*, och sätt variabeln `VY_HOST_NAME` till
+   den.
+3. I tjänstens logg står nu en rad för DNS, `_vy.<domänen>. IN TXT "v=vy1; k=…"`. Lägg in den hos den
+   som har domänens DNS. Samma rad finns på `https://<domänen>/.well-known/vy-dns`.
+
+**Behåll volymen.** Den som har besökt sidan en gång känner igen den på nyckeln (SPEC-7.4.4). Är den borta
+ser alla som varit där förut sidan utan rättigheter, och det går inte att ta tillbaka. Vill du ha nyckeln
+som en hemlighet hos värden i stället, sätt variabeln `VY_KEY` till 64 hextecken
+(`openssl rand -hex 32`) och spara en kopia. Nyckeln hör aldrig hemma i repot; `.gitignore` och
+`.dockerignore` håller `*.key` utanför.
+
+### Besökarna loggar in med sitt Vy-ID
+
+Det är på från början. En besökare trycker "Logga in", loggar in på `www.vyber.se` om den inte redan är
+det, och kommer tillbaka inloggad. Du ställer inte in något, och sajten ger inga egna konton.
+
+En sida kan också spara upp till 32 KiB per person på sajten, så att det följer med från dator till dator.
+För det behövs en **volym**, som ovan. Utan den loggas besökarna ut när sajten startar om.
+
+Vill du ta en annan tjänsts konton:
+
+1. Sätt variabeln `VY_ID_TRUST` till raden på tjänstens `/.well-known/vy-id`, utan det första ordet:
+
+   ```sh
+   VY_ID_TRUST="www.vyber.se dac89a93feb5b5965d3e0c5d9629d3b85f88605f68eeb579fdd3ee1c7417f581"
+   ```
+
+2. `VY_ID_TRUST=nej` stänger av inloggningen helt.
+
+Loggen säger då att sajten tar tjänstens konton. Hur sidan frågar och sparar står i
+`docs/identitet/README.md`, "Det en sida sparar" och "Konton från en annan tjänst".
+
+### Vad som händer i bygget
+
+| Steg | Vad | Hur länge |
+| --- | --- | --- |
+| `verktyg` | hämtar Vy vid commiten i `ARG VY` och bygger `vy-dev` och webbvisningen | länge första gången, sedan ur cachen |
+| `sida` | `vy-dev build`: bygger modulen, kontrollerar ABI:t och manifestet, provkör den mot tidsbudgeten | någon minut |
+| det som körs | `vy-dev host`: signerar sidan med utgivarens nyckel, skriver in sajtens adress om sidan talar med sin egen server, och serverar den | direkt |
+
+Har projektet en regelmodul i `room/` (spel med flera spelare, `docs/multiplayer/README.md`) bygger `vy-dev
+build` den med, och sidan får sina rum. Så är det i det spel `vy-dev new <namn> --game` ger.
+
+### En nyare Vy
+
+SDK:t i mappen `vy/` och verktygen i `Dockerfile` (`ARG VY=…`) är samma commit. `vy-dev upgrade` byter
+båda på en gång. En sida som behöver en ABI-version som ingen släppt klient har visas i webbläsaren, av
+din egen sajts webbvisning, men i en släppt VyberWeb visas bara dess reservtext (SPEC-4.3.3).
+
+### Prova på den egna datorn
+
+Det behövs inte, men med Docker går det:
+
+```sh
+docker build -t min-sida . && docker run -p 8080:8080 min-sida
+```
+
+Sidan finns då på <http://localhost:8080/webb/min-sida>. Med Rust i stället för Docker är `vy-dev serve`
+snabbare: den bygger om vid varje ändring (`docs/DEVELOPING.md`).

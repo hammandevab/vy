@@ -1,11 +1,10 @@
-**Vilken handbok ska du ha?** Det finns två, och de har samma elva delar först.
+**Vilken handbok ska du ha?** Det finns två, och de har samma arton delar först, med allt som är låst
+(ABI 1.0–1.10): figurer med skelett, många saker i en ritning, vatten, väder och tecknat ljus, ljud med plats och
+musik i lager. Del 12 är registret över allt en 3D-scen kan ha, och del 13 visar hur det blir ett spel.
 
-- **BYGGHANDBOK.md** har det som är låst (ABI 1.0–1.5). En sida för ABI 1.0–1.4 går att visa i den
-  senaste släppta VyberWeb, v0.7.0, och 1.5 från v0.8.0, som inte är släppt än.
-- **Den här** har dessutom det som är under arbete (ABI 1.6–1.10): figurer med skelett, många saker i
-  en ritning, vatten, väder och tecknat ljus, ljud med plats och musik i lager. Välj den när sidan ska
-  ligga på en egen sajt (del 12), där en vanlig webbläsare visar den. Del 13 är registret över allt en
-  3D-scen kan ha, och del 14 visar hur det blir ett spel.
+- **BYGGHANDBOK.md** är för en sida som ska visas i VyberWeb.
+- **Den här** har dessutom vägen med en egen sajt (del 19), där en vanlig webbläsare visar sidan. Den
+  får också det som är under arbete, när något är det. I dag är inget det.
 
 Tre saker följer med det nyaste:
 
@@ -14,8 +13,8 @@ Tre saker följer med det nyaste:
   den commit den ligger på. Läs därför den som hör till ditt projekt:
   `https://github.com/hammandevab/vy/blob/<commit>/docs/BYGGHANDBOK-NY.md`, med commiten som står i
   `vy/LAS-MIG.md`.
-- **En släppt VyberWeb visar bara sidans reservtext**, tills versionen är låst och släppt. Provbygget av
-  VyberWeb för Windows, som byggs varje gång något ändras, visar den.
+- **VyberWeb måste ha sidans ABI.** En sida för ABI 1.6–1.10 visas från v0.9.0; en äldre VyberWeb visar
+  sidans reservtext, eller att den inte kan läsa sidans manifest.
 - **Webbläsaren har inte riktigt allt.** På en egen sajt når sidan bara sin egen sajt: sina rum och det den
   sparar per konto. Brev (`messaging`) och urklipp finns inte där. Skriv
   alltid en väg med tangenter och mus: alla har ingen handkontroll.
@@ -29,7 +28,7 @@ Avsnittet efter det här beskriver samma arbete med verktygen på den egna dator
    spel: den är ett helt litet 3D-spel med rum för fyra att ändra i. Assistenten måste kunna skriva i
    repot (Claude Code på webben eller Claude med GitHub kopplat). Kan den inte det skriver den hela filer
    här, och människan lägger in dem på GitHub själv: *Add file → Create new file*.
-2. **Railway** bygger repot och ger en adress (del 12, "Kom igång"). Gör det först, med mallen som den är, så
+2. **Railway** bygger repot och ger en adress (del 19, "Kom igång"). Gör det först, med mallen som den är, så
    att ni vet att kedjan håller innan något eget finns i den.
 3. **En sak i taget.** Assistenten ändrar `src/lib.rs`, och manifestet när det behövs, och pushar. Bygget på
    Railway är kontrollen: det kompilerar, prövar ABI:t och manifestet, och provkör sidan i några bilder.

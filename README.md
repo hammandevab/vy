@@ -21,16 +21,16 @@ Ingen behöver fråga om lov, och ingen nyckel eller ägare behövs för att bö
 
 Att publicera på vyber.se utan en egen sajt är byggt men inte påslaget än.
 
-## Status: v0.8.0
+## Status: v0.9.0
 
-Den senaste släppta VyberWeb är v0.7.0, som visar sidor för ABI 1.0–1.4. v0.8.0, med ABI 1.5, är färdig
-men inte släppt. ABI 1.6–1.10 är under arbete. Provbygget för Windows har allt. Webbvisningen på en sajt har
-det mesta: inte Brev, urklipp eller handkontroll, och en sida når där bara sin egen sajt.
+Den senaste släppta VyberWeb är v0.7.0, som visar sidor för ABI 1.0–1.4. v0.9.0, med ABI 1.5–1.10, är nästa.
+Provbygget för Windows har allt. Webbvisningen på en sajt har
+det mesta: inte Brev eller urklipp, och en sida når där bara sin egen sajt.
 
 Klienten (`vy-shell`) hämtar signerade sidor över `vy://`, kör varje flik i en egen sandlådad
 process och ritar med OpenGL i fönstret på Windows och Linux (mjukvara på macOS, och som
 referens och reserv överallt). På Mac är klienten programmet `Vy.app`, för Apple Silicon och
-Intel (`docs/MAC.md`). ABI 1.0, 1.1, 1.2, 1.3, 1.4 och 1.5 är frysta. 1.1 lägger till sprites (`dl_sprite`: en del
+Intel (`docs/MAC.md`). ABI 1.0 till 1.10 är frysta. 1.1 lägger till sprites (`dl_sprite`: en del
 av en bild till en rektangel, med spegling) och ett 3D-lager (modeller, en scen, ljus, skuggor och
 dimma), och finns i klienten från v0.4.0 (`docs/notes/frysning-1.1.md`). 1.2 lägger till
 muslåsning: en sida kan efter ett klick låsa och dölja pekaren och få musens rörelse, och Escape
@@ -40,13 +40,15 @@ låst (`docs/notes/frysning-1.3.md`, från v0.6.0). 1.4 lägger till identitet: 
 klienten intyga för sidans server vem användaren är, efter användarens ja
 (`docs/notes/frysning-1.4.md`, från v0.7.0). 1.5 lägger till ljus och glas i 3D-lagret: en bild i
 linjärt ljus med glöd och tonkurva, punktljus och genomskinliga eller lysande ytor
-(`docs/notes/frysning-1.5.md`, från v0.8.0).
-Under `modules/` finns tjugosex sidor på `vy-sdk`: referenssidorna, Studio, sajtens egna och de större
-(`docs/EXEMPEL.md`), bland dem Kullen, som är det lilla spel man börjar sitt eget från, Brev och
+(`docs/notes/frysning-1.5.md`, från v0.9.0; v0.8.0 släpptes aldrig). 1.6 till 1.10 kom på en gång, med v0.9.0: 3D-lagret i
+full skala (figurer med skelett, tusentals saker, skugga i vrår, vatten, väder och tecknat ljus), handkontroll,
+ljud med plats och musik i lager, och Brev med förseglad text (`docs/notes/frysning-1.6-1.10.md`).
+Under `modules/` finns tjugosju sidor på `vy-sdk`: referenssidorna, Studio, sajtens egna och de större
+(`docs/EXEMPEL.md`), bland dem Kullen, ett litet spel som också finns som mallen man börjar sitt eget från, Brev och
 Arena, ett lagspel i förstaperson för upp till tio, med köp, sju vapen och tre banor, som räknas i
 ett rum på servern (`docs/multiplayer/README.md`; den publika servern ligger på `www.vyber.se` med nyckeln i DNS,
 och från en adress utan nyckel i DNS frågar klienten först om sidan får nå sin server, SPEC-7.4.7);
-`conformance` jämför 252 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
+`conformance` jämför 254 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).
 Vad v0.4.1 har som v0.4.0 saknar, och vad som inte är prövat: `docs/notes/v0.4.1.md`

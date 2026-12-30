@@ -23,9 +23,8 @@ Resten av mappen
 ----------------
 
 Det här är inte en release. Det är ett provbygge, och det byggs om varje gång
-något ändras i projektet. Arena kräver ABI 1.6, som är under arbete och inte
-finns i någon släppt klient: den går bara att spela med ett provbygge som det
-här. Hopp 3D använder ABI 1.1 (3D-lagret), som finns i den släppta
+något ändras i projektet. Arena kräver ABI 1.6, som finns i
+VyberWeb från version 0.9.0. Hopp 3D använder ABI 1.1 (3D-lagret), som finns i den släppta
 klienten från version 0.4.0, och sidan Intyg ABI 1.4 (Vy-ID), som finns
 från version 0.7.0.
 
@@ -200,7 +199,7 @@ Brev
 ----
 Brev skickar brev mellan två Vy-ID, förseglade av VyberWeb och inte av sidan. Det
 är ett prov: skriv inget hemligt, Brev är inte granskat av någon kryptograf
-än. Brev kräver ABI 1.8, som bara finns i provbygget. Sidan ser aldrig
+än. Brev kräver ABI 1.8, som finns från version 0.9.0. Sidan ser aldrig
 texten: VyberWeb öppnar och ritar breven, och du skriver i VyberWebs eget fält.
 
 Dubbelklicka på "Brev - person 1.cmd" och sedan på "Brev - person 2.cmd".

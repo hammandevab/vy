@@ -3,7 +3,7 @@
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.8`; testet \
 `spec_k_1_2_bilaga_k_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \
 avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.7.md` gäller \
-oförändrat; det här är det 1.8 lägger till. ABI 1.8 är under arbete (SPEC bilaga K). \
+oförändrat; det här är det 1.8 lägger till. ABI 1.8 är fryst sedan v0.9.0 (SPEC-K.1.2). \
 Normativ text står i `SPEC.md` bilaga K; detta är registret.
 
 - ABI-version: 1.8 (`abi_version()` returnerar 108; `vy_init` får `abi_minor` 8).
@@ -45,7 +45,7 @@ Normativ text står i `SPEC.md` bilaga K; detta är registret.
 | Gräns | Värde | Regel |
 | --- | --- | --- |
 | brev, samtal och text i en instans | högst 4096 brev, 64 samtal och 16 MiB | SPEC-K.2.2 |
-| `msg_hold`: kuvertet | 1–34322 byte | SPEC-K.2.3 |
+| `msg_hold`: kuvertet | 1–40960 byte | SPEC-K.2.3 |
 | de fasta stilarna (`look` 0–3) | rollen `ui`, vikten 400, 14, 16, 20, 24 logiska pixlar | SPEC-K.2.4 |
 | `msg_measure`: bredden | 192–16384 logiska pixlar, avrundad nedåt till 64 | SPEC-K.2.4 |
 | par av bredd och stil per brev | högst 4 | SPEC-K.2.4 |

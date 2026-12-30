@@ -1735,26 +1735,26 @@ dependencies = [
 
 [[package]]
 name = "vy-abi"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-dl"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
 ]
 
 [[package]]
 name = "vy-gles"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-pace"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-render"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "cosmic-text",
  "image-webp",
@@ -1769,7 +1769,7 @@ dependencies = [
 
 [[package]]
 name = "vy-text"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "cosmic-text",
  "unicode-script",

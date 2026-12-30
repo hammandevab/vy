@@ -9,7 +9,7 @@ description = "A Vy page"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Vy's SDK, in the project itself (vy-dev 0.8.0); `vy-dev upgrade` brings a newer one.
+# Vy's SDK, in the project itself (vy-dev 0.9.0); `vy-dev upgrade` brings a newer one.
 vy-sdk = { path = "vy/vy-sdk" }
 
 # The wasm32 release profile of the reference pages: small, no unwinding.

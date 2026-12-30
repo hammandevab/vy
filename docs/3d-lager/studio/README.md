@@ -79,6 +79,9 @@ En sida som vill ha förbakat ljus lägger det i hörnens färg, som i dag.
 
 ## Bilaga L: ABI 1.9, förslaget
 
+> Bilagan är fryst sedan v0.9.0 (`docs/notes/frysning-1.6-1.10.md`), och det är den i `SPEC.md` som gäller. Det här
+> är förslaget som det såg ut.
+
 Allt i tabellen som behöver ABI:t samlas i en bilaga, L, för ABI 1.9. Steg 1 skriver L.1 och L.2
 i `SPEC.md` med statusraden "ABI 1.9 under arbete (bilaga L)", som för bilaga I–K; varje senare
 steg lägger sin del i bilagan med ett eget `spec:`-commit medan den är under arbete. Ägaren fryser

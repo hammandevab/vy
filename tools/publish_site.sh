@@ -22,10 +22,12 @@
 # conformance/manifests/studio.json is skipped: Studio is local-only. It talks
 # to the dev API of a running `vy-dev serve` on loopback, which `vy-dev` serves
 # itself with the run's origin and key patched in (docs/DEVELOPING.md); it is
-# not part of the public site.
+# not part of the public site. conformance/manifests/kulle.json is skipped too: it
+# is the small game `vy-dev new --game` writes, and the site has the big one,
+# with the same rules, as `kullen`.
 #
 # A draft whose page needs an ABI that no released client has is skipped too
-# (`released` below; today Arena, which needs 1.6). It joins the site with the
+# (`released` below; today none is). It joins the site with the
 # release that carries its ABI.
 #
 # Unless the draft is named in VY_SITE_AHEAD (names separated by spaces): the
@@ -58,8 +60,9 @@ usage() {
 
 # The ABI versions a released client has: 1.1 since v0.4.0 (SPEC-D.1.2), 1.2
 # since v0.5.0 (SPEC-E.1.2), 1.3 since v0.6.0 (SPEC-F.1.2), 1.4 since v0.7.0
-# (SPEC-G.1.2).
-released=" 1.0 1.1 1.2 1.3 1.4 1.5 "
+# (SPEC-G.1.2), 1.5 since v0.8.0 (SPEC-H.1.2) and 1.6 to 1.10 since v0.9.0
+# (SPEC-I.1.2 to SPEC-M.1.2).
+released=" 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 1.10 "
 
 # The names of the drafts this run publishes, one per line in the order they
 # are published; on stderr, which are left out for their ABI.
@@ -67,8 +70,8 @@ site_names() {
   local ahead=" ${VY_SITE_AHEAD:-} " named=" " draft name abi
   for draft in conformance/manifests/*.json; do
     name=$(basename "$draft" .json)
-    # Local-only, see the header.
-    [ "$name" = studio ] && continue
+    # Local-only, and the template's game: see the header.
+    case "$name" in studio | kulle) continue ;; esac
     abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p')
     case "$released" in
       *" $abi "*) ;;
@@ -109,6 +112,8 @@ preview_frames() {
     # seven: at frame 6 the arena is there, and the page has not yet been
     # told that there is no server to reach when a preview is drawn.
     arena) echo 6 ;;
+    # Kullen lays its hill and wood while it loads, a thing a frame.
+    kullen) echo 200 ;;
     *) echo 1 ;;
   esac
 }

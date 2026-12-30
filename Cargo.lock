@@ -3383,7 +3383,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vy-3dfall"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
  "vy-dl",
@@ -3392,11 +3392,11 @@ dependencies = [
 
 [[package]]
 name = "vy-abi"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-audio"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "libc",
  "vy-abi",
@@ -3405,7 +3405,7 @@ dependencies = [
 
 [[package]]
 name = "vy-brev"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "curve25519-dalek",
  "ed25519-dalek",
@@ -3417,7 +3417,7 @@ dependencies = [
 
 [[package]]
 name = "vy-bygg"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "getrandom 0.2.17",
  "libc",
@@ -3434,7 +3434,7 @@ dependencies = [
 
 [[package]]
 name = "vy-cli"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "png",
@@ -3457,7 +3457,7 @@ dependencies = [
 
 [[package]]
 name = "vy-dev"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "getrandom 0.2.17",
@@ -3479,25 +3479,25 @@ dependencies = [
 
 [[package]]
 name = "vy-dl"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
 ]
 
 [[package]]
 name = "vy-gles"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "glow",
 ]
 
 [[package]]
 name = "vy-glsl"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-grants"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
  "vy-manifest",
@@ -3505,7 +3505,7 @@ dependencies = [
 
 [[package]]
 name = "vy-id"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "argon2",
  "ed25519-dalek",
@@ -3519,7 +3519,7 @@ dependencies = [
 
 [[package]]
 name = "vy-ipc"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
  "vy-dl",
@@ -3530,14 +3530,14 @@ dependencies = [
 
 [[package]]
 name = "vy-keys"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
 ]
 
 [[package]]
 name = "vy-manifest"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "ed25519-dalek",
  "minicbor",
@@ -3552,11 +3552,11 @@ dependencies = [
 
 [[package]]
 name = "vy-pace"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-pad"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
  "windows-sys 0.61.2",
@@ -3564,7 +3564,7 @@ dependencies = [
 
 [[package]]
 name = "vy-proto"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "getrandom 0.2.17",
  "minicbor",
@@ -3578,7 +3578,7 @@ dependencies = [
 
 [[package]]
 name = "vy-prov"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "accesskit",
  "vy-abi",
@@ -3596,7 +3596,7 @@ dependencies = [
 
 [[package]]
 name = "vy-publish"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "getrandom 0.2.17",
  "vy-abi",
@@ -3607,7 +3607,7 @@ dependencies = [
 
 [[package]]
 name = "vy-render"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "cosmic-text",
  "image-webp",
@@ -3623,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "vy-room"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "arena-rules",
  "wasmtime",
@@ -3632,11 +3632,11 @@ dependencies = [
 
 [[package]]
 name = "vy-rules"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-runtime"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "crc32fast",
  "libc",
@@ -3652,7 +3652,7 @@ dependencies = [
 
 [[package]]
 name = "vy-sandbox"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -3660,7 +3660,7 @@ dependencies = [
 
 [[package]]
 name = "vy-sdk"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
  "vy-rules",
@@ -3668,7 +3668,7 @@ dependencies = [
 
 [[package]]
 name = "vy-sealed"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
  "vy-dl",
@@ -3678,7 +3678,7 @@ dependencies = [
 
 [[package]]
 name = "vy-serve"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "arena-rules",
  "getrandom 0.2.17",
@@ -3700,7 +3700,7 @@ dependencies = [
 
 [[package]]
 name = "vy-shell"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3733,7 +3733,7 @@ dependencies = [
 
 [[package]]
 name = "vy-text"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "cosmic-text",
  "unicode-script",

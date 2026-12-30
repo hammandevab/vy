@@ -73,17 +73,6 @@ pub const PARTS: &[Part] = &[
         include_str!("../../../docs/SPEL.md"),
         &[],
     ),
-];
-
-/// What the newest edition has besides ([`newest`]): the way with a site of
-/// one's own, which shows a page in a browser whatever ABI it is built for,
-/// and the listings of the versions under work.
-pub const NEWEST: &[Part] = &[
-    (
-        "En egen sajt på Railway",
-        include_str!("../../../docs/RAILWAY.md"),
-        &[],
-    ),
     (
         "Grafikmotorn: allt en 3D-scen kan ha",
         include_str!("../../../docs/3d-lager/MOTORN.md"),
@@ -95,38 +84,54 @@ pub const NEWEST: &[Part] = &[
         &[],
     ),
     (
-        "ABI 1.6 (under arbete)",
+        "ABI 1.6: hur ljuset faller",
         include_str!("../../../docs/ABI-1.6.md"),
         &[],
     ),
     (
-        "ABI 1.7 (under arbete): Brev",
+        "ABI 1.7: Brev",
         include_str!("../../../docs/ABI-1.7.md"),
         &[],
     ),
     (
-        "ABI 1.8 (under arbete): förseglad text",
+        "ABI 1.8: förseglad text",
         include_str!("../../../docs/ABI-1.8.md"),
         &[],
     ),
     (
-        "ABI 1.9 (under arbete): figurer, många av dem, och handkontroll",
+        "ABI 1.9: figurer, många av dem, och handkontroll",
         include_str!("../../../docs/ABI-1.9.md"),
         &[],
     ),
     (
-        "ABI 1.10 (under arbete): ljud i rymden",
+        "ABI 1.10: ljud i rymden",
         include_str!("../../../docs/ABI-1.10.md"),
         &[],
     ),
 ];
 
+/// What the newest edition has besides ([`newest`]): the way with a site of
+/// one's own, which shows a page in a browser whatever ABI it is built for,
+/// and, when a version is under work, its listing.
+pub const NEWEST: &[Part] = &[(
+    "En egen sajt på Railway",
+    include_str!("../../../docs/RAILWAY.md"),
+    &[],
+)];
+
 /// The ABI versions under work (`SPEC.md`'s status line): a section whose
 /// heading names one is left out wherever it stands, for a page built
 /// after it would be refused by every client released (granskning 0098,
 /// fynd 1). When one is frozen, its listing comes into [`PARTS`] and it
-/// goes from here; `review_0098`'s test holds both to the status line.
-pub const UNDER_WORK: &[&str] = &["1.6", "1.7", "1.8", "1.9", "1.10"];
+/// goes from here; `review_0098`'s test holds both to the status line. Today
+/// none is under work.
+pub const UNDER_WORK: &[&str] = &[];
+
+/// The versions that are frozen, each with its listing in [`PARTS`].
+#[cfg(test)]
+const FROZEN: [&str; 11] = [
+    "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9", "1.10",
+];
 
 /// What comes first: how to use the handbook, and how to work.
 pub const PREFACE: &str = include_str!("handbook_preface.md");
@@ -461,14 +466,11 @@ mod tests {
             kept == h,
             "docs/BYGGHANDBOK-NY.md is not as its parts are: run cargo run -p vy-dev -- handbook --newest --out docs/BYGGHANDBOK-NY.md"
         );
-        for v in ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
-            .iter()
-            .chain(UNDER_WORK)
-        {
+        for v in FROZEN.iter().chain(UNDER_WORK) {
             assert!(h.contains(&format!("\n## Vy ABI {v} ")), "{v}");
         }
         for said in [
-            "### Handkontroll (ABI 1.9, under arbete)",
+            "### Handkontroll (ABI 1.9)",
             "New Project → Deploy from GitHub repo",
             "| `clouds` |",
             "`mall/`",
@@ -509,7 +511,7 @@ mod tests {
     #[test]
     fn the_handbook_has_the_released_abi_and_no_more() {
         let h = handbook();
-        for v in ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"] {
+        for v in FROZEN {
             assert!(h.contains(&format!("\n## Vy ABI {v} ")), "{v}");
         }
         for v in UNDER_WORK {
@@ -525,7 +527,7 @@ mod tests {
         let t = "# A\n## Ljud (ABI 1.3)\nkept\n## Skugga (ABI 1.6)\ngone\n### Under\ngone\n\
                  ## Arena\ngone\n```\n## Arena\n```\n## B\nkept\n";
         assert_eq!(
-            leave_out(t, &["Arena"], UNDER_WORK),
+            leave_out(t, &["Arena"], &["1.6"]),
             "# A\n## Ljud (ABI 1.3)\nkept\n## B\nkept\n"
         );
         assert!(leave_out(t, &["Arena"], &[]).contains("## Skugga (ABI 1.6)\ngone\n### Under"));

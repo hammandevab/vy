@@ -58,7 +58,7 @@ assistent genom vyber.se".
 - Inga egna importer. Bara de som står i ABI-listningarna (delarna som heter något med ABI). `check-abi` fäller allt annat.
 
 **Spel.** Hur ett spel sätts ihop, från världen och tiden till ritningen, ljudet, rummen och
-testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
+testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret: del 12 är registret över allt det kan, och del 13 går från en modell till ett färdigt spel.
 Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). Flera spelare får
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server

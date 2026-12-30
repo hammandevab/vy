@@ -455,9 +455,9 @@ Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft muse
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
 spelaren märkte det inte stängs under fingrarna.
 
-### Ljud i rymden och musik (ABI 1.10, under arbete)
+### Ljud i rymden och musik (ABI 1.10)
 
-ABI 1.10 är under arbete: ingen klient med den är släppt. Den lägger till två saker (SPEC bilaga M).
+ABI 1.10 finns i klienten från v0.9.0. Den lägger till två saker (SPEC bilaga M).
 Klienten spelar QOA-filer direkt ur paketet, i en eller två kanaler, och sidan skickar en **ljudlista**
 i varje frame: vem som lyssnar, var allt är, vad som är i vägen och hur rummet klingar. Resten gör
 klienten. Den lägger varje ljud på sin plats runt huvudet och låter allt glida, så att inget knäpper.
@@ -628,7 +628,7 @@ ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen e
   upplysta pixlar dyrare (SPEC-9.3.3). Ett lager med `LOOK` ritas därför bara med grafikkort i ett
   fönster; utan ett fylls ytan med `clear` och klienten säger att sidan behöver ett grafikkort.
 
-ABI 1.5 finns från v0.8.0, som inte är släppt än (den senaste släppta är v0.7.0). En sida som använder
+ABI 1.5 finns från v0.9.0 (v0.8.0, som frös den, släpptes aldrig). En sida som använder
 den skriver `"abi": "1.5"` i sitt manifest; en äldre klient avvisar sidan innan något körs och visar dess
 reservtext. Arena använder den. Vad varje del av lagret gör, också det som kom efter 1.5, står i
 `docs/3d-lager/MOTORN.md`.
@@ -678,9 +678,9 @@ tunnor.meshes(f)?;
 1,5 % av en frame varje gång den ritas. `vy-dev import modell.glb res --triangles 2000 --name modell-langt`
 gör en grövre variant bredvid den hela, med samma bild. Formen, bildens sömmar och öppna kanter håller.
 
-### Figurer som rör sig, och många av dem (ABI 1.9, under arbete)
+### Figurer som rör sig, och många av dem (ABI 1.9)
 
-ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för Windows har den.
+ABI 1.9 finns i klienten från v0.9.0.
 
 - **`figure::Figure`** är en figur med skelett. `clip("Spring", t, Some("Hips"))` ger en pose ur ett
   klipp, `go` tar figuren dit, helt eller en bit i taget så att ett språng går över i ett hugg utan ryck,
@@ -725,7 +725,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
 `modules/kulle` är ett helt spel gjort så här: figurer, saker, varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
 som går att vinna.
 
-### Målade bilder i alla storlekar (ABI 1.9, under arbete)
+### Målade bilder i alla storlekar (ABI 1.9)
 
 `Frame::image` och `Frame::sprite` tar en källpixel för varje pixel på skärmen. Det är rätt för
 pixelkonst, men en målad ikon blir taggig när den krymps. `Frame::picture` filtrerar i stället, och
@@ -751,7 +751,7 @@ f.picture(Rect::new(x, y, 64.0, 64.0), IKONER, ruta, Color(0x7070_7880))?;
   högst fyra. Den räknas om när dess storlek ändras; en bild som växer varje frame är dyrare för
   klienten än en som står still.
 
-### Handkontroll (ABI 1.9, under arbete)
+### Handkontroll (ABI 1.9)
 
 Kontrollen kommer som en händelse, `Event::Pad(pad)`, med hela sitt läge: knapparna, båda spakarna
 och avtryckarna. Spara den senaste, så vet sidan vad som hålls nere; jämförd med den förra säger den

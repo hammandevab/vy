@@ -3,7 +3,7 @@
 Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.6`; testet \
 `spec_i_1_1_abi_1_6_listing` i `vy-cli` fallerar när filen avviker från \
 konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.5.md` gäller oförändrat; det \
-här är det 1.6 lägger till. ABI 1.6 är under arbete (SPEC bilaga I). Normativ \
+här är det 1.6 lägger till. ABI 1.6 är fryst sedan v0.9.0 (SPEC-I.1.2). Normativ \
 text står i `SPEC.md` bilaga I; detta är registret.
 
 - ABI-version: 1.6 (`abi_version()` returnerar 106; `vy_init` får `abi_minor` 6).

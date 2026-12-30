@@ -1,0 +1,210 @@
+//! What the fight shows besides its figures: the red fan before a guard that
+//! is about to strike, the blade's sweep, sparks and dust where something
+//! struck, and the fire. All of it follows from what the rules tell of, so
+//! nothing is remembered here but the blade's last places.
+
+use alloc::vec::Vec;
+use rules::{Act, Does, What, World as Rules, GUARD_HEW, HEW, LIGHTS, SEATS};
+use vy_sdk::burst::{burst, puffs, spark, Burst};
+use vy_sdk::m3::{Light, Spark, Sparks, Trail, TrailPoint};
+use vy_sdk::math::sin;
+use vy_sdk::prelude::*;
+use vy_sdk::space::{chance, lerp, V3};
+
+use crate::people::People;
+use crate::world::{on, World, EDGE, FAN, RING};
+use crate::SPARK;
+
+const RED: V3 = [2.6, 0.16, 0.08];
+const FIRE: V3 = [9.0, 3.6, 0.9];
+
+/// Where a hero's blade has been this last while.
+#[derive(Default)]
+pub(crate) struct Fx {
+    blades: [Vec<(f32, V3, V3)>; SEATS],
+}
+
+impl Fx {
+    /// A frame: `now` seconds by the page.
+    pub(crate) fn frame(&mut self, w: &Rules, people: &People, now: f32) {
+        for (seat, blade) in self.blades.iter_mut().enumerate() {
+            blade.retain(|b| now - b.0 < 0.14);
+            let h = &w.heroes[seat];
+            // It is seen while the blow is on its way.
+            let swings = h.act == Act::Hews && (0.5 * HEW.warn..HEW.warn + HEW.blow).contains(&h.t);
+            if h.here && swings {
+                blade.push((now, people.blade(seat, 0.35), people.blade(seat, 1.0)));
+            }
+        }
+    }
+
+    /// The lights of it: what the heroes carry, the fire, and a flash where a blow bit.
+    pub(crate) fn lights(&self, w: &Rules, people: &People, now: f32) -> Vec<Light> {
+        let mut out: Vec<Light> = people
+            .lanterns()
+            .zip(0..)
+            .map(|(at, k)| {
+                let flares = 0.88 + 0.12 * sin(9.0 * now + k as f32) * sin(5.7 * now);
+                Light {
+                    at,
+                    color: [1.7, 0.72, 0.20].map(|v| v * flares),
+                    reach: 2.6,
+                }
+            })
+            .collect();
+        let burns = fire(w);
+        if burns > 0.0 {
+            let flares = 0.85 + 0.15 * sin(11.0 * now) * sin(7.3 * now);
+            out.push(Light {
+                at: on([0.0; 2], 2.1),
+                color: FIRE.map(|v| 0.8 * v * burns * flares),
+                reach: 5.0 + 9.0 * burns,
+            });
+        }
+        for h in w.happened.iter().filter(|h| h.what == What::Bites) {
+            let k = 1.0 - w.since(h) / 0.16;
+            if k > 0.0 {
+                out.push(Light {
+                    at: on(h.at, 1.2),
+                    color: [5.0 * k, 3.4 * k, 1.6 * k],
+                    reach: 4.0,
+                });
+            }
+        }
+        out
+    }
+
+    /// Light on the ground, then sparks, smoke and the blades' sweeps: all of
+    /// it after the figures.
+    pub(crate) fn draws(
+        &self,
+        f: &mut Frame,
+        w: &Rules,
+        world: &World,
+        now: f32,
+    ) -> Result<(), VyError> {
+        for g in w.guards.iter().filter(|g| g.does == Does::Hews) {
+            // It fills as the blow comes, and is gone as it has bitten.
+            let u = g.t / GUARD_HEW.warn;
+            if u < 1.12 {
+                let u = u.min(1.0);
+                let within = (g.body.at, g.yaw, 2.5 * (0.2 + 0.8 * u));
+                world.mark(f, FAN, within, (RED, 0.05 + 0.12 * u * u))?;
+                world.mark(f, EDGE, (g.body.at, g.yaw, 2.5), (RED, 0.25 + 0.35 * u))?;
+            }
+        }
+        if w.lit == 0 && w.left() == 0 {
+            // Here one is to stand: it closes as the time goes.
+            let much = 0.35 + 0.12 * sin(4.0 * now);
+            let wide = 2.1 - 1.2 * (w.lights / LIGHTS).min(1.0);
+            world.mark(f, RING, ([0.0; 2], 0.0, wide), ([2.4, 1.5, 0.5], much))?;
+        }
+
+        let (mut gold, mut hot, mut dust) = (Vec::new(), Vec::new(), Vec::new());
+        for h in &w.happened {
+            let age = w.since(h);
+            let ground = on(h.at, 0.0);
+            match h.what {
+                What::Bites => {
+                    let at = on(h.at, 1.15);
+                    over(&mut gold, at, h.n, age, &Burst::air(24, 0.45, 8.5, 0.09));
+                }
+                What::Hurt => {
+                    let at = on(h.at, 1.15);
+                    over(&mut hot, at, h.n, age, &Burst::air(16, 0.4, 6.0, 0.08));
+                }
+                What::Beaten => {
+                    let at = on(h.at, 0.9);
+                    over(&mut hot, at, h.n, age, &Burst::air(40, 0.9, 7.0, 0.12));
+                    puffs(&mut dust, ground, h.n, 18, age, 1.0, 2.2);
+                }
+                What::Lands => puffs(&mut dust, ground, h.n, 9, age, 0.5, 0.9),
+                What::Rolls => puffs(&mut dust, ground, h.n, 10, age, 0.6, 1.0),
+                What::Lit => over(
+                    &mut gold,
+                    on([0.0; 2], 1.2),
+                    h.n,
+                    age,
+                    &Burst::air(90, 1.4, 9.0, 0.12),
+                ),
+                _ => {}
+            }
+        }
+        flames(&mut hot, fire(w), now);
+
+        for (list, tint, additive) in [
+            (&dust, [0.75, 0.68, 0.55], false),
+            (&gold, [7.0, 4.6, 1.9], true),
+            (&hot, [6.5, 2.2, 0.7], true),
+        ] {
+            if !list.is_empty() {
+                let look = Sparks {
+                    image: Some(SPARK),
+                    tint,
+                    cells: 2,
+                    additive,
+                };
+                f.sparks(&look, list)?;
+            }
+        }
+        for blade in &self.blades {
+            if blade.len() < 2 {
+                continue;
+            }
+            let points: Vec<TrailPoint> = blade
+                .iter()
+                .map(|(at, hilt, tip)| {
+                    let left = (1.0 - (now - at) / 0.14).clamp(0.0, 1.0);
+                    TrailPoint {
+                        // The outer part of the blade alone.
+                        at: lerp(*hilt, *tip, 0.8),
+                        width: 0.05 + 0.20 * left,
+                        rgba: [255, 240, 214, (150.0 * left * left) as u8],
+                    }
+                })
+                .collect();
+            let look = Trail {
+                image: None,
+                tint: [0.42, 0.38, 0.31],
+                additive: true,
+            };
+            f.trail(&look, &points)?;
+        }
+        Ok(())
+    }
+}
+
+/// How much the beacon burns, 0 to 1.
+fn fire(w: &Rules) -> f32 {
+    if w.lit == 0 {
+        return 0.12 * (w.lights / LIGHTS).min(1.0);
+    }
+    ((w.step.saturating_sub(w.lit)) as f32 / 70.0).min(1.0)
+}
+
+/// Sparks thrown from `at`, as if the ground were flat where they fly.
+fn over(out: &mut Vec<Spark>, at: V3, seed: u32, age: f32, b: &Burst) {
+    let from = out.len();
+    // `burst` knows of a ground at 0, and the hill is higher than that.
+    let up = 1.0f32.min(at[1]);
+    burst(out, [at[0], up, at[2]], seed, age, b);
+    for s in &mut out[from..] {
+        s.at[1] += at[1] - up;
+    }
+}
+
+/// The fire: every flame's way is its number's.
+fn flames(out: &mut Vec<Spark>, burns: f32, now: f32) {
+    let n = (54.0 * burns) as u32;
+    for i in 0..n {
+        let c = |k: u32| chance(i, k, 61);
+        let long = 0.55 + 0.5 * c(1);
+        let u = (now / long + c(2)) % 1.0;
+        let wide = 0.42 * (1.0 - 0.7 * u);
+        let a = core::f32::consts::TAU * c(3) + 1.5 * u;
+        let (s, k) = vy_sdk::math::sin_cos(a);
+        let up = 1.0 + 1.9 * u * (0.6 + 0.6 * c(4));
+        let at = on([wide * c(5) * k, wide * c(5) * s], up);
+        out.push(spark(at, 0.62 * (1.0 - 0.6 * u), i, 0.5 * (1.0 - u), 0));
+    }
+}

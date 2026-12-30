@@ -1,20 +1,21 @@
 # Brev: säkra brev mellan Vy-ID
 
 > **Steg 1, 1b och 2.** Säker text mellan två Vy-ID genom reläet, bara i minnet: plånboken, reläet, ABI 1.7
-> (SPEC bilaga J, under arbete), frågorna i klienten och sidan `modules/brev`, och sedan steg 1b
+> (SPEC bilaga J, fryst sedan v0.9.0), frågorna i klienten och sidan `modules/brev`, och sedan steg 1b
 > dold avsändare: reläet ser inte vem som skickar ett kuvert. **Steg 2, förseglad text (bilaga K,
-> ABI 1.8, under arbete), är byggt i delar** (beslut 22): sidan `modules/brev` är förseglad och ser
+> ABI 1.8, fryst sedan v0.9.0), är byggt i delar** (beslut 22): sidan `modules/brev` är förseglad och ser
 > aldrig ett brevs text; vad som står kvar i fönstret står under "Steg 2". Inget här skyddar ett
 > riktigt meddelande än.
 > **Protokollkoden i `crates/vy-brev` har inte granskats av någon kryptograf.** Ägaren ändrade den
 > 16 december 2026 när det ska ske: en extern granskning görs före en publik lansering, inte före
 > prov eller sammanslagning med main (beslut 4 och 19). Produktspecifikationen säger detsamma
-> ("extern kryptografisk granskning före publik lansering"). Ingen klient med ABI 1.7 släpps förrän
-> ägaren fryser bilaga J, och `release.yml` vägrar så länge den är under arbete.
+> ("extern kryptografisk granskning före publik lansering"). Bilagorna J och K är frysta
+> med v0.9.0: det låser hur en sida ber om brev, inte protokollet i `vy-brev`, som granskningen får ändra. Brev
+> är ett prov i v0.9.0 också, och sidan säger det.
 >
 > **Brev slås ihop med main och provas i Windows-provbygget** (beslut 19, ändrat av ägaren den 16
 > december 2026). Den publika sajten är ID-tjänst och kör reläet: bilden sätter `VY_BREV_RELAY=1`
-> och publicerar sidan Brev före en släppt klient (`VY_SITE_AHEAD`, beslut 20, ändrat samma dag).
+> och sidan Brev, som låg där före sin release (beslut 20, ändrat samma dag).
 > `vy-serve` har reläet av som standard utan variabeln.
 >
 > **Prova på Windows.** Provbygget har två startfiler, "Brev - person 1.cmd" och "Brev - person

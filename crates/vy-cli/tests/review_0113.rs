@@ -50,10 +50,10 @@ fn opened(cmd: &str) -> (String, &str) {
 
 /// Uppdraget, fråga 4. The release workflow's step that refuses an ABI
 /// under work, run as the runner runs it against three versions of
-/// SPEC.md's status line: as it is (1.6, 1.7 and, since steg 2 of Brev,
-/// 1.8 under work), with 1.6 frozen and bilaga J and K still under work,
-/// and with all of them frozen. Only the last one is released; every later
-/// job needs the step's job.
+/// SPEC.md's status line: with ABI 1.6 to 1.10 under work, as it was until
+/// v0.9.0, with 1.6 frozen and the rest under work, and as it is, with all
+/// of them frozen. Only the last one is released; every later job needs the
+/// step's job.
 /// The step runs in bash on release.yml's Linux runner, and so does this
 /// test: on Windows `bash` may be another program, or none (the platform
 /// job refused all four runs).
@@ -72,50 +72,34 @@ fn review_0113_no_client_is_released_while_bilaga_j_is_under_work() {
         .collect();
     assert!(script.contains("exit 1"), "{script}");
 
-    let spec = read("SPEC.md");
-    let status = spec.lines().nth(2).unwrap();
-    assert!(
-        status.contains("ABI 1.7 under arbete (bilaga J)"),
-        "{status}"
-    );
-    let i_frozen = spec.replacen(
-        "ABI 1.6 under arbete (bilaga I)",
-        "ABI 1.6 fryst sedan v0.9.0 (SPEC-I.1.2 gäller)",
-        1,
-    );
+    let frozen = read("SPEC.md");
+    let status = frozen.lines().nth(2).unwrap();
+    let versions = [(6, 'I'), (7, 'J'), (8, 'K'), (9, 'L'), (10, 'M')];
+    for (minor, part) in versions {
+        let says = format!("ABI 1.{minor} fryst sedan v0.9.0 (SPEC-{part}.1.2 gäller");
+        assert!(status.contains(&says), "{status}");
+    }
+    assert!(!status.contains("under arbete"), "every one frozen");
+    let under_work = |from: usize| {
+        versions[from..]
+            .iter()
+            .fold(frozen.clone(), |text, (minor, part)| {
+                text.replacen(
+                    &format!("ABI 1.{minor} fryst sedan v0.9.0"),
+                    &format!("ABI 1.{minor} under arbete (bilaga {part})"),
+                    1,
+                )
+            })
+    };
+    let (spec, i_frozen) = (under_work(0), under_work(1));
     assert_ne!(i_frozen, spec);
-    let both_frozen = i_frozen
-        .replacen(
-            "ABI 1.7 under arbete (bilaga J)",
-            "ABI 1.7 fryst sedan v0.9.0 (SPEC-J.1.2 gäller)",
-            1,
-        )
-        .replacen(
-            "ABI 1.8 under arbete (bilaga K)",
-            "ABI 1.8 fryst sedan v0.9.0 (SPEC-K.1.2 gäller)",
-            1,
-        )
-        // And ABI 1.9 (bilaga L, the 3D layer's studio graphics), under
-        // work too: frozen with the others for this case.
-        .replacen(
-            "ABI 1.9 under arbete (bilaga L)",
-            "ABI 1.9 fryst sedan v0.9.0 (SPEC-L.1.2 gäller)",
-            1,
-        )
-        // And ABI 1.10 (bilaga M, the sound list).
-        .replacen(
-            "ABI 1.10 under arbete (bilaga M)",
-            "ABI 1.10 fryst sedan v0.9.0 (SPEC-M.1.2 gäller)",
-            1,
-        );
-    assert!(!both_frozen.contains("under arbete"), "every one frozen");
 
     let dir = std::env::temp_dir().join(format!("vy-review-0113-release-{}", std::process::id()));
     let mut refused = Vec::new();
     for (text, dry) in [
         (&spec, "false"),
         (&i_frozen, "false"),
-        (&both_frozen, "false"),
+        (&frozen, "false"),
         (&spec, "true"),
     ] {
         let _ = std::fs::remove_dir_all(&dir);
@@ -133,7 +117,7 @@ fn review_0113_no_client_is_released_while_bilaga_j_is_under_work() {
     assert_eq!(
         refused,
         [true, true, false, false],
-        "refused: as it is, with 1.6 frozen, with both frozen, a rehearsal"
+        "refused: all under work, with 1.6 frozen, as it is, a rehearsal"
     );
     let needs = |job: &str| {
         let (_, rest) = release.split_once(&format!("\n  {job}:\n")).unwrap();

@@ -70,7 +70,12 @@ pub const SOURCE: &str = "https://github.com/hammandevab/vy";
 
 /// The pages the front page lifts out, in order, with a line each: those
 /// of them the site has (the manifests' summaries are long).
-pub const FEATURED: [(&str, &str); 3] = [
+pub const FEATURED: [(&str, &str); 4] = [
+    (
+        "kullen",
+        "Fyren på toppen har slocknat, och den vaktas. Ett litet spel i 3D, ensam eller med tre \
+         vänner, där varje figur och sten är skriven som kod.",
+    ),
     (
         "arena",
         "Lag mot lag i förstaperson, i rum på servern, med låst mus, ljud och bottar som \
@@ -641,7 +646,10 @@ mod tests {
         assert!(a < b, "in the order of FEATURED");
         assert!(!lifted.contains("/hello"), "hello is not lifted out");
         assert!(lifted.contains("<span class=\"shot\">B</span>"));
-        assert!(lifted.contains(FEATURED[0].1) && lifted.contains(FEATURED[1].1));
+        for (name, line) in FEATURED {
+            let there = ["arena", "brev"].contains(&name);
+            assert_eq!(lifted.contains(line), there, "{name}");
+        }
         // No picture in the hero, and no window drawn around one: the
         // pictures are the pages' own, in the lists.
         assert!(!html.contains("class=\"window\"") && !html.contains("alt=\"\""));
