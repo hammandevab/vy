@@ -29,6 +29,10 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # Before anything here writes to one. The side tools' own lock files
+      # are outside the workspace, and their workflows run on main alone.
+      - name: Lock files
+        run: tools/locks.sh
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
