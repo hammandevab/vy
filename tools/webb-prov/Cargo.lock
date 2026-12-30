@@ -837,11 +837,11 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vy-abi"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-audio"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "libc",
  "vy-abi",
@@ -850,26 +850,26 @@ dependencies = [
 
 [[package]]
 name = "vy-dl"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "vy-abi",
 ]
 
 [[package]]
 name = "vy-gles"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-glsl"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-keys"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-manifest"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "ed25519-dalek",
  "minicbor",
@@ -883,11 +883,11 @@ dependencies = [
 
 [[package]]
 name = "vy-pace"
-version = "0.8.0"
+version = "0.9.0"
 
 [[package]]
 name = "vy-render"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "cosmic-text",
  "image-webp",
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "vy-runtime"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "crc32fast",
  "libc",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "vy-text"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "cosmic-text",
  "unicode-script",
