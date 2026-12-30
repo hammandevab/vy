@@ -6,7 +6,7 @@
   "memory_max": 512,
   "published": "2026-12-30",
   "capabilities": {"identity": {}, "ime": {}, "net": {"origins": ["http://localhost:8080"]}, "storage": {"quota_kb": 64}},
-  "touch": {"buttons": {"X": "Slå", "B": "Rulla", "A": "Hoppa", "START": ""}},
+  "touch": {"buttons": {"X": "Slå", "Y": "Tungt", "B": "Rulla", "A": "Hoppa", "LB": "Skydd", "START": ""}},
   "resources": [
     {"path": "../../modules/kullen/res/gnista.png", "mime": "image/png", "w": 64, "h": 64},
     {"path": "../../modules/kullen/res/hjalte.webp", "mime": "image/webp", "w": 1024, "h": 1024},

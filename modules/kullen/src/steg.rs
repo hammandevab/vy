@@ -2,21 +2,13 @@
 //! foot comes down. Written by `verktyg/steg.py` out of the movements.
 
 use vy_sdk::gait::Measure;
+use vy_sdk::moves::Steps;
 
-pub const HERO_RUNS: Measure = Measure {
-    long: 0.6333,
-    round: 3.044,
-    falls: [0.0, 0.5],
-    slips: 0.0,
-    sole: [0.0, 0.354],
-};
-
-pub const HERO_WALKS: Measure = Measure {
-    long: 1.067,
-    round: 1.379,
-    falls: [0.0, 0.5],
-    slips: 0.0,
-    sole: [0.0, 0.0631],
+/// The hero's three gaits, metres a round and seconds: `vy-dev gait hjalte.vyt`.
+pub const HERO: Steps = Steps {
+    walk: [1.371, 1.2],
+    run: [3.817, 0.733],
+    rush: [4.318, 0.6],
 };
 
 pub const GUARD_RUNS: Measure = Measure {
