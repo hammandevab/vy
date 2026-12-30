@@ -1,0 +1,9 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "En gräsklädd kulle om hösten: en stig slingrar sig upp mellan granar och stenar till en murrest och en stenskål på toppen. En svärdsman med huva, röd mantel och en lykta vid höften är på väg upp, och krönta vakter i rostigt järn vaktar skålen."},
+    {"id": 2, "parent_id": 0, "role": 22, "role_name": "progress", "x": 16, "y": 14, "w": 110, "h": 17, "text": "Liv: 5 av 5"},
+    {"id": 3, "parent_id": 0, "role": 1, "role_name": "text", "x": 587.75, "y": 12, "w": 104.5, "h": 18.75, "text": "Vakter: 3 av 3"},
+    {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 359.955, "y": 761.25, "w": 560.09, "h": 18.75, "text": "Slå: vänster musknapp. Rulla undan: höger musknapp. Hoppa: Mellanslag."},
+    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 469.825, "y": 728.5, "w": 340.35, "h": 18.75, "text": "Gå: WASD. Se dig om: musen. Lås blicken: Q."}
+  ]
+}

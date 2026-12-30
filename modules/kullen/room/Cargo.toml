@@ -1,0 +1,14 @@
+[package]
+name = "kullen-room"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Kullen's room module: the rules behind the functions a room server calls. It imports nothing"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+rules = { package = "kulle-rules", path = "../../kulle/rules" }
+vy-rules = { path = "../../../crates/vy-rules" }

@@ -22,7 +22,9 @@
 # conformance/manifests/studio.json is skipped: Studio is local-only. It talks
 # to the dev API of a running `vy-dev serve` on loopback, which `vy-dev` serves
 # itself with the run's origin and key patched in (docs/DEVELOPING.md); it is
-# not part of the public site.
+# not part of the public site. conformance/manifests/kulle.json is skipped too: it
+# is the small game `vy-dev new --game` writes, and the site has the big one,
+# with the same rules, as `kullen`.
 #
 # A draft whose page needs an ABI that no released client has is skipped too
 # (`released` below; today none is). It joins the site with the
@@ -68,8 +70,8 @@ site_names() {
   local ahead=" ${VY_SITE_AHEAD:-} " named=" " draft name abi
   for draft in conformance/manifests/*.json; do
     name=$(basename "$draft" .json)
-    # Local-only, see the header.
-    [ "$name" = studio ] && continue
+    # Local-only, and the template's game: see the header.
+    case "$name" in studio | kulle) continue ;; esac
     abi=$(tr -d '\n\r' < "$draft" | sed -n 's/.*"abi"[[:space:]]*:[[:space:]]*"\([0-9.]*\)".*/\1/p')
     case "$released" in
       *" $abi "*) ;;
@@ -110,6 +112,8 @@ preview_frames() {
     # seven: at frame 6 the arena is there, and the page has not yet been
     # told that there is no server to reach when a preview is drawn.
     arena) echo 6 ;;
+    # Kullen lays its hill and wood while it loads, a thing a frame.
+    kullen) echo 200 ;;
     *) echo 1 ;;
   esac
 }

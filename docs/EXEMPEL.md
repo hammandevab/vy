@@ -16,7 +16,8 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
-| Kullen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB, tre bilder, och en regelmodul om 84 KB på servern |
+| Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 413 KB, 22 bilder och 21 modeller om 15 MB, och samma regelmodul på servern |
+| Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB, tre bilder, och en regelmodul om 84 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -52,7 +53,7 @@ Sidor som kräver ABI 1.1 (`hopp3d` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
 `arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som v0.8.0
 har. Med motor 2 kräver den ABI 1.6, för skugga i vrår, relief och bildens färg, som v0.9.0 har.
-Med v0.9.0 kom också `brev` (ABI 1.8), `lagret` (1.9), `ljud` och `kulle` (1.10).
+Med v0.9.0 kom också `brev` (ABI 1.8), `lagret` (1.9), `ljud` och `kullen` (1.10).
 En äldre klient visar deras reservtext. Ett
 paket går också att bygga själv och öppna som en fil:
 
@@ -1113,11 +1114,25 @@ klienten har från v0.9.0.
 Fallen: `ljud-1000x760@1`, `ljud-420x760@2` och `ljud-1000x760@1-hus` (in genom dörren, med musikbytet och
 radion), vars ljudlistor står i `conformance/sound/ljud-hus.txt`.
 
-## Kullen (`kulle`)
+## Kullen (`kullen`)
+
+Samma spel som mallen nedan, med samma regler (`modules/kulle/rules`), på en kulle om hösten. Den ligger på
+`vy://www.vyber.se/kullen` och går att spela i webbläsaren. Sidan kräver ABI 1.10, som klienten har från v0.9.0.
+
+- **Figurerna, stenarna, murarna och fyren** är skrivna som kod och bakade till Vy:s egna modeller (`.vyt`), och
+  rörelserna är räknade: foten rullar från häl till tå, och manteln, kjolen och lyktan svänger efter. Träden och
+  markens bilder är inte det än.
+- **Gräset** läggs i rutor kring kameran, och glesas när fler spelar, så att en bild håller budgeten.
+- **I ett rum** är man upp till fyra.
+
+Den dyraste bilden kostar 7,5 miljoner av de 8 en sida får, medan skogen läggs, och i spel med fyra lika mycket. Fallet:
+`kullen-1280x800@1`.
+
+## Kullen, spelmallen (`kulle`)
 
 Ett helt litet spel att börja sitt eget från: det är vad `vy-dev new <namn> --game` skriver. Fyren på toppen av en
 kulle har slocknat och vaktas av tre skuggor. Man tar sig upp, slår dem och tänder den. Sidan kräver ABI 1.10 (SPEC
-bilaga M), som klienten har från v0.9.0.
+bilaga M), som klienten har från v0.9.0, och ligger inte på den publika servern: där ligger den stora.
 
 - **Att spela.** WASD går, musen ser sig om, vänster musknapp eller E slår, höger musknapp eller Skift rullar undan och
   mellanslag hoppar. Handkontroll och telefon fungerar likadant. "Spela med andra" går till ett rum, det med koden

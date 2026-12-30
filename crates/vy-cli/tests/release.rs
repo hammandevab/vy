@@ -306,7 +306,7 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 }
 
 /// A site holds the pages a released client opens: every draft but
-/// Studio, since v0.4.0 those for ABI 1.1 too (SPEC-D.1.2), since
+/// Studio and the template's game, since v0.4.0 those for ABI 1.1 too (SPEC-D.1.2), since
 /// v0.5.0 those for ABI 1.2 (SPEC-E.1.2), since v0.6.0 Arena, which
 /// sounds, for ABI 1.3 (SPEC-F.1.2), and since v0.7.0 Intyg, which asks
 /// who the user is, for ABI 1.4 (SPEC-G.1.2), and since v0.8.0 Arena
@@ -348,7 +348,9 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         let path = entry.unwrap().path();
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
         let draft = std::fs::read_to_string(&path).unwrap();
-        if name == "studio" {
+        // Studio is local-only, and `kulle` is the game `vy-dev new --game`
+        // writes: the site has Kullen as `kullen`.
+        if name == "studio" || name == "kulle" {
             continue;
         }
         if draft.contains("\"abi\": \"1.0\"") {
@@ -381,7 +383,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // Arena needs ABI 1.6, Brev 1.8, 3D-lagret 1.9, and Ljud i rymden and
     // Kullen 1.10: all came with v0.9.0.
     newest.sort();
-    assert_eq!(newest, ["arena", "brev", "kulle", "lagret", "ljud"]);
+    assert_eq!(newest, ["arena", "brev", "kullen", "lagret", "ljud"]);
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
     // docs/RELEASING.md): today none is ahead.
@@ -425,6 +427,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         "arna",
         "hello",
         "studio",
+        "kulle",
         "hopp3d hello",
     ] {
         let (ok, _, said) = list(Some(wrong));

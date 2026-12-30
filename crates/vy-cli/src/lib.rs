@@ -2495,11 +2495,12 @@ mod tests {
         // No page leaves this test without anyone noticing: the ones over
         // the line are named here (granskning 0046, U2). Arena went over
         // it with its menus, grenades and zone game (251 KB), and Kullen,
-        // the whole small game one begins one's own from (225 KB).
+        // the whole small game one begins one's own from (225 KB) and the
+        // one on the site.
         not_held.sort();
         assert_eq!(
             not_held,
-            ["arena", "hopp3d", "kulle"],
+            ["arena", "hopp3d", "kulle", "kullen"],
             "the modules over {HIT_HELD_UP_TO} bytes, whose cache hit only the backlog test holds"
         );
         let modules = std::fs::read_dir(

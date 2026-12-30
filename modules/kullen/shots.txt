@@ -1,0 +1,7 @@
+# The pictures of the game: `vy-cli shots kullen.vyp modules/kullen/shots.txt --out bilder`
+# name       window        what is done
+title        1280x800      until:Spela wait20
+begins       1280x800      until:Spela tap:Spela wait40
+path         1280x800      until:Spela tap:Spela wait5 down:W wait160
+top          1280x800      until:Spela tap:Spela wait5 down:W wait440
+tel          844x390@2     until:Spela pad:START wait2 pad:left=0.3,-1 wait150
