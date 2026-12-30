@@ -13,6 +13,8 @@
 //!   as heights.
 //! - [`ways`]: which way to go round what stands between.
 //! - [`beat`]: the time of a blow: its warning, its bite and its weight.
+//! - [`fight`]: blows in a row, a guard that parries, a roll, a rush and the
+//!   breath they cost.
 //! - [`lazy`]: what is worked out once.
 //! - [`trial`]: someone who plays the rules without a picture, for tests.
 //! - [`wire`]: how a world is written as bytes and read again, without a
@@ -28,6 +30,7 @@
 extern crate alloc;
 
 pub mod beat;
+pub mod fight;
 pub mod lazy;
 pub mod math;
 pub mod room;

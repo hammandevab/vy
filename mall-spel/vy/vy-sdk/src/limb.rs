@@ -17,12 +17,12 @@ use crate::math::{self, sqrt};
 use crate::space::{add, apply, cross, dot, length, scale, sub, V3};
 
 /// A turn: `x, y, z, w`, as [`asset::Trs`] has it.
-type Quat = [f32; 4];
+pub(crate) type Quat = [f32; 4];
 
-const STILL: Quat = [0.0, 0.0, 0.0, 1.0];
+pub(crate) const STILL: Quat = [0.0, 0.0, 0.0, 1.0];
 
 /// First `b`, then `a`.
-fn after(a: Quat, b: Quat) -> Quat {
+pub(crate) fn after(a: Quat, b: Quat) -> Quat {
     [
         a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
         a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -32,12 +32,12 @@ fn after(a: Quat, b: Quat) -> Quat {
 }
 
 /// The other way round.
-fn back(q: Quat) -> Quat {
+pub(crate) fn back(q: Quat) -> Quat {
     [-q[0], -q[1], -q[2], q[3]]
 }
 
 /// Of length 1, or still when it has none.
-fn even(q: Quat) -> Quat {
+pub(crate) fn even(q: Quat) -> Quat {
     let l = q.iter().map(|v| v * v).sum::<f32>();
     if l > 1.0e-12 {
         q.map(|v| v / sqrt(l))
