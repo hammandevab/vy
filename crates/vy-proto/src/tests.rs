@@ -2512,13 +2512,14 @@ fn spec_7_3_1_files_come_several_at_a_time() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The first file in the manifest's order that is not what it says is the
-/// error, however many were on their way, and the files are not all asked
-/// for when one has failed (SPEC-9.4.1).
+/// A file that is not what the manifest says is the error, however many
+/// were on their way: at once, also when the one before it takes its time,
+/// and the files are not all asked for when one has failed (SPEC-9.4.1).
 #[test]
-fn spec_9_4_1_the_first_wrong_file_is_the_error() {
+fn spec_9_4_1_a_wrong_file_is_the_error_at_once() {
     let files: Vec<Vec<u8>> = (0..200u8).map(|k| vec![k; 64]).collect();
     let p = package_of(&key(0), &files);
+    let slow = p.manifest.resources[4].hash.hex();
     let wrong = [5, 6, 7].map(|k| p.manifest.resources[k].hash);
     let site = Site::new(p, Form::Manifest, &[key(0)]);
     for hash in wrong {
@@ -2527,15 +2528,51 @@ fn spec_9_4_1_the_first_wrong_file_is_the_error() {
     }
     let server = {
         let site = Arc::clone(&site);
-        TestServer::start_together(move |req| handle(&site, req))
+        TestServer::start_together(move |req| {
+            if req.path.ends_with(&slow) {
+                std::thread::sleep(std::time::Duration::from_secs(8));
+            }
+            handle(&site, req)
+        })
     };
     let (f, dir) = fetcher("wrong");
+    let began = std::time::Instant::now();
     match f.fetch(&addr(&server, "/hello")) {
-        Err(Error::HashMismatch { expected, .. }) => assert_eq!(expected, wrong[0]),
+        Err(Error::HashMismatch { expected, .. }) => assert!(wrong.contains(&expected)),
         other => panic!("{other:?}"),
     }
+    assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
     let blobs = |r: &&Request| r.path.starts_with(BLOB_PATH_PREFIX);
     assert!(server.requests().iter().filter(blobs).count() < 60);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A page that is held opens when the cache's list cannot be written, as
+/// on a full disk (SPEC-7.3.1); and what a client that ended left half
+/// written is gone an hour later.
+#[test]
+fn spec_7_3_1_a_held_page_opens_without_room_for_the_list() {
+    let files: Vec<Vec<u8>> = (0..9u8).map(|k| vec![k; 64]).collect();
+    let site = Site::new(package_of(&key(0), &files), Form::Manifest, &[key(0)]);
+    let server = serve(&site);
+    let (f, dir) = fetcher("no-room");
+    f.fetch(&addr(&server, "/hello")).unwrap();
+    let blobs = dir.join("blobs");
+    // Where the list is written before it is given its name.
+    std::fs::create_dir(blobs.join("index.tmp")).unwrap();
+    assert!(f.blobs().save().is_err(), "the list can be written");
+    let got = f.fetch(&addr(&server, "/hello")).unwrap();
+    assert_eq!(got.package.resources, files);
+    drop(f);
+
+    let (old, new) = (blobs.join("a.1-1.tmp"), blobs.join("a.1-2.tmp"));
+    std::fs::write(&new, b"half").unwrap();
+    let file = std::fs::File::create(&old).unwrap();
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(4000);
+    file.set_modified(past).unwrap();
+    drop(file);
+    Fetcher::new(Options::new(&dir)).unwrap();
+    assert!(!old.exists() && new.exists());
     let _ = std::fs::remove_dir_all(dir);
 }
 

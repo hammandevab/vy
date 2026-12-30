@@ -549,23 +549,37 @@ const COMPILE_THREADS: usize = 8;
 /// system gives a thread.
 const COMPILE_STACK: usize = 8 << 20;
 
-/// `wasm` compiled, its functions spread over the machine's cores by a pool
-/// that is gone when this returns: a page's process runs on one thread, as
-/// it always has. What comes out is the same bytes however many threads
-/// there were. Where no thread can be started it is done on this one.
+/// `wasm` compiled, its functions spread over the machine's cores by
+/// threads that have ended when this returns: a page's process runs on one
+/// thread, as it always has. What comes out is the same bytes however many
+/// threads there were. Where none can be started it is done on this one.
 fn compile(engine: &Engine, wasm: &[u8]) -> wasmtime::Result<Module> {
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let pool = |b: rayon::ThreadPoolBuilder| b.thread_name(|_| "vy-compile".into()).build();
-    let threads = rayon::ThreadPoolBuilder::new()
-        .num_threads(cores.min(COMPILE_THREADS))
-        .stack_size(COMPILE_STACK);
-    let here = rayon::ThreadPoolBuilder::new()
-        .num_threads(1)
-        .use_current_thread();
-    match pool(threads).or_else(|_| pool(here)) {
-        Ok(pool) => pool.install(|| Module::new(engine, wasm)),
-        Err(e) => Err(wasmtime::Error::msg(e.to_string())),
+    let threads = cores.min(COMPILE_THREADS);
+    let spread = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(COMPILE_STACK)
+        .thread_name(|_| "vy-compile".into())
+        .build_scoped(
+            |thread| thread.run(),
+            |pool| pool.install(|| Module::new(engine, wasm)),
+        );
+    spread.unwrap_or_else(|_| compile_here(engine, wasm))
+}
+
+/// The same on this thread alone. Outside every pool wasmtime would start
+/// one for the whole process, and panic where it cannot: so this thread is
+/// made a pool of its own the first time, and is one from then on.
+fn compile_here(engine: &Engine, wasm: &[u8]) -> wasmtime::Result<Module> {
+    if rayon::current_thread_index().is_none() {
+        let alone = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .use_current_thread()
+            .build();
+        // Let go of here, and still this thread's.
+        alone.map_err(|e| wasmtime::Error::msg(e.to_string()))?;
     }
+    Module::new(engine, wasm)
 }
 
 /// The compiled module for verified `wasm`: deserialized from the code
@@ -720,16 +734,16 @@ mod compile_tests {
             .collect();
         let wasm = wat::parse_str(format!("(module {functions})")).expect("wat");
         let engine = crate::wasm::engine();
-        let one = rayon::ThreadPoolBuilder::new()
-            .num_threads(1)
-            .use_current_thread()
-            .build()
-            .expect("a pool of this thread");
-        let alone = one.install(|| Module::new(engine, &wasm)).expect("module");
         let spread = compile(engine, &wasm).expect("module");
-        assert_eq!(
-            alone.serialize().expect("bytes"),
-            spread.serialize().expect("bytes")
-        );
+        let spread = spread.serialize().expect("bytes");
+        // Where no thread can be started, and more than once there.
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for _ in 0..3 {
+                    let alone = compile_here(engine, &wasm).expect("module");
+                    assert!(alone.serialize().expect("bytes") == spread);
+                }
+            });
+        });
     }
 }

@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use vy_manifest::Hash;
 
 /// Default size cap of the content-addressed cache: 2 GB.
@@ -42,6 +42,22 @@ pub(crate) fn write_beside(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     done
 }
+
+/// A file of [`write_beside`] that was never given its name, because the
+/// client ended while it wrote: gone when it is an hour old. A younger one
+/// may be another client's, at work.
+fn forget_half_written(entry: &fs::DirEntry) {
+    let half = Path::new(&entry.file_name())
+        .extension()
+        .is_some_and(|e| e == "tmp");
+    let age = || entry.metadata().ok()?.modified().ok()?.elapsed().ok();
+    if half && age().is_some_and(|a| a > HALF_WRITTEN) {
+        let _ = fs::remove_file(entry.path());
+    }
+}
+
+/// How old a half-written file is when nobody is writing it any more.
+const HALF_WRITTEN: Duration = Duration::from_secs(3600);
 
 /// The same with a file in parts, which need not be put together first: a
 /// page can be a package's whole size (SPEC-4.1.5).
@@ -122,6 +138,7 @@ impl BlobCache {
             let entry = entry?;
             let name = entry.file_name();
             let Some(bytes) = name.to_str().and_then(vy_manifest::from_hex::<32>) else {
+                forget_half_written(&entry);
                 continue;
             };
             let hash = Hash(bytes);

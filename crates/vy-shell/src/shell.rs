@@ -484,6 +484,8 @@ struct Tab {
     /// What the size of its module adds to the deadline
     /// ([`LOAD_DEADLINE_PER_MIB`]).
     load_longer: Duration,
+    /// The navigation whose end has been told ([`Tab::tell_end`]).
+    told: Option<u64>,
     /// The memory the tab's process may use for its page
     /// (`sandbox::memory_cap`, SPEC-9.3.10).
     memory_cap: usize,
@@ -588,6 +590,7 @@ impl Tab {
             snapshot_asked: false,
             load_sent: None,
             load_longer: Duration::ZERO,
+            told: None,
             memory_cap: crate::sandbox::DEFAULT_MEMORY_LIMIT,
             load_stop: None,
         }
@@ -692,6 +695,19 @@ impl Tab {
             return Err(vy_abi::err::E_ORIGIN);
         }
         Ok(())
+    }
+
+    /// Says once on standard error that the page did not open, or stopped,
+    /// and why: what one who asks for help with it can send.
+    fn tell_end(&mut self) {
+        let why = match &self.state {
+            State::Failed(e) => e.title().to_string(),
+            State::Rejected(why) | State::Stopped(why) | State::Gone(why) => why.clone(),
+            State::Empty | State::Loading | State::Running => return,
+        };
+        if self.told.replace(self.generation) != Some(self.generation) {
+            eprintln!("vy-shell: {}: {why}", self.display);
+        }
     }
 
     fn running(&self) -> bool {
@@ -3891,6 +3907,7 @@ impl Shell {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        tab.tell_end();
         if !tab.running() || tab.hidden || tab.tick_pending || !(tab.tick_due || tab.wants_more) {
             return;
         }
