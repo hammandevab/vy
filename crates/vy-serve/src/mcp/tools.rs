@@ -70,7 +70,7 @@ pub fn list() -> Value {
         {
             "name": "vy_handbook",
             "title": "Read the Vy handbook",
-            "description": "The handbook for building Vy pages and games, one part at a time. Part 0 (the default) says how to work and lists the parts; part 1 is the workflow, part 2 the SDK, parts 3-8 the frozen host ABI, part 9 multiplayer rooms, part 10 Vy-ID, part 11 a game from the ground up. Read parts 1 and 2 before writing a page.",
+            "description": "The handbook for building Vy pages and games, one part at a time. Part 0 (the default) says how to work and lists the parts; part 1 is the workflow, part 2 the SDK, parts 3-8 the frozen host ABI, part 9 multiplayer rooms, part 10 Vy-ID, part 11 a game from the ground up, part 12 everything a 3D scene can have, part 13 a 3D game from the first model, parts 14-18 the newer frozen ABI. Read parts 1 and 2 before writing a page.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"part": {"type": "integer", "minimum": 0, "description": "the part, 0 for the beginning and the list of parts"}},
