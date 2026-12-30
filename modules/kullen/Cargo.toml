@@ -11,8 +11,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 vy-sdk = { path = "../../crates/vy-sdk" }
-# The game itself is the one `vy-dev new --game` writes: `rules::` in the page.
-rules = { package = "kulle-rules", path = "../kulle/rules" }
+# The game itself, begun from the one `vy-dev new --game` writes: `rules::` in the page.
+rules = { package = "kullen-rules", path = "rules" }
 
 # The page holds a hill, a wood and four players: what a frame costs counts for
 # more than the size of the module.
@@ -31,4 +31,4 @@ opt-level = 3
 panic = "abort"
 
 [workspace]
-members = ["room"]
+members = ["rules", "room"]

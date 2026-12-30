@@ -17,6 +17,8 @@ use crate::{words, Home, Page, Shows, HEW, LEAP, LOCK, ROLL};
 const INK: Color = Color::rgb(0xF8, 0xF4, 0xEA);
 const DIM: Color = Color::rgb(0xD6, 0xDC, 0xD2);
 const VEIL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0xC4);
+/// Half the width of the title where it stands beside the island.
+const ASIDE: f32 = 238.0;
 const PANEL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0x96);
 const HEART: Color = Color::rgb(0xE2, 0x5A, 0x44);
 const EMPTY: Color = Color::rgba(0xFF, 0xFF, 0xFF, 0x30);
@@ -128,7 +130,24 @@ impl Page {
         let [name, code] = rows.two(CONTROL_H);
         let alone = rows.next(CONTROL_H + 6.0);
         let together = rows.next(CONTROL_H);
-        (name, code, [alone, together])
+        let there =
+            |r: Rect| Rect::new(r.x + self.centre() - 0.5 * self.window.width, r.y, r.w, r.h);
+        (there(name), there(code), [there(alone), there(together)])
+    }
+
+    /// Whether the title stands to the left of the picture, and the island
+    /// to the right of the title: where the window is wide enough.
+    pub(crate) fn aside(&self) -> bool {
+        self.shows == Shows::Title && self.window.width >= 1000.0 && self.window.height >= 520.0
+    }
+
+    /// Where the middle of what is written is, across.
+    fn centre(&self) -> f32 {
+        if self.aside() {
+            ASIDE
+        } else {
+            0.5 * self.window.width
+        }
     }
 
     /// The two to choose between.
@@ -253,9 +272,13 @@ impl Page {
         role: Role,
     ) -> Result<f32, VyError> {
         let w = self.window.width;
-        let most = (w - 32.0).clamp(80.0, 720.0);
+        let most = if self.aside() {
+            2.0 * ASIDE - 24.0
+        } else {
+            (w - 32.0).clamp(80.0, 720.0)
+        };
         let size = text_measure(style, most, text)?;
-        let r = Rect::new(0.5 * (w - size.w), y, size.w, size.h);
+        let r = Rect::new(self.centre() - 0.5 * size.w, y, size.w, size.h);
         f.text(r.x, r.y, most, style, text)?;
         f.sem.node(role, r, text)?;
         Ok(size.h)
@@ -288,11 +311,12 @@ impl Page {
     fn title(&mut self, f: &mut Frame) -> Result<(), VyError> {
         let (w, h) = (self.window.width, self.window.height);
         let low = h < 520.0;
-        f.rect(
-            Rect::new(0.0, 0.0, w, h),
-            0.0,
-            Color::rgba(0x10, 0x1C, 0x1A, 0x50),
-        )?;
+        if self.aside() {
+            f.rect(Rect::new(0.0, 0.0, 2.0 * ASIDE, h), 0.0, PANEL)?;
+        } else {
+            let veil = Color::rgba(0x10, 0x1C, 0x1A, 0x50);
+            f.rect(Rect::new(0.0, 0.0, w, h), 0.0, veil)?;
+        }
         let y = if low { 0.06 * h } else { 0.17 * h };
         // A long name is written smaller.
         let wide = text_measure(self.menu.big, 0.0, words::TITLE)?.w;

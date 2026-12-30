@@ -23,7 +23,7 @@ Att publicera på vyber.se utan en egen sajt är byggt men inte påslaget än.
 
 ## Status: v0.9.0
 
-Den senaste släppta VyberWeb är v0.7.0, som visar sidor för ABI 1.0–1.4. v0.9.0, med ABI 1.5–1.10, är nästa.
+Den senaste släppta VyberWeb är v0.9.0, som visar sidor för ABI 1.0–1.10.
 Provbygget för Windows har allt. Webbvisningen på en sajt har
 det mesta: inte Brev eller urklipp, och en sida når där bara sin egen sajt.
 
