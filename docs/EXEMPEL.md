@@ -1125,8 +1125,8 @@ Samma spel som mallen nedan, med samma regler (`modules/kulle/rules`), på en ku
 - **Gräset** läggs i rutor kring kameran, och glesas när fler spelar, så att en bild håller budgeten.
 - **I ett rum** är man upp till fyra.
 
-Den dyraste bilden kostar mellan 7 och 7,6 miljoner av de 8 en sida får: medan skogen läggs, och med fyra spelare. Fallet:
-`kullen-1280x800@1`.
+Den dyraste bilden kostar mellan 7 och 7,6 miljoner av de 8 en sida får: medan skogen läggs, och med fyra spelare. Fallen:
+`kullen-1280x800@1` och `kullen-844x390@2-start`.
 
 ## Kullen, spelmallen (`kulle`)
 
