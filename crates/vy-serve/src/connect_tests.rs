@@ -448,7 +448,7 @@ fn the_page_with_the_link_is_where_pages_are_shown() {
     let (site, dir, _) = world();
     let r = get(&site, "/bygg", HTML);
     assert_eq!(r.status, 200);
-    assert!(text(&r).contains("bygg.mjs") && text(&r).contains("Bygg med Claude"));
+    assert!(text(&r).contains("bygg.mjs") && text(&r).contains("Bygg en egen"));
     assert_eq!(header(&r, "Content-Security-Policy"), CSP_WEBB);
     assert!(header(&r, "Permissions-Policy").contains("clipboard-write=(self)"));
     let konto = get(&site, "/konto", HTML);

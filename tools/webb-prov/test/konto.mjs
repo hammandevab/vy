@@ -323,7 +323,7 @@ try {
   check(s.state === 'inne' && s.text.includes(`http://${hostA}/_vy/mcp`) && s.text.includes('Byggtjänsten är inte igång'),
     `/bygg: ${s.state}, the link is there, and that nothing is built just now`);
   await picture('bygg');
-  await press('Gör en nyckel');
+  await press('Hämta min nyckel');
   s = await until((x) => /vybk_[0-9a-f]{64}/.test(x.text));
   const made = s.text.match(/vybk_[0-9a-f]{64}/)?.[0] ?? '';
   const mcp = (bearer, body) => fetch(`http://127.0.0.1:${portA}/_vy/mcp`, {

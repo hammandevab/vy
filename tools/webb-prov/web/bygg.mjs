@@ -31,7 +31,7 @@ async function start() {
     main.dataset.state = 'ute';
     say(what);
     show(
-      element('p', {}, element('a', { className: 'button', href: '/logga-in?till=/bygg', textContent: 'Logga in och få din länk' })),
+      element('p', {}, element('a', { className: 'button', href: '/logga-in?till=/bygg', textContent: 'Logga in och hämta din nyckel' })),
       element('p', { className: 'fine', textContent: 'Du behöver ett Vy-ID, som tar ett par sekunder att skapa, och ett konto hos Claude. Du behöver inte installera något.' }),
     );
   };
@@ -70,14 +70,14 @@ async function start() {
       const r = await keys.sure(() => askSite(id, byte, args));
       return r.ok ? shows(r) : r;
     };
-    const makes = button(made ? 'Gör en nyckel till' : 'Gör en nyckel', async () => {
+    const makes = button(made ? 'Hämta en nyckel till' : 'Hämta min nyckel', async () => {
       const r = await keys.sure(() => askSite(id, ASK.key, { text: 'Claude Code' }));
       return r.ok ? shows(await askSite(id, ASK.state), r.key) : r;
     }, 'plain');
     show(
       s.builds ? null : element('p', { className: 'warn', textContent: 'Byggtjänsten är inte igång just nu. Du kan koppla Claude redan, men bygget får vänta.' }),
       element('section', {},
-        element('h2', { textContent: 'Koppla Claude' }),
+        element('h2', { textContent: 'I Claude-appen, utan nyckel' }),
         element('ol', { className: 'steps' },
           element('li', {}, 'Öppna ', element('a', { href: CLAUDE, target: '_blank', rel: 'noreferrer', textContent: 'Claudes kopplingar' }), ' och välj Lägg till anpassad koppling (Add custom connector).'),
           element('li', {}, 'Döp den till Vy och klistra in din länk:', copied(s.link, 'länken')),
@@ -85,7 +85,7 @@ async function start() {
         element('p', { textContent: 'Skriv sedan till Claude, till exempel:' }),
         copied(EXAMPLE, 'exemplet')),
       element('section', {},
-        element('h2', { textContent: 'Med en nyckel, i Claude Code' }),
+        element('h2', { textContent: 'Med din nyckel, i Claude Code och andra program' }),
         element('p', { textContent: made ? 'Kör raden i en terminal. Nyckeln visas bara nu; den gäller i ett år, och du kan ta bort den här när du vill.' : 'Claude Code och andra program som tar en nyckel får länken och nyckeln i en enda rad.' }),
         made ? copied(commandFor(s.link, made), 'raden med nyckeln') : null,
         makes),

@@ -52,6 +52,11 @@ pub const BLOB_PREFIX: &str = "/_vy/";
 pub const PREVIEW_PREFIX: &str = "/_previews/";
 /// Subdirectory of `dir` holding the preview images.
 pub const PREVIEW_DIR: &str = "previews";
+/// The file in `dir` that says what the site shows first ([`html::Front`]):
+/// `{"flagships": [{"name", "line", "image", "browser", "address"}],
+/// "pages": ["brev"]}`, where `image` is a WebP in [`PREVIEW_DIR`] by its
+/// name. Without it the front page has every package.
+pub const FLAGSHIPS: &str = "flagships.json";
 /// `Cache-Control` of manifests, packages and HTML (SPEC-7.3.2).
 pub const CACHE_CONTROL_PAGE: &str = "max-age=60";
 /// `Cache-Control` of blobs: the URL names the bytes (SPEC-7.3.1).
@@ -1023,6 +1028,53 @@ impl Site {
             .then(|| format!("{PREVIEW_PREFIX}{name}.png"))
     }
 
+    /// What the site shows first, when it says so ([`FLAGSHIPS`]). One whose
+    /// picture is not here, or whose addresses are not what they are to be,
+    /// is left out and said on standard error: a visitor sees the others.
+    fn front(&self) -> Option<html::Front> {
+        let bytes = std::fs::read(self.dir.join(FLAGSHIPS)).ok()?;
+        let said: serde_json::Value = match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("vy-serve: {FLAGSHIPS}: {e}");
+                return None;
+            }
+        };
+        let list = |key: &str| said[key].as_array().cloned().unwrap_or_default();
+        let flagship = |v: &serde_json::Value| {
+            let text = |key: &str| v[key].as_str().map(str::to_string);
+            let image = text("image").filter(|n| package_name(&format!("/{n}")).is_some())?;
+            let file = self.dir.join(PREVIEW_DIR).join(format!("{image}.webp"));
+            Some(html::Flagship {
+                name: text("name")?,
+                line: text("line")?,
+                image: file
+                    .is_file()
+                    .then(|| format!("{PREVIEW_PREFIX}{image}.webp"))?,
+                browser: text("browser").filter(|u| u.starts_with("https://"))?,
+                address: text("address").filter(|u| u.starts_with("vy://"))?,
+            })
+        };
+        let flagships: Vec<_> = list("flagships")
+            .iter()
+            .filter_map(|v| {
+                let f = flagship(v);
+                if f.is_none() {
+                    eprintln!("vy-serve: {FLAGSHIPS}: left out: {}", v["name"]);
+                }
+                f
+            })
+            .collect();
+        let pages = list("pages");
+        (!flagships.is_empty()).then(|| html::Front {
+            flagships,
+            pages: pages
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect(),
+        })
+    }
+
     /// Every package in name order, (re)loaded, for the index page: the
     /// directory is scanned again so a package published after start is
     /// listed, like it is served by name.
@@ -1383,20 +1435,30 @@ impl Site {
         }
 
         if let Some(rest) = path.strip_prefix(PREVIEW_PREFIX) {
-            let Some(stem) = rest.strip_suffix(".png") else {
-                return (self.not_found(path, accept), Counted::None);
+            // A package's picture, or a flagship's.
+            let (stem, webp) = match (rest.strip_suffix(".png"), rest.strip_suffix(".webp")) {
+                (Some(stem), _) => (stem, false),
+                (_, Some(stem)) => (stem, true),
+                _ => return (self.not_found(path, accept), Counted::None),
             };
             let Some(name) = package_name(&format!("/{stem}")) else {
                 return (bad_request(), Counted::None);
             };
-            return match std::fs::read(self.preview_path(&name)) {
+            let (file, media) = match webp {
+                true => (
+                    self.preview_path(&name).with_extension("webp"),
+                    "image/webp",
+                ),
+                false => (self.preview_path(&name), "image/png"),
+            };
+            return match std::fs::read(file) {
                 Ok(body) => {
                     let etag = etag_of(&body);
                     if req.if_none_match.as_deref() == Some(etag.as_str()) {
                         return (not_modified(&etag), Counted::Preview);
                     }
                     (
-                        Reply::new(200, body, "image/png")
+                        Reply::new(200, body, media)
                             .header("ETag", &etag)
                             .header("Cache-Control", CACHE_CONTROL_PREVIEW),
                         Counted::Preview,
@@ -1414,7 +1476,10 @@ impl Site {
             return (bad_request(), Counted::None);
         };
         let wants_vy = accepts(accept, MEDIA_MANIFEST) || accepts(accept, MEDIA_PACKAGE);
-        if path == "/" && !wants_vy {
+        let front = (path == "/" || path == html::EXAMPLES) && !wants_vy;
+        let front = front.then(|| self.front());
+        // The list has a page of its own only where the first has flagships.
+        if path == "/" && front.is_some() || matches!(front, Some(Some(_))) {
             let entries = self.entries();
             let entries: Vec<Entry<'_>> = entries
                 .iter()
@@ -1425,7 +1490,12 @@ impl Site {
                     browser: self.in_browser(name, l),
                 })
                 .collect();
-            let html = html::index(&self.host_for(req), &entries, self.sidor.is_shown());
+            let (host, builds) = (self.host_for(req), self.sidor.is_shown());
+            let html = match &front {
+                Some(Some(_)) if path != "/" => html::examples(&host, &entries),
+                Some(Some(front)) => html::front(&host, front, &entries, builds),
+                _ => html::index(&host, &entries, builds),
+            };
             return (
                 Reply::new(200, html.into_bytes(), "text/html; charset=utf-8")
                     .header("Cache-Control", CACHE_CONTROL_PAGE)
@@ -2981,6 +3051,64 @@ mod tests {
         assert!(!html.contains("<b>"));
         assert_eq!(site.stats().snapshot().html, 5);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A site that says what it shows first has that on its front page, the
+    /// pictures from its own previews, and the list of every package on
+    /// `/exempel`; one that does not is as it was. What is not whole is left
+    /// out: an address that is not `https`, a picture that is not there.
+    #[test]
+    fn a_site_says_what_it_shows_first() {
+        let (dir, _, _) = site_dir();
+        let mut c = config(&dir);
+        c.host_name = Some("www.vyber.se".into());
+        let site = Site::open(&c).unwrap();
+        let page = |url: &str| {
+            let r = get(&site, url, "text/html");
+            (r.status, String::from_utf8(r.body).unwrap())
+        };
+        assert!(page("/").1.contains("id=\"sidor\">Alla sidor"));
+        assert_eq!(page("/exempel").0, 404);
+
+        std::fs::write(dir.join(PREVIEW_DIR).join("stad.webp"), b"RIFF").unwrap();
+        let flagship = |name: &str, image: &str, browser: &str| {
+            format!(
+                "{{\"name\":\"{name}\",\"line\":\"x\",\"image\":\"{image}\",\"browser\":\"{browser}\",\
+                 \"address\":\"vy://spel.example/stad\"}}"
+            )
+        };
+        let good = "https://spel.example/webb/stad";
+        let said = [
+            flagship("Staden", "stad", good),
+            flagship("Script", "stad", "javascript:alert(1)"),
+            flagship("Borta", "borta", good),
+            flagship("Utanför", "../dev.key", good),
+        ]
+        .join(",");
+        let file = dir.join(FLAGSHIPS);
+        std::fs::write(
+            &file,
+            format!("{{\"flagships\":[{said}],\"pages\":[\"hello\"]}}"),
+        )
+        .unwrap();
+        let (_, html) = page("/");
+        assert!(html.contains(">Staden</a></h2>") && html.contains("vy://www.vyber.se/hello"));
+        for never in ["javascript", "Borta", "Utanför", "Alla sidor"] {
+            assert!(!html.contains(never), "{never}");
+        }
+        let (status, list) = page("/exempel");
+        assert!(status == 200 && list.contains("Alla sidor") && list.contains("/hello"));
+        let r = get(&site, "/_previews/stad.webp", "image/webp");
+        assert_eq!((r.status, &r.body[..]), (200, &b"RIFF"[..]));
+        assert_eq!(r.get("Content-Type"), Some("image/webp"));
+
+        // Not JSON, or nothing whole in it: the front page of any site.
+        for broken in ["{", "{}", "{\"flagships\":[7]}"] {
+            std::fs::write(&file, broken).unwrap();
+            assert!(page("/").1.contains("Alla sidor"), "{broken}");
+            assert_eq!(page("/exempel").0, 404);
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Previews are PNG files served under `/_previews/` with a one-hour

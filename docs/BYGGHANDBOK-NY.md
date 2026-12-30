@@ -4527,6 +4527,24 @@ Vill du ta en annan tjänsts konton:
 Loggen säger då att sajten tar tjänstens konton. Hur sidan frågar och sparar står i
 `docs/identitet/README.md`, "Det en sida sparar" och "Konton från en annan tjänst".
 
+### Vad första sidan visar
+
+En sajt med flera sidor visar dem alla på sin första sida. Vill du ha något överst lägger du filen `flagships.json` i
+mappen som servern visar (`/srv` i bilden), och en bild för vart och ett i `previews/`:
+
+```json
+{
+  "flagships": [
+    { "name": "Mitt spel", "line": "En mening om det.", "image": "mitt-spel",
+      "browser": "https://spelet.exempel.se/webb/mitt-spel", "address": "vy://spelet.exempel.se/mitt-spel" }
+  ],
+  "pages": ["en-av-sajtens-sidor"]
+}
+```
+
+`image` är `previews/mitt-spel.webp`, gärna 1 440 × 900 punkter. Spelet får ligga på en annan server. `pages` är de av
+sajtens egna sidor som kommer efter, och listan med alla flyttar till `/exempel`. Så är www.vyber.se gjord (`sajt/`).
+
 ### Vad som händer i bygget
 
 | Steg | Vad | Hur länge |
