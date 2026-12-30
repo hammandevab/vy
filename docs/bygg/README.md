@@ -1123,7 +1123,7 @@ timmen. `VY_SIDOR_BLOCKED=<namn>` hos Railway tar ned ett kontos sidor, som för
 2. **I Claude:** klistra in länken, `https://www.vyber.se/_vy/mcp`, som en anpassad koppling. Claude öppnar
    sajten, som frågar "Koppla Claude?". Ett tryck på Tillåt räcker; ingen kod skrivs av. Den som är
    inloggad i VyberWeb och inte i webbläsaren kan fortfarande godkänna med koden på `koppla`.
-3. **I Claude Code**, och annat som tar en nyckel: "Gör en nyckel" ger en rad att köra, med länken och
+3. **I Claude Code**, och annat som tar en nyckel: "Hämta min nyckel" ger en rad att köra, med länken och
    nyckeln (`vybk_…`) i. Nyckeln visas en gång, gäller i ett år och öppnar det en godkänd assistent får
    göra och ingenting annat. Servern har bara dess SHA-256.
 4. Be om en sida. `vy_publish` svarar med adressen som fungerar i webbläsaren.

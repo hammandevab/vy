@@ -453,7 +453,7 @@ async function start() {
     if (!it.ok) {
       if (it.why === 'nekad') return loggedOut();
       h1.textContent = 'Koppla en assistent';
-      show(element('p', {}, element('a', { href: '/bygg', textContent: 'Bygg med Claude' })));
+      show(element('p', {}, element('a', { href: '/bygg', textContent: 'Bygg en egen' })));
       say(WHY[it.why] ?? WHY.nätet, true);
       return null;
     }
