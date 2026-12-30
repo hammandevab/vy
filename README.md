@@ -43,8 +43,8 @@ linjärt ljus med glöd och tonkurva, punktljus och genomskinliga eller lysande 
 (`docs/notes/frysning-1.5.md`, från v0.8.0). 1.6 till 1.10 kom på en gång, med v0.9.0: 3D-lagret i
 full skala (figurer med skelett, tusentals saker, skugga i vrår, vatten, väder och tecknat ljus), handkontroll,
 ljud med plats och musik i lager, och Brev med förseglad text (`docs/notes/frysning-1.6-1.10.md`).
-Under `modules/` finns tjugosex sidor på `vy-sdk`: referenssidorna, Studio, sajtens egna och de större
-(`docs/EXEMPEL.md`), bland dem Kullen, som är det lilla spel man börjar sitt eget från, Brev och
+Under `modules/` finns tjugosju sidor på `vy-sdk`: referenssidorna, Studio, sajtens egna och de större
+(`docs/EXEMPEL.md`), bland dem Kullen, ett litet spel som också finns som mallen man börjar sitt eget från, Brev och
 Arena, ett lagspel i förstaperson för upp till tio, med köp, sju vapen och tre banor, som räknas i
 ett rum på servern (`docs/multiplayer/README.md`; den publika servern ligger på `www.vyber.se` med nyckeln i DNS,
 och från en adress utan nyckel i DNS frågar klienten först om sidan får nå sin server, SPEC-7.4.7);

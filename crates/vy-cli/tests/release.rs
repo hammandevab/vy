@@ -652,21 +652,13 @@ fn the_site_script_publishes_what_it_lists() {
     .unwrap();
     // Left behind by a page that has no room module any more.
     std::fs::write(dir.join("target/rooms/hello.wasm"), b"old rules").unwrap();
-    // Arena, ahead of its release on the public server, is published here
-    // as a released page: it is the script that is tried here.
-    let arena = std::fs::read_to_string(dir.join("conformance/manifests/arena.json")).unwrap();
-    assert!(arena.contains("\"abi\": \"1.6\""));
-    std::fs::write(
-        dir.join("conformance/manifests/arena.json"),
-        arena.replace("\"abi\": \"1.6\"", "\"abi\": \"1.5\""),
-    )
-    .unwrap();
-    // A page ahead of its release: hello under a manifest that says 1.6.
+    // A page ahead of its release: hello under a manifest for a version
+    // that no client has.
     let hello = std::fs::read_to_string(dir.join("conformance/manifests/hello.json")).unwrap();
     assert!(hello.contains("\"abi\": \"1.0\""));
     std::fs::write(
         dir.join("conformance/manifests/framtid.json"),
-        hello.replace("\"abi\": \"1.0\"", "\"abi\": \"1.6\""),
+        hello.replace("\"abi\": \"1.0\"", "\"abi\": \"1.11\""),
     )
     .unwrap();
     // `vy-publish`: a key, a public key, and for `build` an empty package
@@ -759,6 +751,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let want = |page: &str| match page {
         "hopp3d" => Some("1000".to_string()),
         "arena" => Some("6".to_string()),
+        "kullen" => Some("200".to_string()),
         _ => None,
     };
     // The origin each package was built for, by page: only a page with
@@ -791,10 +784,10 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
     // Koppla (docs/webb/W4.md, step C) and Publicera (docs/bygg/README.md) too.
-    assert_eq!(packages.len(), 21);
+    assert_eq!(packages.len(), 25);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 21, "a preview of each");
+    assert_eq!(shots.len(), 25, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -815,9 +808,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 22);
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 26);
     let shots = previews(&log);
-    assert_eq!(shots.len(), 22, "a preview of each");
+    assert_eq!(shots.len(), 26, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
