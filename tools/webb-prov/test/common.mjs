@@ -712,7 +712,7 @@ export function withoutSignature(cbor) {
  * vy-serve on 127.0.0.1 with `site` (servedSite), on a free port: its
  * origin, what it printed when it started, and close().
  */
-export async function startServe(site, port = 0, { idDir = null, webbKey = null, hostName = null, trust = null, args = [] } = {}) {
+export async function startServe(site, port = 0, { idDir = null, webbKey = null, hostName = null, trust = null, owners = null, args = [] } = {}) {
   // W4, step C: an ID service in `idDir`, signing as `hostName`, with the
   // web issuer's key `webbKey` (64 hex digits, made by the test) given as
   // the operator gives it, in the environment.
@@ -724,6 +724,8 @@ export async function startServe(site, port = 0, { idDir = null, webbKey = null,
   // The line of another service's /.well-known/vy-id: its accounts are the site's (SPEC-7.2.12).
   if (trust) env.VY_ID_TRUST = trust;
   if (webbKey) env.VY_WEBB_ISSUER_KEY = webbKey;
+  // The accounts that see the register, at /alla (docs/registret/README.md).
+  if (owners) env.VY_SIDOR_OWNERS = owners;
   const child = spawn(vyServe, [
     '--dir', site.dir, '--bind', '127.0.0.1', '--port', String(port), '--public-key', join(site.dir, 'dev.key.pub'),
     ...id, ...named, ...args, '--quiet',

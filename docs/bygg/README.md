@@ -250,6 +250,8 @@ når i steg 1 bara sin egen värd, och där finns ingen.
 
 Ägarens beslut (genom samordnaren, 20 december 2026):
 
+- `VY_SIDOR_OWNERS` (kontonamn, åtskilda med blanksteg) får se alla sidor som har funnits, på `/alla`
+  (`docs/registret/README.md`).
 - `VY_SIDOR_BLOCKED` (kontonamn eller värdnamn, åtskilda med blanksteg), satt hos Railway, spärrar
   konton: deras värd svarar **410** på allt, och de kan varken ladda upp, ta bort sidor, göra eller
   ta tillbaka nycklar eller börja om, varken på `publicera` eller med `vy-dev`.

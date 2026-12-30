@@ -95,6 +95,7 @@ mod connect;
 mod id;
 mod keep;
 mod mcp;
+mod registret;
 mod rooms;
 mod sidor;
 mod webb;
@@ -115,6 +116,7 @@ pub use mcp::{
     MODERN_VERSIONS as MCP_MODERN_VERSIONS, PENDING_MS as MCP_PENDING_MS, PRM_PATH as MCP_PRM_PATH,
     REGISTER_PATH as MCP_REGISTER_PATH, TOKEN_PATH as MCP_TOKEN_PATH, WAIT_S as MCP_WAIT_S,
 };
+pub use registret::ALLA_PAGE;
 pub use rooms::{check_room, ROOM_EXTENSION, ROOM_PREFIX};
 pub use sidor::{
     label_of as sidor_label, page_name_ok as sidor_page_name_ok, parse_token_text, token_text,
@@ -174,6 +176,9 @@ pub struct Config {
     pub sidor_blocked: Vec<String>,
     /// Account names whose pages and keys the owner removes at start.
     pub sidor_removed: Vec<String>,
+    /// The accounts of the site's owner, who see the register
+    /// (`docs/registret/README.md`).
+    pub sidor_owners: Vec<String>,
     /// The most bytes of packages the whole zone holds.
     pub sidor_max_bytes: Option<u64>,
     /// The build service (`vy-bygg`, `http://<host>[:<port>]` on a private
@@ -277,6 +282,7 @@ impl Config {
             sidor_dir: None,
             sidor_blocked: Vec::new(),
             sidor_removed: Vec::new(),
+            sidor_owners: Vec::new(),
             sidor_max_bytes: None,
             bygg_url: None,
             webb_issuer_key: None,
@@ -773,7 +779,7 @@ impl Site {
                 return sidor_text(405, "method not allowed").header("Allow", "POST");
             }
             return match self.bygg.take_turn(&who, body.len(), now) {
-                Ok(turn) => self.bygg_submit(turn, body),
+                Ok(turn) => self.bygg_submit(&who, turn, body, now),
                 Err(no) => no,
             };
         }
@@ -808,10 +814,50 @@ impl Site {
         }
     }
 
+    /// A page is built here: the register has it from then on. The draft's
+    /// name becomes the page's address when it is published under no other.
+    fn notes_build(&self, who: &sidor::Who, request: &vy_bygg::wire::Request, now: u64) {
+        let title = request.files.draft().name;
+        let name: String = title
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let at = format!("~{}/{}", sidor_label(&who.name), name.trim_matches('-'));
+        let said = (title.as_str(), who.name.as_str());
+        self.sidor
+            .registret
+            .saw(registret::How::Built, &at, said, true, now / 1000);
+    }
+
+    /// The site's own pages, and the ones on other servers that it shows
+    /// first, are in the register too.
+    fn notes_own(&self, now: u64) {
+        let host = self.host_name.lock().unwrap().clone();
+        for (name, page) in self.entries() {
+            let said = (page.manifest.name.as_str(), "");
+            let at = format!("{host}/{name}");
+            self.sidor
+                .registret
+                .saw(registret::How::Site, &at, said, false, now / 1000);
+        }
+        for f in self.front().map(|f| f.flagships).unwrap_or_default() {
+            if let Some(at) = registret::place_of(&f.address) {
+                let said = (f.name.as_str(), "");
+                self.sidor
+                    .registret
+                    .saw(registret::How::Elsewhere, &at, said, false, now / 1000);
+            }
+        }
+    }
+
     /// Queue the build `body` with the account's `turn`, or say why not.
-    fn bygg_submit(&self, turn: bygg::Turn, body: &[u8]) -> Reply {
+    fn bygg_submit(&self, who: &sidor::Who, turn: bygg::Turn, body: &[u8], now: u64) -> Reply {
         match vy_bygg::wire::Request::from_json(body) {
-            Ok(r) => self.bygg.submit_turn(turn, r),
+            Ok(r) => {
+                self.notes_build(who, &r, now);
+                self.bygg.submit_turn(turn, r)
+            }
             Err(why) => sidor_text(400, &why),
         }
     }
@@ -1227,6 +1273,7 @@ impl Site {
         // A package of the site's by that name is that page.
         let account = webb::account_page(path)
             .filter(|p| *p != webb::Account::Bygg || self.sidor.is_shown())
+            .filter(|p| *p != webb::Account::Alla || self.sidor.has_owner())
             .filter(|_| self.id.issuer().is_some() && self.load(&path[1..]).is_none());
         if let Some(page) = account {
             if let (Some(viewer), Some(host)) = (&self.viewer, self.id.paired_host()) {
@@ -1924,6 +1971,11 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             let names_only = config.sidor_zone.is_none();
             site.sidor.show_at(format!("{scheme}://{host}"), names_only);
         }
+        if matches!(opened, Some((Ok(_), _))) {
+            site.sidor.set_owners(&config.sidor_owners);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            site.notes_own(now.map_or(0, |d| d.as_millis() as u64));
+        }
         match opened {
             Some((Ok(accounts), dir)) if log => {
                 let place = match (&config.sidor_zone, shown) {
@@ -2392,7 +2444,7 @@ fn bygg_request(site: &Arc<Site>, mut request: tiny_http::Request, log: bool) {
                     Ok(n) => body.extend_from_slice(&chunk[..n]),
                 }
             }
-            let reply = site.bygg_submit(turn, &body);
+            let reply = site.bygg_submit(&who, turn, &body, now);
             finish(request, reply);
         });
         return;

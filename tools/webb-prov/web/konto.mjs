@@ -237,7 +237,7 @@ export function saidYes(storage = globalThis.localStorage) {
 // ---- the page ----------------------------------------------------------------------
 
 /** What the site's own pages ask it for (crates/vy-serve/src/connect.rs), by its byte. */
-export const ASK = { look: 1, allow: 2, deny: 3, key: 4, state: 5, dropAssistant: 6, dropPage: 7, dropKey: 8 };
+export const ASK = { look: 1, allow: 2, deny: 3, key: 4, state: 5, dropAssistant: 6, dropPage: 7, dropKey: 8, all: 9, writeIn: 10, strike: 11 };
 /**
  * Ask the site for something in the name of who is logged in here: `named`
  * is 16 bytes that name what it is about, `text` a name. The answer, or

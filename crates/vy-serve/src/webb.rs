@@ -202,6 +202,9 @@ pub enum Account {
     /// `/bygg`: the link and the key for an assistant that builds pages
     /// (`connect.rs`), on a site that shows the pages people publish.
     Bygg,
+    /// `/alla`: every page there has been, for the site's owner
+    /// (`registret.rs`).
+    Alla,
 }
 
 /// The account's page at `path`, when it is one.
@@ -210,6 +213,7 @@ pub fn account_page(path: &str) -> Option<Account> {
         "/logga-in" => Some(Account::LogIn),
         "/konto" => Some(Account::Mine),
         crate::BYGG_PAGE => Some(Account::Bygg),
+        crate::ALLA_PAGE => Some(Account::Alla),
         _ => None,
     }
 }

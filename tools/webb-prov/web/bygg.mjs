@@ -31,7 +31,7 @@ async function start() {
     main.dataset.state = 'ute';
     say(what);
     show(
-      element('p', {}, element('a', { className: 'button', href: '/logga-in?till=/bygg', textContent: 'Logga in och hämta din nyckel' })),
+      element('p', {}, element('a', { className: 'button', href: `/logga-in?till=/${document.body.dataset.page === 'alla' ? 'alla' : 'bygg'}`, textContent: 'Logga in och hämta din nyckel' })),
       element('p', { className: 'fine', textContent: 'Du behöver ett Vy-ID, som tar ett par sekunder att skapa, och ett konto hos Claude. Du behöver inte installera något.' }),
     );
   };
@@ -107,7 +107,43 @@ async function start() {
           element('span', { textContent: 'Publiceringsnyckel från VyberWeb' }),
           k.used ? `använd ${day(k.used)}` : `tillagd ${day(k.created)}`,
           button('Ta bort', dropped(ASK.dropKey, { named: hexBytes(k.id) }), 'link'))))) : null,
-      element('p', { className: 'fine' }, `Inloggad som ${s.name}. `, element('a', { href: '/konto', textContent: 'Ditt konto' })),
+      element('p', { className: 'fine' }, `Inloggad som ${s.name}. `, element('a', { href: '/konto', textContent: 'Ditt konto' }),
+        ...(s.owner ? [' ', element('a', { href: '/alla', textContent: 'Alla sidor och spel' })] : [])),
+    );
+    return null;
+  };
+
+  /** Every page there has been, for the site's owner (docs/registret/README.md). */
+  const everything = (s) => {
+    if (!s.ok) {
+      if (s.why === 'nekad') return guest();
+      return s;
+    }
+    main.dataset.state = 'alla';
+    const said = { sajtens: 'sajtens egen', utlagd: 'utlagd här', byggd: 'byggd, inte utlagd', annanstans: 'på en annan server' };
+    const count = (how) => s.pages.filter((p) => p.how === how && !p.gone).length;
+    say(`${s.pages.length} sidor och spel: ${count('utlagd')} utlagda här, ${count('annanstans')} på andra servrar, ${count('sajtens')} av sajtens egna, ${count('byggd')} byggda men inte utlagda.`);
+    const field = element('input', { type: 'text', name: 'adress', placeholder: 'https://adress och ett namn', autocomplete: 'off', maxLength: 250 });
+    field.setAttribute('aria-label', 'Adressen till en sida på en annan server');
+    const ask = (byte, text) => async () => {
+      const r = await askSite(id, byte, { text: text() });
+      return r.ok ? everything(r) : r;
+    };
+    const about = (p) => [
+      p.who || null, p.gone ? 'borttagen' : said[p.how],
+      p.first === p.last ? day(p.last) : `${day(p.first)} – ${day(p.last)}`,
+      p.times > 1 ? `${p.times} gånger` : null,
+    ].filter(Boolean).join(', ');
+    show(
+      element('section', {},
+        element('ul', {}, ...s.pages.map((p) => element('li', {},
+          p.open ? element('a', { href: p.open, textContent: p.title || p.at }) : element('span', { textContent: p.title || p.at }),
+          element('span', { className: 'fine', textContent: about(p) }),
+          p.how === 'annanstans' ? button('Stryk', ask(ASK.strike, () => p.at), 'link') : null)))),
+      element('section', {},
+        element('h2', { textContent: 'Lägg till en på en annan server' }),
+        element('p', {}, field),
+        button('Lägg till', ask(ASK.writeIn, () => field.value.trim()), 'plain')),
     );
     return null;
   };
@@ -117,7 +153,7 @@ async function start() {
   const who = await id.who();
   if (state === 'gone' || state === 'waiting' || !who) return guest();
   id.speaksFor(who.uid);
-  const r = shows(await askSite(id, ASK.state));
+  const r = document.body.dataset.page === 'alla' ? everything(await askSite(id, ASK.all)) : shows(await askSite(id, ASK.state));
   if (r) say(WHY[r.why] ?? WHY.nätet, true);
   return null;
 }
