@@ -9477,8 +9477,8 @@ events = [
   {kind = "key_up", code = 7, after_frames = 20},
 ]
 
-# kullen: Kullen på sajten (modules/kullen), samma regler som mallen nedan med figurer, stenar och murar skrivna som kod
-# och bakade till .vyt (ABI 1.10). Det ena fallet är titeln på en telefon, det andra börjar spelet och går en bit upp.
+# kullen: Kullen på sajten (modules/kullen), mallen nedan på en ö i havet, med egna regler (modules/kullen/rules) och
+# figurer, träd, stenar och murar skrivna som kod och bakade till .vyt (ABI 1.10). Det ena fallet är titeln på en telefon, det andra börjar spelet och går en bit upp.
 
 [[case]]
 name = "kullen-844x390@2-start"
@@ -9540,7 +9540,7 @@ module = "kullen"
 width = 1280
 height = 800
 scale = 1
-frames = 300
+frames = 330
 semantic = "kullen"
 resources = [
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
@@ -9588,8 +9588,8 @@ resources = [
   {path = "modules/kullen/res/klippa-tva.vyt"},
 ]
 events = [
-  {kind = "pointer_down", x = 640, y = 445, after_frames = 190},
-  {kind = "pointer_up", x = 640, y = 445, after_frames = 2},
+  {kind = "pointer_down", x = 238, y = 441, after_frames = 190},
+  {kind = "pointer_up", x = 238, y = 441, after_frames = 2},
   {kind = "key_down", code = 26, after_frames = 10},
 ]
 

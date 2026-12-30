@@ -1,7 +1,7 @@
 {
   "abi": "1.10",
   "name": "Kullen",
-  "summary": "Fyren på toppen av en kulle om hösten har slocknat, och den vaktas. Ta dig upp mellan stenarna, slå vakterna och tänd den igen, ensam eller upp till fyra i samma rum, med tangentbord och mus, handkontroll eller telefon. Figurerna, stenarna och murarna är skrivna som kod.",
+  "summary": "Fyren på en ö i havet har slocknat, och den vaktas. Ta dig upp för kullen, slå vakterna och tänd den igen, ensam eller upp till fyra i samma rum, med tangentbord och mus, handkontroll eller telefon. Figurerna, träden, stenarna och marken är skrivna som kod.",
   "lang": "sv",
   "memory_max": 512,
   "published": "2026-12-30",
@@ -52,6 +52,6 @@
     {"path": "../../modules/kullen/res/block-tva.vyt", "mime": "application/octet-stream"},
     {"path": "../../modules/kullen/res/klippa-tva.vyt", "mime": "application/octet-stream"}
   ],
-  "fallback": "# Kullen\n\nFyren på toppen av kullen har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, slå med vänster musknapp eller E, rulla undan med höger musknapp eller skift och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10. Världen ritas av grafikkortet.",
+  "fallback": "# Kullen\n\nFyren på toppen av ön har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, slå med vänster musknapp eller E, rulla undan med höger musknapp eller skift och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10. Världen ritas av grafikkortet.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/kullen"
 }

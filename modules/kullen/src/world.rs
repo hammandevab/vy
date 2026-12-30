@@ -279,9 +279,19 @@ const SHALLOW: f32 = 12.0;
 /// the green over it, and the foam. The image has more of what is near.
 fn shallow() -> Model {
     let mut m = Model::new();
-    grid(&mut m, 200, 9, |u, v| {
-        let p = off_shore(TAU * u, SHALLOW * v * v);
-        let at = [22.0 * u, 0.004 + 0.992 * v];
+    grid(&mut m, 200, 10, |u, v| {
+        // The first row lies in under the sand; the sea's edge is a little
+        // within `shore`, where the ground is round.
+        let v = (10.0 * v - 1.0) / 9.0;
+        let p = off_shore(
+            TAU * u,
+            if v < 0.0 {
+                -1.1
+            } else {
+                SHALLOW * v * v - 0.42
+            },
+        );
+        let at = [22.0 * u, 0.004 + 0.992 * v.max(0.0)];
         ([p[0], 0.0, p[1]], [0.0, 1.0, 0.0], at, [255; 3])
     });
     m
@@ -1198,7 +1208,12 @@ impl World {
         let Some(id) = self.marks[which].filter(|_| much > 0.0) else {
             return Ok(());
         };
-        let m = leaned(place_sized(on(at, 0.07), yaw, wide), at);
+        // On the ground, or on the water where someone wades.
+        let m = if height(at) < hill::SEA {
+            place_sized([at[0], hill::SEA + 0.07, at[1]], yaw, wide)
+        } else {
+            leaned(place_sized(on(at, 0.07), yaw, wide), at)
+        };
         let mut glass = Glass::new(m, much.min(1.0));
         glass.tint = tint;
         f.glass(id, &glass)

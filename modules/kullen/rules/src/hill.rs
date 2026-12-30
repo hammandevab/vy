@@ -101,9 +101,11 @@ pub fn height(p: V2) -> f32 {
     let waves = 0.22 * sin(0.21 * p[0] + 0.6) * cos(0.18 * p[1]);
     let land = hill + waves + 0.35;
     // The beach goes down into the sea, and the lower of the two is the
-    // ground, with no edge where they meet.
+    // ground, with no edge where they meet. Inland it is soon far above the
+    // hill: what it is there depends on the way to the shore, which turns
+    // round in the middle.
     let o = out(p);
-    let beach = SEA - 0.17 * o - 0.02 * o.max(0.0) * o.max(0.0);
+    let beach = SEA - 0.17 * o - 0.02 * o * o.abs();
     let d = land - beach;
     (0.5 * (land + beach - sqrt(d * d + 0.25))).max(-5.0)
 }

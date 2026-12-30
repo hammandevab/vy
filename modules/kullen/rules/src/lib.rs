@@ -437,7 +437,7 @@ pub struct Game;
 impl Rules<SEATS> for Game {
     /// Raise it with every change of a step or of what is written: a page and
     /// a room of different games find out at once.
-    const VERSION: u8 = 1;
+    const VERSION: u8 = 2;
     type World = World;
     type Ask = Ask;
     type Order = Order;

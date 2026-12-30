@@ -24,7 +24,7 @@
 # itself with the run's origin and key patched in (docs/DEVELOPING.md); it is
 # not part of the public site. conformance/manifests/kulle.json is skipped too: it
 # is the small game `vy-dev new --game` writes, and the site has the big one,
-# with the same rules, as `kullen`.
+# with nearly the same rules, as `kullen`.
 #
 # A draft whose page needs an ABI that no released client has is skipped too
 # (`released` below; today none is). It joins the site with the

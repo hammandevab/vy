@@ -144,7 +144,8 @@ fn one_who_stands_still_is_beaten_and_told_of_it_first() {
 
 #[test]
 fn nobody_is_stuck_anywhere_on_the_hill() {
-    let wide = [hill::EDGE + 1.0; 2];
+    // As far as one can wade: `shore` is at most 3.7 m over the edge.
+    let wide = [hill::EDGE + 6.5; 2];
     let found = corners(&hill::Hill, &Gait::HUMAN, wide.map(|v| -v), wide, 0.7);
     assert!(found.is_empty(), "{found:?}");
 }
@@ -169,6 +170,21 @@ fn the_sea_is_all_round() {
     let stand = hill::TREES.iter().chain(&hill::STONES).map(|t| t.0);
     for p in stand.chain(hill::PATH) {
         assert!(hill::out(p) < -2.0, "{p:?}: {}", hill::out(p));
+    }
+}
+
+/// The beacon stands on even ground: all round it, as far as its steps go,
+/// the hill is nearly as high.
+#[test]
+fn the_top_is_even() {
+    for r in [0.5, 1.0, 1.5] {
+        let round = (0..48).map(|k| {
+            let (s, c) = vy_rules::math::sin_cos(k as f32 * 0.131);
+            hill::height([hill::TOP[0] + r * s, hill::TOP[1] + r * c])
+        });
+        let (low, high) = round.fold((9.0f32, 0.0f32), |(l, h), y| (l.min(y), h.max(y)));
+        assert!(high - low < 0.15, "{r}: {low}..{high}");
+        assert!(low > 6.0, "{r}: {low}");
     }
 }
 
