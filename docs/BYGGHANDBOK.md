@@ -171,11 +171,13 @@ Sedan, för varje sida:
 cd $HOME
 vy-dev new min-sida
 cd min-sida
-cargo build --release --target wasm32-unknown-unknown
-vy-cli check-abi target\wasm32-unknown-unknown\release\min_sida.wasm
+vy-dev build
 vy-cli render target\wasm32-unknown-unknown\release\min_sida.wasm --out preview.png --size 800x600 --grant ime
 vy-dev serve
 ```
+
+Målet som Rust bygger sidor för hämtar `vy-dev build` själv, en gång, och den gör också kontrollen som `vy-cli check-abi`
+gör.
 
 Det första bygget hämtar SDK:t från GitHub (Vy:s repo, omkring 800 MB, en gång; sedan har cargo
 det). Modulen heter som projektet, med `_` i stället för `-`. Öppna `preview.png` och titta.
@@ -222,8 +224,7 @@ innan bilden tas, för en sida som laddar upp en värld över flera frames eller
 "<commit>"`, och `vy-dev new` skriver ut den), så att projektet bygger mot samma SDK som mallen är
 skriven för, ur en release eller ett provbygge. Det första bygget hämtar repot från GitHub, en gång;
 sedan har cargo det. Med `--sdk` blir det en sökväg till `crates/vy-sdk` i en checkout i stället. En
-`vy-dev` som inte vet sin commit (byggd med bara `cargo build`) pinnar taggen för sin version och
-varnar: taggen finns bara för en släppt version.
+`vy-dev` som är byggd med bara `cargo build` tar den commit källkoden står på, så den ska finnas på GitHub.
 
 Titta på `preview.png`, ändra `src/lib.rs`, börja om. Projektets `CLAUDE.md` har hela loopen, reglerna och ett sammandrag av SDK:t; den gäller för
 människor också. Hela guiden till SDK:t och dess komponenter (`vy_sdk::ui`) står i
