@@ -154,8 +154,8 @@ h2{margin:0;font-size:clamp(1.6rem,3vw,2.3rem);line-height:1.1;font-weight:800;l
 .featured img,.pages img,.shot{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;\
 border:1px solid var(--rule);background:var(--stone)}\
 .shot{display:grid;place-items:center;font-size:3.5rem;font-weight:800;letter-spacing:-.04em;color:var(--muted)}\
-h3{font-size:1.2rem;line-height:1.25;letter-spacing:-.01em;margin:1rem 0 .3rem}h3 a{text-decoration:none}\
-.featured h3{font-size:1.45rem}\
+.pages h2,.featured h2,h3{font-weight:700;font-size:1.2rem;line-height:1.25;letter-spacing:-.01em;margin:1rem 0 .3rem}h3 a,.pages h2 a,.featured h2 a{text-decoration:none}\
+.featured h2,.featured h3{font-size:1.45rem}\
 li p{margin:0 0 .75rem}\
 .pages li>p:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;\
 color:var(--muted);font-size:.92rem}\
@@ -319,7 +319,7 @@ fn fallback(manifest: &Manifest, top: &str, identity: &Hash, preview: Option<&st
         "{header}<main class=\"wrap doc\">\n<div class=\"card\">\n{open}{preview}{body}</div>\n\
          <footer>\n<p>Det här är en Vy-sida: en WebAssembly-modul som ritar sig själv i VyberWeb. \
          Webbläsaren visar reservtexten ur manifestet.</p>\n\
-         <p>Paket: {identity}</p>\n<p><a href=\"/\">Alla sidor</a></p>\n\
+         <p>Paket: {identity}</p>\n<p><a href=\"/\">Till första sidan</a></p>\n\
          <p><a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows</a></p>\n\
          </footer>\n</main>\n",
         header = header(),
@@ -345,7 +345,7 @@ pub struct Entry<'a> {
 
 /// A card of one package: its preview or a ground with its initial, its
 /// name over `text`, and "open in VyberWeb".
-fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool) -> String {
+fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool, h: &str) -> String {
     let href = escape(&format!("/{}", e.name));
     let title = escape(&e.manifest.name);
     let shot = match e.preview.as_deref() {
@@ -363,7 +363,7 @@ fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool) -> String {
         }
     };
     format!(
-        "<li lang=\"{lang}\">\n{shot}<h3><a href=\"{href}\">{title}</a></h3>\n<p>{text}</p>\n{open}</li>\n",
+        "<li lang=\"{lang}\">\n{shot}<{h}><a href=\"{href}\">{title}</a></{h}>\n<p>{text}</p>\n{open}</li>\n",
         lang = escape(&e.manifest.lang),
         text = escape(text),
         open = open_lines(&format!("vy://{host}/{}", e.name), e.browser.as_deref()),
@@ -377,7 +377,7 @@ fn flagship(f: &Flagship) -> String {
         "<li>\n<a href=\"{web}\"><img src=\"{image}\" alt=\"{name}\" width=\"1440\" height=\"900\"></a>\n\
          <h2><a href=\"{web}\">{name}</a></h2>\n<p>{line}</p>\n\
          <p class=\"play\"><a class=\"button\" href=\"{web}\" aria-label=\"Spela {name}\">Spela</a>\
-         <a href=\"{vy}\" aria-label=\"Öppna {name} i VyberWeb\">Öppna i VyberWeb</a></p>\n</li>\n",
+         <a href=\"{vy}\" aria-label=\"Öppna i VyberWeb: {name}\">Öppna i VyberWeb</a></p>\n</li>\n",
         image = escape(&f.image),
         line = escape(&f.line),
     )
@@ -393,7 +393,13 @@ pub fn front(host: &str, front: &Front, entries: &[Entry<'_>], builds: bool) -> 
         .filter_map(|name| {
             let line = FEATURED.iter().find(|(n, _)| n == name).map(|(_, l)| *l);
             let e = entries.iter().find(|e| e.name == name)?;
-            Some(card(host, e, line.unwrap_or(&e.manifest.summary), true))
+            Some(card(
+                host,
+                e,
+                line.unwrap_or(&e.manifest.summary),
+                true,
+                "h2",
+            ))
         })
         .collect();
     let own = match own.is_empty() {
@@ -453,8 +459,9 @@ pub fn examples(host: &str, entries: &[Entry<'_>]) -> String {
 /// The list of every package, under a heading that is an `h` element.
 fn every(host: &str, entries: &[Entry<'_>], h: &str) -> String {
     let mut items = String::new();
+    let under = if h == "h1" { "h2" } else { "h3" };
     for e in entries {
-        items.push_str(&card(host, e, &e.manifest.summary, true));
+        items.push_str(&card(host, e, &e.manifest.summary, true, under));
     }
     format!(
         "<section class=\"wrap list\" aria-labelledby=\"sidor\">\n<div class=\"head\">\
@@ -478,7 +485,7 @@ pub fn index(host: &str, entries: &[Entry<'_>], builds: bool) -> String {
         .collect();
     let mut lifted = String::new();
     for (e, line) in &featured {
-        lifted.push_str(&card(host, e, line, false));
+        lifted.push_str(&card(host, e, line, false, "h3"));
     }
     let lifted = if lifted.is_empty() {
         lifted
@@ -638,7 +645,7 @@ pub fn account(page: crate::webb::Account, assets: &str, host: &str) -> String {
 pub fn not_found(path: &str) -> String {
     let main = format!(
         "{header}<main class=\"wrap doc\">\n<h1>Ingen sida här</h1>\n\
-         <p>Det finns inget Vy-paket på <code>{}</code>.</p>\n<p><a href=\"/\">Alla sidor</a></p>\n</main>\n",
+         <p>Det finns inget Vy-paket på <code>{}</code>.</p>\n<p><a href=\"/\">Till första sidan</a></p>\n</main>\n",
         escape(path),
         header = header(),
     );

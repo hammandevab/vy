@@ -1476,7 +1476,9 @@ impl Site {
             return (bad_request(), Counted::None);
         };
         let wants_vy = accepts(accept, MEDIA_MANIFEST) || accepts(accept, MEDIA_PACKAGE);
-        let front = (path == "/" || path == html::EXAMPLES) && !wants_vy;
+        // A package of that name is what is there, as on `/bygg`.
+        let list = path == html::EXAMPLES && self.load(&name).is_none();
+        let front = (path == "/" || list) && !wants_vy;
         let front = front.then(|| self.front());
         // The list has a page of its own only where the first has flagships.
         if path == "/" && front.is_some() || matches!(front, Some(Some(_))) {
@@ -3103,10 +3105,39 @@ mod tests {
         assert_eq!(r.get("Content-Type"), Some("image/webp"));
 
         // Not JSON, or nothing whole in it: the front page of any site.
+        assert_eq!(get(&site, "/_previews/../stad.webp", "*/*").status, 400);
         for broken in ["{", "{}", "{\"flagships\":[7]}"] {
             std::fs::write(&file, broken).unwrap();
             assert!(page("/").1.contains("Alla sidor"), "{broken}");
             assert_eq!(page("/exempel").0, 404);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The public site's own file: every flagship of it is whole, and the
+    /// packages it names have a line. A slip there gives no error but the
+    /// old front page.
+    #[test]
+    fn the_public_sites_flagships_are_whole() {
+        let (dir, _, _) = site_dir();
+        let sajt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sajt");
+        for entry in std::fs::read_dir(&sajt).unwrap() {
+            let from = entry.unwrap().path();
+            let to = match from.extension().unwrap().to_str().unwrap() {
+                "json" => dir.clone(),
+                _ => dir.join(PREVIEW_DIR),
+            };
+            std::fs::copy(&from, to.join(from.file_name().unwrap())).unwrap();
+        }
+        let said = std::fs::read(sajt.join(FLAGSHIPS)).unwrap();
+        let said: serde_json::Value = serde_json::from_slice(&said).unwrap();
+        let front = Site::open(&config(&dir)).unwrap().front().unwrap();
+        assert_eq!(
+            front.flagships.len(),
+            said["flagships"].as_array().unwrap().len()
+        );
+        for page in &front.pages {
+            assert!(html::FEATURED.iter().any(|(n, _)| n == page), "{page}");
         }
         let _ = std::fs::remove_dir_all(dir);
     }
