@@ -32,8 +32,8 @@ fn cargo(dir: &Path, args: &[&str]) -> std::process::Output {
         .expect("cargo runs")
 }
 
-/// Scaffold `name` in a fresh temporary directory, on the SDK of this
-/// checkout; returns (temporary directory, project).
+/// Scaffold `name` in a fresh temporary directory, with the SDK in it as
+/// anybody gets it; returns (temporary directory, project).
 fn scaffold(name: &str) -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!("vy-dev-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -41,7 +41,7 @@ fn scaffold(name: &str) -> (PathBuf, PathBuf) {
     vy_dev::scaffold::Scaffold {
         dir: project.clone(),
         name: name.into(),
-        sdk: Some(root()),
+        sdk: None,
     }
     .create()
     .unwrap();

@@ -50,7 +50,7 @@ jobs:
         run: |
           VY_BUILD_COMMIT="$VY_COMMIT" cargo run --locked -p vy-dev -- new "$RUNNER_TEMP/min-sida"
           grep -F "ARG VY=$VY_COMMIT" "$RUNNER_TEMP/min-sida/Dockerfile"
-          grep -F "rev = \"$VY_COMMIT\"" "$RUNNER_TEMP/min-sida/Cargo.toml"
+          grep -F "commit $VY_COMMIT" "$RUNNER_TEMP/min-sida/vy/LAS-MIG.md"
       - name: Bilden, ur bara projektet
         run: |
           docker build --progress=plain -t min-sida "$RUNNER_TEMP/min-sida"

@@ -388,9 +388,9 @@ jobs:
         run: |
           project="$RUNNER_TEMP/min-sida"
           stage/vy-dev.exe new "$project"
-          if ! grep -q "rev = \"$GITHUB_SHA\"" "$project/Cargo.toml"; then
-            cat "$project/Cargo.toml"
-            echo "::error::the new project does not pin vy-sdk to commit $GITHUB_SHA"
+          if ! grep -q "commit $GITHUB_SHA" "$project/vy/LAS-MIG.md"; then
+            cat "$project/vy/LAS-MIG.md"
+            echo "::error::the new project does not carry the SDK of commit $GITHUB_SHA"
             exit 1
           fi
           stage/vy-dev.exe build "$project"

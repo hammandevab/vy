@@ -56,7 +56,7 @@ umask, klocka eller tidszon.
 - `SOURCE_DATE_EPOCH`: commitens tid, om den inte redan är satt.
 - `VY_BUILD_COMMIT`: commitens hela id, om den inte redan är satt. Klienten läser den när den
   kompileras och visar de tolv första tecknen bredvid sin version i devtools ("Bildtid"), och
-  `vy-dev new` pinnar `vy-sdk` i ett nytt projekt på den (`rev`). Samma commit ger samma värde i
+  `vy-dev new` skriver den i ett nytt projekt (`vy/LAS-MIG.md` och `ARG VY` i `Dockerfile`). Samma commit ger samma värde i
   varje git-arbetskopia. Utanför en git-arbetskopia (ett källarkiv) blir den tom, och klienten och
   `vy-dev` blir då inte samma byte som releasen: sätt den själv ur `commit` i `BUILD.md`.
 - `MSYS2_ENV_CONV_EXCL`: `CARGO_ENCODED_RUSTFLAGS` och `CFLAGS`, efter det som redan stod där. Git
@@ -129,13 +129,11 @@ commit det är. Den är märkt som förhandsversion och aldrig som den senaste, 
    med versionen, utan `dry_run`). Jobbet `version` stoppar releasen om taggen och arbetsytans
    version inte är samma.
 
-Vad `vy-dev new` pinnar: `vy-sdk = { git = "https://github.com/hammandevab/vy", rev =
-"<commit>" }` i ett nytt projekt (utan `--sdk`), där commiten är den `vy-dev` byggdes av
-(`VY_BUILD_COMMIT`), så att projektet bygger mot SDK:n i det bygge vars `vy-dev` skapade det, en
-release eller ett provbygge, och inte mot main. Jobbet `smoke` prövar det sist i varje körning.
-Varför versionen ändå måste stämma: en `vy-dev` som inte vet sin commit (`cargo install --git …
---tag v<version>`) pinnar i stället `tag = "v<vy-devs version>"`. Versionen är arbetsytans, och
-taggen måste därför finnas med den versionen.
+Vad ett nytt projekt bygger mot: SDK:t som `vy-dev` byggdes med. Det ligger i verktyget (`crates/vy-dev/build.rs`) och
+skrivs till projektets `vy/`, så att projektet bygger mot SDK:t i det bygge vars `vy-dev` skapade det, en release eller
+ett provbygge, och inte mot main. `vy/LAS-MIG.md` och `ARG VY` i `Dockerfile` säger commiten (`VY_BUILD_COMMIT`). Jobbet
+`smoke` prövar det sist i varje körning. En `vy-dev` byggd ur ett källarkiv utan git vet inte sin commit och skriver i
+stället taggen för sin version, som därför måste finnas.
 
 ## Storlek (SPEC-12.3.1)
 

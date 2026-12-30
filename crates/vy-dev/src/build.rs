@@ -131,6 +131,11 @@ fn run(
     log: &mut Log<'_>,
     wasm_path: &mut Option<PathBuf>,
 ) -> Result<Package> {
+    // 0. The SDK, where a copy of the project came without it.
+    if crate::kit::is_there(project)? {
+        log.line("the SDK was missing: vy/ is written, as this vy-dev has it");
+    }
+
     // 1. cargo.
     let wasm = cargo_wasm(project, &["--release"], &lib_name(&project.name), log)?;
     *wasm_path = Some(wasm.clone());

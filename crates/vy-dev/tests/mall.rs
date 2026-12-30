@@ -39,11 +39,6 @@ fn still(bytes: &[u8]) -> Vec<u8> {
         return bytes.to_vec();
     };
     let line = |l: &str| -> String {
-        for krate in ["vy-sdk", "vy-rules"] {
-            if l.starts_with(&format!("{krate} = {{")) {
-                return format!("{krate} = PIN");
-            }
-        }
         if l.starts_with("ARG VY=") {
             return "ARG VY=PIN".into();
         }
@@ -52,7 +47,7 @@ fn still(bytes: &[u8]) -> Vec<u8> {
         }
         // A link to a file at the commit.
         match (l.find("/vy/blob/"), l.find("/docs/")) {
-            (Some(a), Some(b)) if a < b && !l.contains("<rev>") => {
+            (Some(a), Some(b)) if a < b && !l.contains("<commit>") => {
                 format!("{}PIN{}", &l[..a + 9], &l[b..])
             }
             _ => l.to_string(),
@@ -76,7 +71,12 @@ fn both(name: &str, mall: &str, game: bool) {
     } else {
         scaffold.create().unwrap();
     }
-    let (new, mut kept) = (files(&dir), files(&root().join(mall)));
+    let (mut new, mut kept) = (files(&dir), files(&root().join(mall)));
+    // The SDK they carry is that of their commit, not of this one.
+    for all in [&mut new, &mut kept] {
+        assert!(all.contains_key("vy/vy-sdk/src/lib.rs"), "{mall}: its SDK");
+        all.retain(|file, _| !file.starts_with("vy/"));
+    }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(kept.remove("README.md").is_some());
     assert_eq!(
@@ -111,14 +111,15 @@ fn the_templates_pins_are_one() {
         let at = text.find(before).expect(before) + before.len();
         text[at..].chars().take(40).collect()
     };
-    let sdk = of("mall", "Cargo.toml", "rev = \"");
-    assert!(sdk.bytes().all(|b| b.is_ascii_hexdigit()), "{sdk}");
+    let sdk = of("mall", "vy/LAS-MIG.md", "commit ");
+    assert!(
+        sdk.len() == 40 && sdk.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{sdk}"
+    );
     for (mall, file, before) in [
         ("mall", "Dockerfile", "ARG VY="),
+        ("mall-spel", "vy/LAS-MIG.md", "commit "),
         ("mall-spel", "Dockerfile", "ARG VY="),
-        ("mall-spel", "Cargo.toml", "rev = \""),
-        ("mall-spel", "rules/Cargo.toml", "rev = \""),
-        ("mall-spel", "room/Cargo.toml", "rev = \""),
         ("mall-spel", "CLAUDE.md", "/vy/blob/"),
     ] {
         assert_eq!(sdk, of(mall, file, before), "{mall}/{file}");

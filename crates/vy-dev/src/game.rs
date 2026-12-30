@@ -141,8 +141,7 @@ description = "A Vy game"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Vy's crates are of one commit, here, in rules/ and in room/, and the
-# Dockerfile's ARG VY is the same.
+# Vy's SDK, in the project itself; `vy-dev upgrade` brings a newer one.
 {sdk}
 # The game itself: `rules::` in the page.
 rules = { package = "{name}-rules", path = "rules" }
@@ -170,6 +169,7 @@ opt-level = 2
 # The page, its rules and the room module that runs the rules on a server.
 [workspace]
 members = ["rules", "room"]
+exclude = ["vy"]
 "#;
 
 const RULES_TOML: &str = r#"[package]

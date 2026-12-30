@@ -17,6 +17,8 @@ dev="${CARGO_TARGET_DIR:-target}/debug/vy-dev"
 dev=$(realpath "$dev")
 (cd "$new" && "$dev" new min-sida > /dev/null && "$dev" new mitt-spel --game > /dev/null)
 mkdir -p mall mall-spel
+# The SDK they carry (vy/) is this commit's, with nothing left of the last.
+rm -rf mall/vy mall-spel/vy
 cp -R "$new/min-sida/." mall/
 cp -R "$new/mitt-spel/." mall-spel/
 echo "mall/ and mall-spel/ are at $commit"

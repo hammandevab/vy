@@ -533,9 +533,9 @@ jobs:
           vy_dev=$RUNNER_TEMP/vy/vy-dev
           project=$RUNNER_TEMP/smoke
           "$vy_dev" new "$project"
-          if ! grep -q "rev = \"$GITHUB_SHA\"" "$project/Cargo.toml"; then
-            echo "::error::the new project does not pin vy-sdk to commit $GITHUB_SHA"
-            cat "$project/Cargo.toml"
+          if ! grep -q "commit $GITHUB_SHA" "$project/vy/LAS-MIG.md"; then
+            echo "::error::the new project does not carry the SDK of commit $GITHUB_SHA"
+            cat "$project/vy/LAS-MIG.md"
             exit 1
           fi
           "$vy_dev" build "$project"
