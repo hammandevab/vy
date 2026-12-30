@@ -58,6 +58,10 @@ jobs:
         run: "cargo test --workspace -- --ignored --list 2>/dev/null | grep -c 'test$' || true"
       - name: Spec trace
         run: python3 tools/spec_trace.py
+      # The modules' and the side tools' own lock files: a new crate in the
+      # client reaches them unseen, and their workflows run on main alone.
+      - name: Lock files
+        run: tools/locks.sh
       - name: ABI check
         run: for m in target/wasm/*.wasm; do cargo run -q -p vy-cli -- check-abi "$m"; done
       # Each module's own fmt, native tests and wasm32 clippy (beslut 33).
