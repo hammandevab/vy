@@ -1,0 +1,7 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 2, "role_name": "heading", "x": 24, "y": 14, "w": 432, "h": 28, "text": "3D-lagret"},
+    {"id": 2, "parent_id": 0, "role": 1, "role_name": "text", "x": 24, "y": 42, "w": 432, "h": 32.5, "text": "Vatten som speglar, vind i duken, molnens skuggor, dis, kantljus, skärpa och fyra sorters yta."},
+    {"id": 3, "parent_id": 0, "role": 10, "role_name": "image", "x": 0, "y": 88.5, "w": 480, "h": 551.5, "text": "En vik: en boj, ett segel och en kula av metall, sten och glöd vid blankt vatten"}
+  ]
+}

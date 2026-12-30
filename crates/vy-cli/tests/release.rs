@@ -383,9 +383,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
     // Brev needs ABI 1.8, under work too (SPEC appendix J and K), and
-    // Ljud i rymden and Kullen ABI 1.10 (SPEC appendix M).
+    // 3D-lagret ABI 1.9 (SPEC appendix L), and Ljud i rymden and Kullen
+    // ABI 1.10 (SPEC appendix M).
     ahead.sort();
-    assert_eq!(ahead, ["arena", "brev", "kulle", "ljud"]);
+    assert_eq!(ahead, ["arena", "brev", "kulle", "lagret", "ljud"]);
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
     // docs/RELEASING.md).

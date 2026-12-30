@@ -120,8 +120,8 @@ jobs:
               status=1
             fi
           done
-          if [ "$(grep -c '^GET /_vy/[0-9a-f]* 200' serve.log)" -lt 2 ]; then
-            echo "::error::the client fetched fewer than two modules"
+          if [ "$(grep -c '^GET /_vy/[0-9a-f]* 200' serve.log)" -lt 10 ]; then
+            echo "::error::the client fetched fewer than ten files: Gallery's nine and Hopp's module"
             status=1
           fi
           exit "$status"

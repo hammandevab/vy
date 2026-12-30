@@ -38,8 +38,8 @@ pub enum SdkPin {
     /// is there as soon as it is on GitHub, released or not, and never
     /// moves.
     Commit(String),
-    /// `tag = "v<version>"`: when this `vy-dev` does not know its commit
-    /// (`cargo install --git … --tag`, or a plain `cargo build`). The tag is
+    /// `tag = "v<version>"`: when this `vy-dev` does not know its commit,
+    /// built from a copy of the source that is no checkout. The tag is
     /// there only for a released version.
     Tag,
 }
@@ -60,9 +60,20 @@ impl SdkPin {
         }
     }
 
-    /// The pin of this `vy-dev`.
+    /// The pin of this `vy-dev`: the commit its build named, else the one
+    /// the source it was built from is at. A clone of the repository and
+    /// what `cargo install --git` fetched are both a checkout, so that a
+    /// `vy-dev` anybody has built themselves makes a project that builds.
     pub fn this_build() -> SdkPin {
-        SdkPin::of(BUILD_COMMIT)
+        if BUILD_COMMIT.is_some() {
+            return SdkPin::of(BUILD_COMMIT);
+        }
+        let at = std::process::Command::new("git")
+            .args(["-C", env!("CARGO_MANIFEST_DIR"), "rev-parse", "HEAD"])
+            .stderr(std::process::Stdio::null())
+            .output();
+        let said = at.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        SdkPin::of(said.ok().as_deref())
     }
 
     /// The line in the project's `Cargo.toml`.
@@ -736,7 +747,7 @@ mod tests {
 
     /// A project without `--sdk` pins the SDK to the commit this `vy-dev`
     /// was built from (`VY_BUILD_COMMIT`), which is on GitHub whether or
-    /// not its version is released; only a `vy-dev` that does not know
+    /// not its version is released; only a `vy-dev` that cannot find
     /// its commit pins the release tag. A commit is a whole id: anything
     /// else (a short id, a tag, a branch, nothing) gives the tag.
     #[test]
@@ -763,7 +774,14 @@ mod tests {
             assert_eq!(SdkPin::of(not), SdkPin::Tag, "{not:?}");
         }
         assert!(SdkPin::Tag.describe().contains("--sdk"));
-        assert_eq!(SdkPin::this_build(), SdkPin::of(BUILD_COMMIT));
+        // Built from a checkout without being told, it asks the checkout.
+        if BUILD_COMMIT.is_none()
+            && Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../.git")
+                .exists()
+        {
+            assert!(matches!(SdkPin::this_build(), SdkPin::Commit(_)));
+        }
 
         // What `create` writes is this build's pin.
         let dir = std::env::temp_dir().join(format!("vy-dev-sdk-pin-{}", std::process::id()));

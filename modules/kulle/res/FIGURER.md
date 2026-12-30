@@ -10,4 +10,5 @@
 
 Figurerna är tecknade med en AI-bildmodell och gjorda till 3D med en AI-modell för bild till 3D (Meshy, genom
 Higgsfield), i december 2026. Inget är hämtat från ett spel eller ett varumärke. Testet
-`kullens_figures_are_what_the_import_makes` i `vy-dev` prövar att `.vyt` och bilderna är just vad importen gör av filerna.
+`kullens_figures_are_what_the_import_makes` i `vy-dev` prövar att `.vyt` och bilderna är just vad importen gör av filerna. Importen heter
+`svardsman` och `skugga` där: filerna minns det namnet på sin bild.

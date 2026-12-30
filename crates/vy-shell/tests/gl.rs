@@ -1092,7 +1092,7 @@ mod imp {
         failures: &mut Vec<String>,
     ) -> Result<String, String> {
         const W: i32 = 26;
-        let (x, y) = (32_000, 24_000);
+        let (x, y) = (32_000, 21_700);
         let press = button::PRIMARY;
         let mut lines = Vec::new();
         let page = "kulle";
@@ -1113,6 +1113,9 @@ mod imp {
                 rt.event(kind, a, b, c, 0).map_err(|e| e.to_string())?;
             }
         }
+        if rt.semantic_tree().iter().any(|n| n.text == "Spela") {
+            return Err("the press did not start Kullen: its menu is still there".into());
+        }
         lines.push(the_page_matches(
             ctx,
             failures,
@@ -1122,6 +1125,14 @@ mod imp {
             h,
             1.0,
             "kulle running",
+        )?);
+        // And every step of ABI 1.9's layer in one list, as the reference
+        // page `lagret` has them.
+        let mut rt = page_with_its_files("lagret")?;
+        rt.init(w, h, 1.0).map_err(|e| e.to_string())?;
+        let list = rt.frame().map_err(|e| format!("lagret: {e}"))?.to_vec();
+        lines.push(the_page_matches(
+            ctx, failures, &mut rt, &list, w, h, 1.0, "lagret",
         )?);
         Ok(lines.join("; "))
     }

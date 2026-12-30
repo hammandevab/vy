@@ -41,12 +41,12 @@ klienten intyga för sidans server vem användaren är, efter användarens ja
 (`docs/notes/frysning-1.4.md`, från v0.7.0). 1.5 lägger till ljus och glas i 3D-lagret: en bild i
 linjärt ljus med glöd och tonkurva, punktljus och genomskinliga eller lysande ytor
 (`docs/notes/frysning-1.5.md`, från v0.8.0).
-Under `modules/` finns tjugosex sidor på `vy-sdk`: tretton referenssidor, Studio och tolv större
-exempel (`docs/EXEMPEL.md`), bland dem ett plattformsspel i 3D, ett samarbetsspel för två och
+Under `modules/` finns tjugosex sidor på `vy-sdk`: referenssidorna, Studio, sajtens egna och de större
+(`docs/EXEMPEL.md`), bland dem Kullen, som är det lilla spel man börjar sitt eget från, Brev och
 Arena, ett lagspel i förstaperson för upp till tio, med köp, sju vapen och tre banor, som räknas i
 ett rum på servern (`docs/multiplayer/README.md`; den publika servern ligger på `www.vyber.se` med nyckeln i DNS,
 och från en adress utan nyckel i DNS frågar klienten först om sidan får nå sin server, SPEC-7.4.7);
-`conformance` jämför 175 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
+`conformance` jämför 252 fall mot guldbilderna och håller varje frame till budgeten. `vy-dev` skapar, bygger och serverar ett sidprojekt, med Studio för
 att låta Claude Code bygga sidan (`docs/DEVELOPING.md`); `docs/SDK.md` är guiden till SDK:t.
 En release byggs reproducerbart med kontrollsummor och byggrecept (`docs/RELEASING.md`).
 Vad v0.4.1 har som v0.4.0 saknar, och vad som inte är prövat: `docs/notes/v0.4.1.md`

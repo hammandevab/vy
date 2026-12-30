@@ -23,14 +23,15 @@ och handkontroll fungerar, och fem som spelar utan bild går igenom reglerna nä
 projektet säger var allt finns och hur de vanliga ändringarna görs. Att ändra en sak i taget i något som fungerar
 går fortare än att bygga upp det, och det som saknas syns direkt.
 
-Resten av guiden förklarar varför delarna är som de är. Kullen använder allt som står här och kräver ABI 1.10.
+Resten av guiden förklarar varför delarna är som de är. Kullen använder det mesta som står här och
+kräver ABI 1.10; sidan `modules/lagret` ritar de delar av lagret som Kullen inte har, i en scen på en skärm.
 
 ## 1. Dela spelet i fem filer
 
 | Fil | Vad den vet | Vad den aldrig gör |
 | --- | --- | --- |
-| `src/sim.rs` | reglerna, i meter och sekunder på marken `[x, z]` | ritar, läser tangenter, vet var ögat är |
-| `src/figures.rs` | vilken pose varje figur har just nu | ändrar något i striden |
+| `rules/src/lib.rs` | reglerna, i meter och sekunder på marken `[x, z]` | ritar, läser tangenter, vet var ögat är |
+| `src/people.rs` | vilken pose varje figur har just nu | ändrar något i striden |
 | `src/world.rs` | världen: mark, hus, träd, himmel | |
 | `src/fx.rs` | varningar, gnistor, rök och ljus, räknade ur striden som den står | minns något själv |
 | `src/lib.rs` | tangenter in, ett steg, ögat, listan, texten på skärmen, ljuden | regler |
@@ -174,7 +175,7 @@ som `mesh`, figurer som `bend`, allt annat som `many`.
 
 ## 6. Så blir det tecknat
 
-Måtten är nästan desamma i alla tre spelen. Börja med dem och ändra färgerna, inte linjerna.
+Måtten är prövade i flera spel och är nästan desamma i alla. Börja med dem och ändra färgerna, inte linjerna.
 
 | Del | Mått | Vad som händer annars |
 | --- | --- | --- |
@@ -198,7 +199,7 @@ Måtten är nästan desamma i alla tre spelen. Börja med dem och ändra färger
 - Varje slag varnar först, och varningen är formen på det som kommer. Kullens vakter varnar i knappt
   en sekund; något stort behöver mer.
 - Alla får komma nära men bara en till fyra slå på samma gång. De andra håller en ring.
-- Mitt i en rullning träffar ingenting, och efter en träff får spelaren nästan en sekund i fred.
+- Mitt i en rullning träffar ingenting, och efter en träff får spelaren en stund i fred: 0,4 s i Kullen, mer där många slår.
 - Spara en tangent som trycks en fjärdedels sekund för tidigt. Utan det känns spelet segt.
 - Håll allt stilla i tre hundradelar när svärdet tar. Det är den billigaste kraften som finns.
 

@@ -9377,6 +9377,41 @@ capabilities = ["net"]
 fetch = [{url = "http://localhost:8080/_vy/sidor/on", status = 404, body = "not found"}]
 events = [{kind = "fetch_done"}]                  # sajten tar inte emot användares sidor än
 
+# lagret: referenssida 16 (modules/lagret), 3D-lagret i ABI 1.9 (SPEC bilaga L) i en liten scen: skärpa, kantljus,
+# dis i höjdled, yta som svarar på ljus, hål, vattnets spegel, genomlyst duk, vind, molnens skugga och vatten i en
+# och samma lista. Sidan rör sig inte: samma bild varje gång.
+[[case]]
+name = "lagret-800x600@1"
+module = "lagret"
+width = 800
+height = 600
+scale = 1
+frames = 1
+semantic = "lagret"
+resources = [
+  {path = "modules/lagret/res/mark.png", w = 64, h = 64},
+  {path = "modules/lagret/res/duk.png", w = 64, h = 64},
+  {path = "modules/lagret/res/karta.png", w = 64, h = 64},
+  {path = "modules/lagret/res/moln.png", w = 64, h = 64},
+  {path = "modules/lagret/res/kula.png", w = 64, h = 64},
+]
+
+[[case]]
+name = "lagret-480x640@1.5"
+module = "lagret"
+width = 480
+height = 640
+scale = 1.5
+frames = 1
+semantic = "lagret-hog"
+resources = [
+  {path = "modules/lagret/res/mark.png", w = 64, h = 64},
+  {path = "modules/lagret/res/duk.png", w = 64, h = 64},
+  {path = "modules/lagret/res/karta.png", w = 64, h = 64},
+  {path = "modules/lagret/res/moln.png", w = 64, h = 64},
+  {path = "modules/lagret/res/kula.png", w = 64, h = 64},
+]
+
 # ljud: ljudlistan (ABI 1.10, bilaga M). Klienten spelar filerna ur paketet; det sidan ber om, lista
 # för lista, står i sound/<sound>.txt med ett facit för Vys egen blandning (SPEC-11.3.15).
 

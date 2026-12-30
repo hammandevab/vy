@@ -27,7 +27,7 @@ fortfarande den text tangentbordet ger (`TEXT_INPUT`), men ingen komposition öp
 Sparad data läses som indata. Ett värde som sidan inte själv kan ha sparat (okänt format, avklippt,
 fler kort, punkter eller mer bläck än sidan tar emot, en cell två gånger) ersätts av exemplet eller
 en tom sida, och det sidan visar håller budgeten vad värdet än är. `budget_tests` i `vy-cli` startar
-varje sida på 300 slumpade värden, på avklippta värden och på hela sin kvot (granskning 0013).
+Anteckningar, Block och Hopp på 300 slumpade värden, på avklippta värden och på hela sin kvot (granskning 0013).
 
 ## Köra dem lokalt
 
