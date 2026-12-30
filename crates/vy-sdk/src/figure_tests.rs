@@ -152,10 +152,15 @@ fn shapes_are_whole() {
     assert_eq!(m.vertices(), 0);
 }
 
-fn djupet(name: &str) -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../modules/djupet/res")
-        .join(name);
+/// A figure of Kullen's, or a file that only the tests read.
+fn figure(name: &str) -> Vec<u8> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let dir = if name == "hjalte.vyt" {
+        "modules/kulle/res"
+    } else {
+        "conformance/figurer"
+    };
+    let path = root.join(dir).join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -201,7 +206,7 @@ fn bends(ops: &[Op]) -> Vec<([f32; 3], Vec<u8>)> {
 #[test]
 fn a_figure_goes_from_pose_to_pose() {
     crate::mock::reset();
-    let bytes = djupet("svardsman.vyt");
+    let bytes = figure("hjalte.vyt");
     let mut fig = Figure::new(&bytes, ResourceId(1)).unwrap();
     assert!(Figure::new(&bytes[..40], ResourceId(1)).is_err());
     let mut uploads = 1;
@@ -258,7 +263,7 @@ fn a_figure_goes_from_pose_to_pose() {
 #[test]
 fn a_body_is_shared_and_each_part_has_its_tint() {
     crate::mock::reset();
-    let bytes = djupet("svardsman.vyt");
+    let bytes = figure("hjalte.vyt");
     let mut one = Figure::new(&bytes, ResourceId(1)).unwrap();
     let mut two = one.again();
     while one.upload_next().unwrap() {}
@@ -305,7 +310,7 @@ fn a_body_is_shared_and_each_part_has_its_tint() {
 /// A hat is measured against the head it was drawn with, and goes with it.
 #[test]
 fn what_is_worn_goes_with_the_joint() {
-    let bytes = djupet("svardsman.vyt");
+    let bytes = figure("hjalte.vyt");
     let mut fig = Figure::new(&bytes, ResourceId(1)).unwrap();
     let hat = space::place([0.0, 1.6, 0.0], 0.0);
     assert_eq!(fig.worn("Head", &hat), None, "before it stands anywhere");
@@ -333,7 +338,7 @@ fn what_is_worn_goes_with_the_joint() {
 #[test]
 fn a_crowd_shares_its_poses() {
     crate::mock::reset();
-    let bytes = djupet("svardsman.vyt");
+    let bytes = figure("hjalte.vyt");
     let mut crowd = Crowd::new(&bytes, ResourceId(1)).unwrap();
     while crowd.upload_next().unwrap() {}
     assert!(crowd.ready());
@@ -380,7 +385,7 @@ fn a_crowd_shares_its_poses() {
 #[test]
 fn one_of_a_crowd_wears_another_coat() {
     crate::mock::reset();
-    let bytes = djupet("svardsman.vyt");
+    let bytes = figure("hjalte.vyt");
     let mut crowd = Crowd::new(&bytes, ResourceId(1)).unwrap();
     while crowd.upload_next().unwrap() {}
     let rest = crowd.asset().rest();
@@ -412,7 +417,7 @@ fn one_of_a_crowd_wears_another_coat() {
 #[test]
 fn things_behind_the_eye_are_not_sent() {
     crate::mock::reset();
-    let bytes = djupet("valv-langt.vyt");
+    let bytes = figure("valv-langt.vyt");
     let at = [[0.0, 0.0, 40.0], [0.0, 0.0, -40.0], [-60.0, 0.0, 40.0]]
         .map(|p| (space::place(p, 0.0), [1.0; 3]))
         .into();
@@ -441,7 +446,7 @@ fn things_behind_the_eye_are_not_sent() {
 #[test]
 fn things_are_sent_once_a_part() {
     crate::mock::reset();
-    let bytes = djupet("valv-langt.vyt");
+    let bytes = figure("valv-langt.vyt");
     let at = (0..5)
         .map(|i| (space::place([i as f32, 0.0, 9.0], 0.0), [1.0, 0.5, 0.25]))
         .collect();

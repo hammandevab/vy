@@ -143,7 +143,7 @@ mod tests {
     fn a_figure_is_measured_and_written_down() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../modules/djupet/res/svardsman.vyt"
+            "/../../modules/kulle/res/hjalte.vyt"
         );
         let bytes = std::fs::read(path).unwrap();
         let asset = Asset::parse(&bytes).unwrap();

@@ -93,7 +93,7 @@ fn review_0115_the_start_files_and_documents_name_the_new_host() {
             assert_eq!(set(&text, "VY_ID_SERVICE").as_deref(), Some(NEW), "{name}");
         }
     }
-    assert_eq!(remote, 4, "Arena, Tassar and Brev twice");
+    assert_eq!(remote, 3, "Arena, and Brev twice");
     let mut checked = vec![
         root().join("README.md"),
         root().join("Dockerfile"),
@@ -299,7 +299,7 @@ fn fitted() -> Vec<String> {
 
 /// Fynd 3. The note's line on `VY_SITE_ORIGIN` names the pages that have
 /// a server of their own (Arena, Brev and, since docs/bygg/README.md,
-/// Publicera: Tassar has none, and asks for no capability), and says that
+/// Publicera), and says that
 /// the variable is the build's: the
 /// Dockerfile takes it as an argument of the build, so it holds from the
 /// next build, not from a restart.

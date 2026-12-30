@@ -116,8 +116,7 @@ Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). F
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
 veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
 repots `modules/`, på den commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på (på
-`main` kan en sida kräva en ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
-vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
+`main` kan en sida kräva en ABI som ingen släppt klient kör): `kulle` (det lilla spel som `vy-dev new --game` ger) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
 
@@ -1304,8 +1303,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   `coming`. En klient som är äldre än fältet säger nej till hela sidan, utan att visa dess `fallback`
   (SPEC-4.3.3): ta med `later` först när de som ska öppna sidan har en klient med ABI 1.10.
 
-`modules/djupet`, `modules/hamnen` och `modules/angen` är hela spel gjorda så här: figurer, saker,
-varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
+`modules/kulle` är ett helt spel gjort så här: figurer, saker, varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
 som går att vinna.
 
 #### Målade bilder i alla storlekar (ABI 1.9, under arbete)
@@ -1509,7 +1507,7 @@ En sida över en gräns vägras den dagen den kommer dit, och säger inget innan
 modellerna och framen är bara det som syntes i de första framen; har sidan fler platser än den första mäts de med
 raden nedan.
 
-**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl angen` skriver en rad JSON för varje frame i Ängens fall:
+**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl kulle` skriver en rad JSON för varje frame i Kullens fall:
 bränsle, värdens del av det, levande modeller med deras byte och minnet. Samma fall ger samma tal till sista enheten, så
 två filer går att jämföra rad för rad. Vill du veta *vad* i framen som kostar, märk ut delarna:
 
@@ -3989,19 +3987,13 @@ fel mitt i lagret ger en bild som ser hel ut men saknar allt som skulle ha kommi
 
 ## Ett tecknat 3D-spel från början till slut
 
-Så bygger du ett spel som Djupet, Hamnen eller Ängen: från en modell i en fil till en strid som går att
-vinna och förlora. Guiden är skriven för den som redan har gjort en sida med `docs/SDK.md`, människa
-eller maskin, och pekar in i de tre spelen, som är hela och går att kopiera ifrån.
+Så bygger du ett spel som Kullen: från en modell i en fil till en strid som går att vinna och förlora.
+Guiden är skriven för den som redan har gjort en sida med `docs/SDK.md`, människa eller maskin, och pekar
+in i Kullen (`modules/kulle`), som är ett helt spel och går att kopiera ifrån.
 
 **ABI 1.9 är under arbete.** Ingen klient med den är släppt, och det som står här kan ändras tills
 bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless. Vad varje
 del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 13).
-
-| Spelet | Vad det visar bäst |
-| --- | --- |
-| `modules/djupet` | en boss vars skelett sidan rör själv, varningar och öppningar |
-| `modules/hamnen` | en trängsel, och hur full en scen får vara |
-| `modules/angen` | en vid värld med gräs och skog, en medhjälpare, och en värld som ändras av striden |
 
 **Manifestet** säger `"abi": "1.9"` och `"memory_max": 128` (8 MB; en enhet är 64 KB). Mallen har `1.0` och 2 MB,
 som är för lite för en värld med figurer.
@@ -4030,8 +4022,8 @@ Resten av guiden förklarar varför delarna är som de är. Kullen använder all
 | `src/fx.rs` | varningar, gnistor, rök och ljus, räknade ur striden som den står | minns något själv |
 | `src/lib.rs` | tangenter in, ett steg, ögat, listan, texten på skärmen, ljuden | regler |
 
-Vinsten är att striden går att testa på bråkdelen av en sekund utan en enda bild. `modules/angen/src/tests.rs`
-har en kort testspelare som gör det en spelare ska göra. Testerna kräver att den vinner, att den
+Vinsten är att striden går att testa på bråkdelen av en sekund utan en enda bild. `modules/kulle/rules/src/tests.rs`
+har testspelare som gör det en spelare ska göra. Testerna kräver att den vinner, att den
 som står still förlorar och att samma steg ger samma strid. Skriv den spelaren först: hittar den inget
 sätt att vinna gör ingen annan det heller.
 
@@ -4053,7 +4045,7 @@ vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till
   den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB var och 192 MB tillsammans med bilderna.
 - Riktvärden: huvudpersonen 6 000–14 000 trianglar, en av många 2 500, ett träd nära 2 400 och långt
   bort omkring 1 000.
-- En figur med samma ledernas namn kan låna en annans klipp. Björnen i Ängen går med svärdsmannens steg.
+- En figur med samma ledernas namn kan låna en annans klipp.
 
 ### 3. Laddningen: så mycket en frame rymmer, plats för plats
 
@@ -4074,18 +4066,18 @@ self.store.ahead(TOWN, spent + drawn)?;      // och medan man spelar: nästa pla
 ```
 
 Ge en laddande frame inget annat att göra än ridån. Har sidan bara en plats och några få föremål räcker det gamla mönstret,
-ett arbete per frame: `frame` i `modules/angen/src/lib.rs`.
+ett arbete per frame: `loads` i `modules/kulle/src/lib.rs`.
 
 ### 4. Figurerna
 
 - **`figure::Figure`** för den som har en egen pose: `clip` ger posen, `go` tar figuren dit en bit i
   taget så att språng går över i hugg utan ryck, `meshes` och `bends` ritar.
 - **Lägg klippets träff på reglernas träff.** Reglerna säger att hugget biter efter 0,18 s, klippet att
-  svärdet är framme efter 0,56 s. `through` i `modules/hamnen/src/figures.rs` spänner klippet mellan de
+  svärdet är framme efter 0,56 s. `blow` i `modules/kulle/src/people.rs` spänner klippet mellan de
   två, så att det syns när det tar.
 - **`figure::Crowd`** för många av samma: de som springer delar på fem eller sex poser, de som väntar
   likaså, och bara den som slår, träffas eller faller får en egen. Sortera efter pose.
-- Marken är sällan platt. Låt en funktion, som `height` i `modules/angen/src/world.rs`, svara på hur hög den
+- Marken är sällan platt. Låt en funktion, som `height` i `modules/kulle/rules/src/hill.rs`, svara på hur hög den
   är, och ställ allt på den. Reglerna behöver den inte.
 
 #### Fötter som står
@@ -4094,7 +4086,7 @@ Fötter som glider är det första ögat ser. Tre saker i `vy_sdk::gait` tar bor
 
 1. **Mät klippet.** `vy-dev gait res/hjalte.vyt` säger för varje klipp hur långt ett varv för kroppen, när varje
    fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out src/steg.rs` skriver samma tal som
-   konstanter. Gissa inte steglängden: springklippet i `modules/djupet` är 3,6 m långt på 0,73 s.
+   konstanter. Gissa inte steglängden: svärdsmannens springklipp i `modules/kulle` är 3,6 m långt på 0,73 s.
 2. **Driv varvet med meter, inte med klockan.** `Stride::goes(meter, GÅ.round)` håller var i varvet han är, och
    `Stride::fell(förut, GÅ.falls)` säger när en fot kom ned, för ljudet och dammet.
 3. **Håll fötterna när han står, vänder eller kliver åt sidan.** `Feet::new(Legs::usual(asset)?)` och
@@ -4190,11 +4182,11 @@ Måtten är nästan desamma i alla tre spelen. Börja med dem och ändra färger
 
 ### 7. Att det är rättvist
 
-- Varje slag varnar först, och varningen är formen på det som kommer. Rött på marken i tre fjärdedels
-  sekund räcker för en vanlig motståndare, en sekund för något stort.
+- Varje slag varnar först, och varningen är formen på det som kommer. Kullens vakter varnar i knappt
+  en sekund; något stort behöver mer.
 - Alla får komma nära men bara en till fyra slå på samma gång. De andra håller en ring.
 - Mitt i en rullning träffar ingenting, och efter en träff får spelaren nästan en sekund i fred.
-- Spara en tangent som trycks en femtedels sekund för tidigt. Utan det känns spelet segt.
+- Spara en tangent som trycks en fjärdedels sekund för tidigt. Utan det känns spelet segt.
 - Håll allt stilla i tre hundradelar när svärdet tar. Det är den billigaste kraften som finns.
 
 #### Någon som spelar utan bild
@@ -4234,12 +4226,12 @@ läses ur en fil 1, av 8 000 000 per frame.
 
 | Scen | Dyraste bilden | Vad som kostar mest |
 | --- | --- | --- |
-| Djupet | 47 % | krabban, valen och salen |
-| Hamnen | 70 % | 44 figurer på 2 500 trianglar |
-| Ängen | 79 % | omkring 300 tuvor gräs och 116 träd |
+| en boss på några tusen trianglar i en sal | 47 % | figurerna och salen |
+| en trängsel | 70 % | 44 figurer på 2 500 trianglar |
+| en äng med skog | 79 % | omkring 300 tuvor gräs och 116 träd |
 
-`vy-cli conformance --stats` skriver talen för varje fall. Rita bara det ögat ser: gräset i Ängen räknas
-ut per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värld gör SDK:t det:
+`vy-cli conformance --stats` skriver talen för varje fall. Rita bara det ögat ser: räkna gräset
+per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värld gör SDK:t det:
 `sight::Sight::new` en gång per frame och `Things::draw_seen` i stället för `draw`
 (`docs/SDK.md`, del 2 i handboken).
 

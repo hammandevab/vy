@@ -95,18 +95,6 @@ mod tests {
                 ][..],
             ),
             (
-                "Visa Dacket.cmd",
-                5,
-                &[
-                    "GL failed",
-                    "GL cannot draw the 3D layer",
-                    "3D layer drawn by the GPU",
-                    "3D layer left out",
-                    "3D layer drawn by the CPU",
-                    "3D layer on the GPU:",
-                ][..],
-            ),
-            (
                 "Spela Hopp 3D.cmd",
                 5,
                 &[
@@ -3073,7 +3061,7 @@ mod tests {
     }
 
     /// The right Ctrl key by itself is the page's while the page has the
-    /// keyboard: Tassar has one player's jump on it and the other's hand
+    /// keyboard: a game for two at one keyboard has one player's jump on it and the other's hand
     /// on W, A, S and D. Held, it turns the shell's own commands off: W
     /// does not close the tab, T opens none, L and F leave the fields
     /// alone, the zoom stays, A selects nothing, and every one of the
@@ -3086,9 +3074,9 @@ mod tests {
         use crate::shell::hid;
         use vy_abi::modifier::CTRL;
         let mut shell = headless_shell(None, 800.0, 600.0, 1.0).unwrap();
-        let tab = shell.open_tab(Some(local("tassar")));
+        let tab = shell.open_tab(Some(local("hopp")));
         settle(&mut shell, 12, TIMEOUT).unwrap();
-        // The game runs, and Lakrits's jump is held.
+        // The game runs, and a jump is held.
         shell.key(key::ENTER, true, 0, false);
         shell.key(key::ENTER, false, 0, false);
         assert!(
@@ -3119,10 +3107,10 @@ mod tests {
         shell.key(hid::CTRL_LEFT, true, CTRL, false);
         assert!(shell.key(hid::A, true, CTRL, false), "select all");
         shell.key(hid::CTRL_LEFT, false, 0, false);
-        assert!(shell.selected_text().contains("Tassar"));
+        assert!(shell.selected_text().contains("Hopp"));
         shell.key(hid::CTRL_RIGHT, true, CTRL, false);
         assert!(shell.key(hid::C, true, CTRL, false), "the shell's copy");
-        assert!(shell.clipboard_text().is_some_and(|t| t.contains("Tassar")));
+        assert!(shell.clipboard_text().is_some_and(|t| t.contains("Hopp")));
         shell.key(key::ESCAPE, true, CTRL, false);
         assert!(shell.selected_text().is_empty());
         // With the left one too, a chord is a shortcut again.

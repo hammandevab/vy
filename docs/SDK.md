@@ -722,8 +722,7 @@ ABI 1.9 är under arbete: ingen klient med den är släppt, men provbygget för 
   `coming`. En klient som är äldre än fältet säger nej till hela sidan, utan att visa dess `fallback`
   (SPEC-4.3.3): ta med `later` först när de som ska öppna sidan har en klient med ABI 1.10.
 
-`modules/djupet`, `modules/hamnen` och `modules/angen` är hela spel gjorda så här: figurer, saker,
-varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
+`modules/kulle` är ett helt spel gjort så här: figurer, saker, varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
 som går att vinna.
 
 ### Målade bilder i alla storlekar (ABI 1.9, under arbete)
@@ -927,7 +926,7 @@ En sida över en gräns vägras den dagen den kommer dit, och säger inget innan
 modellerna och framen är bara det som syntes i de första framen; har sidan fler platser än den första mäts de med
 raden nedan.
 
-**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl angen` skriver en rad JSON för varje frame i Ängens fall:
+**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl kulle` skriver en rad JSON för varje frame i Kullens fall:
 bränsle, värdens del av det, levande modeller med deras byte och minnet. Samma fall ger samma tal till sista enheten, så
 två filer går att jämföra rad för rad. Vill du veta *vad* i framen som kostar, märk ut delarna:
 

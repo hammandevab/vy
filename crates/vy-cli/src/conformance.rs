@@ -1835,8 +1835,8 @@ events = [{kind = "text_input", text = "it's"}]   # a comment with ' and "
             assert_eq!(stats.over_budget(), None);
         }
         assert_eq!(
-            breaches, 4,
-            "game-800x600@1-budget, hopp-800x600@1-budget, hoppsprite-800x600@1-budget and dockor-800x600@1-budget script their breaches"
+            breaches, 2,
+            "game-800x600@1-budget and hopp-800x600@1-budget script their breaches"
         );
 
         // A scratch suite with a module that spins as long as its case
@@ -2585,7 +2585,7 @@ fetch = [{url = "https://chat.example/api/messages", status = 201, body = "ok"},
         // In the suite: a stored value and a missing `storage` for each
         // page that stores.
         let cases = load_cases(&root()).unwrap();
-        for module in ["kanban", "kalkyl", "rita", "skriv", "block"] {
+        for module in ["skriv", "block"] {
             let of = |pick: &dyn Fn(&Case) -> bool| {
                 cases
                     .iter()

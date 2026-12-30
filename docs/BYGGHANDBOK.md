@@ -64,8 +64,7 @@ Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). F
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
 veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
 repots `modules/`, på den commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på (på
-`main` kan en sida kräva en ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
-vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
+`main` kan en sida kräva en ABI som ingen släppt klient kör): `kulle` (det lilla spel som `vy-dev new --game` ger) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
 
@@ -1230,7 +1229,7 @@ En sida över en gräns vägras den dagen den kommer dit, och säger inget innan
 modellerna och framen är bara det som syntes i de första framen; har sidan fler platser än den första mäts de med
 raden nedan.
 
-**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl angen` skriver en rad JSON för varje frame i Ängens fall:
+**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl kulle` skriver en rad JSON för varje frame i Kullens fall:
 bränsle, värdens del av det, levande modeller med deras byte och minnet. Samma fall ger samma tal till sista enheten, så
 två filer går att jämföra rad för rad. Vill du veta *vad* i framen som kostar, märk ut delarna:
 

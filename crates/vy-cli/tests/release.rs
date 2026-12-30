@@ -372,8 +372,8 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     }
     second.sort();
     fourth.sort();
-    assert_eq!(first.len(), 20, "{first:?}");
-    assert_eq!(second, ["hopp3d", "hoppsprite", "sprites", "tassar"]);
+    assert_eq!(first.len(), 15, "{first:?}");
+    assert_eq!(second, ["hopp3d", "sprites"]);
     fourth.sort();
     // Koppla (docs/webb/W4.md, step C) pairs a browser with the account
     // from a released client: id_sign of ABI 1.4 is all it needs. Publicera,
@@ -383,13 +383,9 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // public server ahead of its release (the Dockerfile below names it),
     // where the owner plays it with a test build of the client.
     // Brev needs ABI 1.8, under work too (SPEC appendix J and K), and
-    // Däcket, Djupet, Hamnen and Ängen ABI 1.9 (SPEC appendix L), and
     // Ljud i rymden and Kullen ABI 1.10 (SPEC appendix M).
     ahead.sort();
-    assert_eq!(
-        ahead,
-        ["angen", "arena", "brev", "dacket", "djupet", "hamnen", "kulle", "ljud"]
-    );
+    assert_eq!(ahead, ["arena", "brev", "kulle", "ljud"]);
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
     // docs/RELEASING.md).
@@ -445,10 +441,10 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // misspelt one, not a page every client opens and not the one that is
     // only run locally.
     for wrong in [
-        "tassar",
+        "sprites",
         "arena intyg",
         "intyg",
-        "tasar",
+        "arna",
         "hello",
         "studio",
         "hopp3d hello",
@@ -469,13 +465,11 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     );
 
     // A preview is taken when the page's world is built, at the frame a
-    // conformance case of the page draws, and not at the first: Tassar's
-    // at 24 and Hopp 3D's at the 1000 its cases run at most.
+    // conformance case of the page draws, and not at the first: Hopp 3D's
+    // at the 1000 its cases run at most.
     let cases = std::fs::read_to_string(root().join("conformance/cases.toml")).unwrap();
-    for (page, case, frames) in [
-        ("tassar", "tassar-800x600@1", 24),
-        ("hopp3d", "hopp3d-1280x800@1", 1000),
-    ] {
+    {
+        let (page, case, frames) = ("hopp3d", "hopp3d-1280x800@1", 1000);
         assert!(
             script.contains(&format!("    {page}) echo {frames} ;;\n")),
             "the preview of {page} is not taken at frame {frames}"
@@ -614,19 +608,18 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     let (_, host) = mac.split_once("vy://").unwrap();
     let (host, _) = host.split_once("/hopp").unwrap();
     let cmd =
-        std::fs::read_to_string(root().join("tools/windows_prov/Spela Tassar via servern.cmd"))
+        std::fs::read_to_string(root().join("tools/windows_prov/Spela Arena via servern.cmd"))
             .unwrap();
     assert!(
-        cmd.contains(&format!("VyberWeb.exe\" \"vy://{host}/tassar\" 2>")),
-        "the .cmd does not open vy://{host}/tassar"
+        cmd.contains(&format!("VyberWeb.exe\" \"vy://{host}/arena\" 2>")),
+        "the .cmd does not open vy://{host}/arena"
     );
 }
 
 /// What `tools/publish_site.sh --list` prints is what a run publishes:
 /// the script itself, run in a directory of its own against stand-ins for
 /// `vy-publish` and `vy-cli` that write down what they are asked for.
-/// It builds the twenty-seven, Tassar's preview at frame 24, Hopp 3D's at
-/// 1000, Arena's at 6 and every other at the first. Arena and Publicera, the
+/// It builds the twenty-one, Hopp 3D's preview at frame 1000, Arena's at 6 and every other at the first. Arena and Publicera, the
 /// pages with a server of their own, are fitted to the site's origin, and
 /// Arena gets its room module beside its package; no other page does
 /// either. A draft for an ABI no released
@@ -785,7 +778,6 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
 
     // The frame each page's preview is to be taken at.
     let want = |page: &str| match page {
-        "tassar" => Some("24".to_string()),
         "hopp3d" => Some("1000".to_string()),
         "arena" => Some("6".to_string()),
         _ => None,
@@ -820,10 +812,10 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
     // Koppla (docs/webb/W4.md, step C) and Publicera (docs/bygg/README.md) too.
-    assert_eq!(packages.len(), 28);
+    assert_eq!(packages.len(), 21);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 28, "a preview of each");
+    assert_eq!(shots.len(), 21, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -844,9 +836,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 29);
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 22);
     let shots = previews(&log);
-    assert_eq!(shots.len(), 29, "a preview of each");
+    assert_eq!(shots.len(), 22, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -1050,8 +1042,8 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     assert!(!ok, "a core without its dep-info was published");
 
     // A wrong name: nothing is asked of any tool and nothing is written.
-    // Tassar is a wrong name too, since its ABI is released.
-    for wrong in ["framtida", "*", "framtid hello", "tassar"] {
+    // Sprites is a wrong name too, since its ABI is released.
+    for wrong in ["framtida", "*", "framtid hello", "sprites"] {
         let (ok, packages, log) = site(Some(wrong), "out-wrong");
         assert!(!ok, "VY_SITE_AHEAD={wrong} was taken");
         assert!(packages.is_empty() && log.is_empty(), "{wrong}: {log}");

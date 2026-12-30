@@ -10,11 +10,11 @@ use vy_sdk::mock;
 use vy_sdk::prelude::*;
 use vy_sdk::table::Seat;
 
-const SPARK: &[u8] = include_bytes!("../../dacket/res/gnista.png");
-const HERO_IMAGE: &[u8] = include_bytes!("../../dacket/res/svardsman-0.png");
-const GUARD_IMAGE: &[u8] = include_bytes!("../../hamnen/res/skugga-0.png");
-const HERO: &[u8] = include_bytes!("../../djupet/res/svardsman.vyt");
-const GUARD: &[u8] = include_bytes!("../../hamnen/res/skugga.vyt");
+const SPARK: &[u8] = include_bytes!("../res/gnista.png");
+const HERO_IMAGE: &[u8] = include_bytes!("../res/hjalte.png");
+const GUARD_IMAGE: &[u8] = include_bytes!("../res/vakt.png");
+const HERO: &[u8] = include_bytes!("../res/hjalte.vyt");
+const GUARD: &[u8] = include_bytes!("../res/vakt.vyt");
 
 /// The page's files, in the manifest's order, and how many pixels a side
 /// those that are pictures have.

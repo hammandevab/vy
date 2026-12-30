@@ -22,9 +22,14 @@ static WARES: [Ware; 4] = [
 
 fn served() {
     mock::reset();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/djupet/res");
-    for (id, name) in (1..).zip(["svardsman", "krabba", "val", "valv"]) {
-        let path = dir.join(name).with_extension("vyt");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for (id, name) in (1..).zip(["hjalte", "krabba", "val", "valv"]) {
+        let dir = if name == "hjalte" {
+            "modules/kulle/res"
+        } else {
+            "conformance/figurer"
+        };
+        let path = root.join(dir).join(name).with_extension("vyt");
         let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         mock::with(|h| h.files.insert(id, bytes));
     }

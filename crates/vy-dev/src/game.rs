@@ -3,37 +3,32 @@
 //! It is `modules/kulle` of this repository, file for file: the game that is
 //! built, drawn and played by the tests is the one a project gets. What is
 //! different is what has to be: the three `Cargo.toml` and the manifest, with
-//! the project's name in them, and where the pictures and figures lie.
+//! the project's name in them.
 
 use crate::scaffold::{display_name, SdkPin};
 
-/// The figures and pictures: where the example has them, and where the
-/// project does.
-const FILES: [(&str, &str, &[u8]); 5] = [
+/// The figures and pictures, at the same place in the project as in the
+/// example; the example's manifest is a draft that lies elsewhere.
+const FILES: [(&str, &[u8]); 5] = [
     (
-        "../../modules/dacket/res/gnista.png",
         "res/gnista.png",
-        include_bytes!("../../../modules/dacket/res/gnista.png"),
+        include_bytes!("../../../modules/kulle/res/gnista.png"),
     ),
     (
-        "../../modules/dacket/res/svardsman-0.png",
         "res/hjalte.png",
-        include_bytes!("../../../modules/dacket/res/svardsman-0.png"),
+        include_bytes!("../../../modules/kulle/res/hjalte.png"),
     ),
     (
-        "../../modules/hamnen/res/skugga-0.png",
         "res/vakt.png",
-        include_bytes!("../../../modules/hamnen/res/skugga-0.png"),
+        include_bytes!("../../../modules/kulle/res/vakt.png"),
     ),
     (
-        "../../modules/djupet/res/svardsman.vyt",
         "res/hjalte.vyt",
-        include_bytes!("../../../modules/djupet/res/svardsman.vyt"),
+        include_bytes!("../../../modules/kulle/res/hjalte.vyt"),
     ),
     (
-        "../../modules/hamnen/res/skugga.vyt",
         "res/vakt.vyt",
-        include_bytes!("../../../modules/hamnen/res/skugga.vyt"),
+        include_bytes!("../../../modules/kulle/res/vakt.vyt"),
     ),
 ];
 
@@ -69,10 +64,9 @@ const MANIFEST: &str = include_str!("../../../conformance/manifests/kulle.json")
 
 /// The manifest draft: the example's, with the project's name and files.
 pub fn manifest(name: &str, date: &str) -> String {
-    let mut text = MANIFEST.replace("\r\n", "\n");
-    for (theirs, ours, _) in FILES {
-        text = text.replace(theirs, ours);
-    }
+    let text = MANIFEST
+        .replace("\r\n", "\n")
+        .replace("../../modules/kulle/", "");
     let mut out = String::new();
     for line in text.lines() {
         let key = line.trim_start();
@@ -120,15 +114,10 @@ pub fn files(
     ];
     for (file, text) in TEXTS {
         let mut text = text.replace("\r\n", "\n");
-        for (theirs, ours, _) in FILES {
-            // `src/tests.rs` reads them from beside itself.
-            let theirs = theirs.replace("../../modules/", "../../");
-            text = text.replace(&theirs, &format!("../{ours}"));
-        }
         text = text.replace(TITLE, &TITLE.replace("Kullen", &display_name(name)));
         out.push((file, text.into_bytes()));
     }
-    out.extend(FILES.map(|(_, ours, bytes)| (ours, bytes.to_vec())));
+    out.extend(FILES.map(|(file, bytes)| (file, bytes.to_vec())));
     out
 }
 
@@ -221,7 +210,7 @@ mod tests {
         let draft = vy_manifest::Draft::from_json(&text).unwrap();
         assert_eq!(draft.name, "Mitt spel");
         assert_eq!(draft.resources.len(), FILES.len());
-        for (r, (_, ours, _)) in draft.resources.iter().zip(FILES) {
+        for (r, (ours, _)) in draft.resources.iter().zip(FILES) {
             assert_eq!(r.path, ours);
         }
         assert!(text.contains("\"2027-01-02\""));

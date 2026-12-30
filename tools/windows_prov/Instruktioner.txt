@@ -25,9 +25,9 @@ Resten av mappen
 Det här är inte en release. Det är ett provbygge, och det byggs om varje gång
 något ändras i projektet. Arena kräver ABI 1.6, som är under arbete och inte
 finns i någon släppt klient: den går bara att spela med ett provbygge som det
-här. Hopp med sprites, Hopp 3D och Tassar använder ABI 1.1 (sprites och
-3D-lagret), som finns i den släppta klienten från version 0.4.0, och sidan
-Intyg ABI 1.4 (Vy-ID), som finns från version 0.7.0.
+här. Hopp 3D använder ABI 1.1 (3D-lagret), som finns i den släppta
+klienten från version 0.4.0, och sidan Intyg ABI 1.4 (Vy-ID), som finns
+från version 0.7.0.
 
 Så här provar du
 ----------------
@@ -48,16 +48,6 @@ Det som är intressant
 - Om det säger något annat ska sidan ändå se rätt ut, men då vill jag veta
   vad som står på raden under, eller få filen vy-logg.txt.
 - Om sidan ser annorlunda ut än bilden: ta en skärmbild.
-
-Hopp med sprites
-----------------
-Dubbelklicka på "Spela Hopp med sprites.cmd". Det är samma spel som Hopp,
-men roboten, fienderna, mynten och hjärtana är sprites: bilder av samma
-kroppar, ritade från åtta håll och i flera steg. Öarna, havet och träden
-ritas som förut. Den vanliga Hopp är orörd.
-
-Topplistan sparas inte här, eftersom sidan öppnas som en fil och inte från
-en adress. Spelet fungerar ändå.
 
 Hopp 3D
 -------
@@ -87,138 +77,16 @@ Den säger hur lång tid bilderna tog för VyberWeb på din dator, i VyberWebs e
 inte grafikkortets tid. Skicka den raden till mig, eller en skärmbild av det
 svarta fönstret.
 
-Topplistan sparas inte här, av samma skäl som i Hopp med sprites.
-
-Tassar
-------
-Dubbelklicka på "Spela Tassar.cmd". Det är ett spel för två vid samma
-tangentbord: två hundar som går på bakbenen och hjälper varandra genom
-femton hinderbanor. Ingen kommer fram ensam.
-
-  Kex (ljus, orange halsduk):    W A S D och mellanslag
-  Lakrits (mörk, blå halsduk):   piltangenterna och höger Ctrl
-
-- En knapp i marken är på medan en hund står på den. Då åker en bro ut, en
-  hiss går upp eller dammsugarna stannar, för kompisen.
-- En hund kan stå på den andras huvud, och når då högre.
-- Golv i en hunds färg bär bara den hunden. Den andra får åka på huvudet.
-- Den som ramlar börjar om på senaste mötesplatsen: mattan där båda har
-  stått samtidigt. R tar båda dit. Esc är paus.
-- Banan är klar när båda står på mattan framför kojan.
-- Från bana 6 bor det någon i banorna. Nudda dem inte från sidan: hoppa ner
-  på dem uppifrån. De höga når man bara från kompisens huvud. Har någon en
-  hatt i en hunds färg kan bara den hunden ta den.
-- Bana 15 är en boss, Storsugaren. Raden nederst säger vad ni ska göra.
-- Före start väljer vänster och höger pil bana, vilken som helst av de
-  femton.
-
-Höger Ctrl är spelets tangent. Medan den hålls ner stänger Ctrl+W inte
-fliken, så inget händer när den ena hoppar och den andra springer framåt.
-Med vänster Ctrl fungerar kortkommandona som vanligt.
-
-Spelet behöver grafikkortet, som Hopp 3D. Om du bara ser raden överst och
-texten nederst men ingen värld, skicka filen vy-logg-tassar.txt till mig.
-
-Däcket
-------
-Dubbelklicka på "Visa Dacket.cmd". Det är referensscenen för grafiken: ett
-tecknat skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker
-slåss. Figurerna har skelett och rör sig, eldklotet sprutar gnistor och
-svärdet lämnar en båge efter sig. Allt ritas i ritstil, med toner och
-tuschlinjer. Det är ingen lek, bara en scen att titta på; den tar ingen
-tangent.
-
-Däcket kräver ABI 1.9 och grafikkortet. Det svarta fönstret säger efteråt
-vem som ritade, som för Hopp 3D. Skicka gärna raden som börjar med
-"3D layer on the GPU", eller filen vy-logg-dacket.txt om något ser fel ut.
-
-Djupet
-------
-Dubbelklicka på "Spela Djupet.cmd". Det är en bosstrid: du är svärdsmannen
-på ett sjunket skeppsdäck, mot en jättekrabba i skepparhatt.
-
-- WASD eller piltangenterna går, J eller vänster musknapp slår och
-  mellanslag eller höger musknapp rullar undan. Enter börjar.
-- Två slag i rad blir en kombo. Slag och rullningar tar av orken, den gula
-  mätaren, som kommer tillbaka av sig själv.
-- Krabban varnar i rött på däcket före varje slag. Gå eller rulla ut ur det
-  röda. Mitt i rullningen träffar ingenting, och vågen när krabban hoppar
-  rullar du rakt igenom.
-- Slagen fyller den blå mätaren. När den är full kallar E på en val.
-- När halva dess liv är borta blir krabban arg och snabbare. När den börjar
-  bli trött stiger en grön bubbla som läker.
-
-Djupet kräver ABI 1.9 och grafikkortet, som Däcket. Om något ser fel ut
-eller hackar, skicka filen vy-logg-djupet.txt till mig.
-
-Hamnen
-------
-Dubbelklicka på "Spela Hamnen.cmd". Du är svärdsmannen på en kaj i
-solnedgången, mot 140 skuggor som reser sig i vågor.
-
-- WASD eller piltangenterna går, J eller vänster musknapp slår och
-  mellanslag eller höger musknapp rullar undan. Enter börjar.
-- Svärdet träffar alla i sin båge, så låt dem komma nära och slå till.
-  Slag och rullningar tar av orken, den gula mätaren.
-- Bara några få slår i taget. Marken framför dem blir röd först: flytta dig.
-- Varje skugga du tar fyller den orange mätaren. När den är full släpper E
-  ett ljus som röjer runt dig.
-
-Hamnen kräver ABI 1.9 och grafikkortet, som Djupet. Det mest intressanta
-är hur jämnt det går med många på kajen: skicka gärna raden som börjar med
-"3D layer on the GPU", eller filen vy-logg-hamnen.txt.
-
-Ängen
------
-Dubbelklicka på "Spela Angen.cmd". Du är svärdsmannen på en blomsteräng,
-med en stor björn vid din sida.
-
-- WASD eller piltangenterna går, J eller vänster musknapp slår och
-  mellanslag eller höger musknapp rullar undan. Enter börjar.
-- Tre taggrötter har gjort ängen vissen. Hugg ned dem en i taget; ögat
-  vänder sig mot nästa av sig självt.
-- Skuggor reser sig och vaktar roten, och taggar kommer upp där marken blir
-  röd. Gå eller rulla ut ur det röda.
-- Björnen slåss på egen hand. Varje skugga som faller fyller den gröna
-  mätaren, och när den är full får E björnen att rusa rakt igenom.
-- När en rot går sönder blommar ängen igen och du får liv tillbaka.
-
-Ängen kräver ABI 1.9 och grafikkortet, som Djupet. Skicka gärna raden som
-börjar med "3D layer on the GPU", eller filen vy-logg-angen.txt.
-
-Tassar från servern
--------------------
-Dubbelklicka på "Spela Tassar via servern.cmd". Då hämtas spelet från
-Vy-servern på internet i stället för ur mappen, så som en Vy-sida är tänkt
-att hämtas: över en krypterad förbindelse, som ett signerat paket. Det är
-samma spel, och det kräver internet.
-
-I adressfältet står "begränsat läge". Det betyder att sidan inte får be om
-några rättigheter. Tassar ber inte om några, så spelet märker ingen skillnad.
-
-Om sidan inte kommer fram, skicka filen vy-logg-tassar-servern.txt till mig.
+Topplistan sparas inte här, eftersom sidan öppnas som en fil och inte från
+en adress. Spelet fungerar ändå.
 
 I mappen
 --------
 VyberWeb.exe                  VyberWeb, klienten
 sprites.vyp                   referenssidan sprites, som ett paket
-hoppsprite.vyp                Hopp med sprites, som ett paket
 hopp3d.vyp                    Hopp 3D, som ett paket
-tassar.vyp                    Tassar, som ett paket
-dacket.vyp                    Däcket, som ett paket
-djupet.vyp                    Djupet, som ett paket
-hamnen.vyp                    Hamnen, som ett paket
-angen.vyp                     Ängen, som ett paket
 Visa sprites.cmd              öppnar referenssidan och sparar loggen i vy-logg.txt
-Spela Hopp med sprites.cmd    öppnar Hopp med sprites
 Spela Hopp 3D.cmd             öppnar Hopp 3D och sparar loggen i vy-logg-hopp3d.txt
-Spela Tassar.cmd              öppnar Tassar och sparar loggen i vy-logg-tassar.txt
-Spela Tassar via servern.cmd  öppnar Tassar från servern och sparar loggen i
-                              vy-logg-tassar-servern.txt
-Visa Dacket.cmd               öppnar Däcket och sparar loggen i vy-logg-dacket.txt
-Spela Djupet.cmd              öppnar Djupet och sparar loggen i vy-logg-djupet.txt
-Spela Hamnen.cmd              öppnar Hamnen och sparar loggen i vy-logg-hamnen.txt
-Spela Angen.cmd               öppnar Ängen och sparar loggen i vy-logg-angen.txt
 Spela Arena.cmd               startar en liten server och öppnar Arena mot den
 Spela Arena via servern.cmd   öppnar Arena från servern och sparar loggen i
                               vy-logg-arena-servern.txt

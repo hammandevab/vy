@@ -27,6 +27,9 @@ Stilen är stiliserad realism: inte foton, utan rena former, målade bilder, sta
 effekter. Det en studio har för den är ett skelett som böjer figurerna, partiklar, material med
 metall och sken, hål i ytor (segel, löv, hår), vatten, och en väg in från Blender.
 
+> Sidorna Däcket, Djupet, Hamnen och Ängen som nämns här togs bort 30 december 2026, när Kullen hade tagit över som
+> exempel. De finns i repots historia (sista commit med dem: `5d83a6fe`).
+
 ## Var 3D-lagret står
 
 Fyra bilagor ritar i dag (`docs/3d-lager/README.md` är bakgrunden till den första):
