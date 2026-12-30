@@ -67,7 +67,9 @@ ARG RAILWAY_PUBLIC_DOMAIN=
 # (ABI 1.5), låg här före sin release fram till v0.8.0, och igen fram till
 # v0.9.0, med skugga i vrår, relief och bildens färg (ABI 1.6). En sida som ska
 # ligga här före sin release namnges i VY_SITE_AHEAD (docs/RELEASING.md); i dag
-# är det ingen. Brev (ABI 1.8, SPEC bilaga J och K) har reläet under sajtens
+# är det ingen. Kullens och Brevs manifest har fält som v0.7.0 inte känner
+# (`touch`, `messaging`): den säger att manifestet är ogiltigt (SPEC-4.3.3) och
+# visar inte reservtexten. Brev (ABI 1.8, SPEC bilaga J och K) har reläet under sajtens
 # egen origin (docs/brev/README.md, beslut 20, ändrat av ägaren den 16 december
 # 2026).
 RUN set -eu; \

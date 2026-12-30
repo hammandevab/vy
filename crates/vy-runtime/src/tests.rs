@@ -8204,7 +8204,7 @@ fn spec_j_2_3_msg_seal_needs_messaging_and_its_form() {
 }
 
 /// SPEC-J.2.4: `msg_open` is `E_DENIED` without `messaging` granted and
-/// `E_ARG` for no bytes or more than an envelope's 34 322; it never needs
+/// `E_ARG` for no bytes or more than an envelope's 40 960; it never needs
 /// a press and passes the envelope on as it is.
 #[test]
 fn spec_j_2_4_msg_open_needs_messaging_and_never_a_press() {

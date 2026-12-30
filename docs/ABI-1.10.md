@@ -21,7 +21,7 @@ Normativ text står i `SPEC.md` bilaga M; detta är registret.
 
 | Gräns | Värde | Regel |
 | --- | --- | --- |
-| `snd_scene`: det den läser | 40 byte och 64 per röst | SPEC-M.3.1 |
+| `snd_scene`: det den läser | 40 byte och 64 per röst; fälten och deras värden står i tabellerna i M.3 | SPEC-M.3.1 |
 | röster i en lista | 0–256; högst 64 hörs samtidigt | SPEC-M.3.2, SPEC-M.3.7 |
 | listor mellan två frames | 8 | SPEC-M.3.2 |
 | en slinga | minst 64 prover | SPEC-M.3.1 |

@@ -25,9 +25,15 @@ Med dem följer importernas och opkodernas nummer, deras byte, gränserna, felko
 
 Utanför bilagorna, och fritt att ändra i en senare klient: vad något kostar (SPEC-9.3.3, SPEC-9.3.4, SPEC-9.3.5), hur
 nära grafikkortet ska komma referensen (SPEC-11.3.3), hur klienten frågar användaren, och **hur ett brev förseglas
-på vägen**. Protokollet i `crates/vy-brev` står inte i bilaga J eller K. Det ska granskas av någon utanför
-projektet före en publik lansering (`docs/brev/README.md`, beslut 4), och frysningen hindrar inte att granskningen
-ändrar det: bilagorna säger vad en sida får be om och vad den får veta.
+på vägen**. Formaten i `crates/vy-brev`, och vilken version en klient gör och öppnar, står i SPEC-9.5.6. Protokollet ska
+granskas av någon utanför projektet före en publik lansering (`docs/brev/README.md`, beslut 4), och frysningen hindrar
+inte att granskningen ändrar det. Så var det inte skrivet från början: granskning 0217 fann att bilaga J låste version 1,
+och att gränsen för ett kuvert var just dagens längsta. Ett skydd mot kvantdatorer gör det första brevet drygt en
+kilobyte längre, så gränsen är nu 40 960 byte.
+
+Bilagorna lutar sig mot meningar utanför de frysta delarna. De får ändras men ska finnas kvar och handla om samma sak.
+Utöver dem som bilaga D till H redan nämner är de SPEC-4.1.4, 4.1.5, 6.1.5, 6.4.2, 6.4.3, 7.2.1, 7.2.10, 7.3.1, 7.4.8,
+8.1.2, 8.2.6, 8.2.7, 9.3.7, 9.5.6, 9.5.7, 10.2.1, 10.2.2, 10.2.3, 10.3.3, 11.3.2, 11.3.11, 11.3.13 och 11.3.15.
 
 ## Granskningen
 
@@ -51,6 +57,13 @@ från 0082). Hur de skulle frysas granskades i 0217.
 - Projektmallen, `docs/SDK.md` och de andra guiderna säger från vilken version varje del finns.
 
 `CLAUDE.md` är ägarens. Den säger ännu ingenting om 1.6 till 1.10.
+
+## Det granskningen ändrade före låsningen
+
+I ett eget `spec:`-commit efter granskning 0217: Brevs format flyttade till SPEC-9.5.6 och gränsen för ett kuvert höjdes
+(J.2.2, J.2.4, J.2.9, K.2.3, K.2.16). Byteordningen står i J.2.5 och K.2.2. Meningarna om vattnets sol och linjer (L.15.1,
+L.15.3), skuggan i vrår (I.3.2), linjernas färg (L.7.4), materialkartan (L.19.1), handkontrollens plats (L.33.2) och bilder på
+väg (M.4.2) säger nu det koden gör. En avgift flyttade till SPEC-9.3.4, och några hänvisningar rättades.
 
 ## Det som inte är gjort
 

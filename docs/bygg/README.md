@@ -82,7 +82,7 @@ sätt:
 
 | | Utan ändring i klienten | Med delegering (föreslaget) |
 | --- | --- | --- |
-| Släppta klienter (v0.8.0) | SPEC-7.4.7: "utgivaren är inte bekräftad", `net` mot egen origin, `identity` och `messaging` efter fråga, **ingen lagring**, ingen pinnad nyckel | som till vänster |
+| Släppta klienter (v0.7.0) | SPEC-7.4.7: "utgivaren är inte bekräftad", `net` mot egen origin, `identity` och `messaging` efter fråga, **ingen lagring**, ingen pinnad nyckel | som till vänster |
 | En ny klient | som ovan | fullt läge: nyckeln pinnas som för en värd med egen post, lagring enligt standardpolicyn |
 | Vad ägaren gör | en jokerpost | en jokerpost och en TXT-post för zonen, en gång |
 

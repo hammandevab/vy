@@ -14,7 +14,7 @@ Tre saker följer med det nyaste:
   `https://github.com/hammandevab/vy/blob/<commit>/docs/BYGGHANDBOK-NY.md`, med commiten som står i
   `vy/LAS-MIG.md`.
 - **VyberWeb måste ha sidans ABI.** En sida för ABI 1.6–1.10 visas från v0.9.0; en äldre VyberWeb visar
-  sidans reservtext.
+  sidans reservtext, eller att den inte kan läsa sidans manifest.
 - **Webbläsaren har inte riktigt allt.** På en egen sajt når sidan bara sin egen sajt: sina rum och det den
   sparar per konto. Brev (`messaging`) och urklipp finns inte där. Skriv
   alltid en väg med tangenter och mus: alla har ingen handkontroll.

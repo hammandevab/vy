@@ -318,7 +318,7 @@ fn spec_k_2_2_handles_are_numbered_in_order_and_die_with_the_instance() {
 }
 
 /// SPEC-K.2.3: `msg_hold` tries `E_DENIED`, `E_ARG` (no bytes, more than
-/// 34 322, outside memory) and `E_RATE` in that order, needs no press, and
+/// 40 960, outside memory) and `E_RATE` in that order, needs no press, and
 /// passes the envelope on as it is. Its answer is laid before the page's
 /// next frame and no sooner (SPEC-K.2.14): the handle for text, the
 /// page's data as in bilaga J, an error code as it is.

@@ -45,7 +45,7 @@ Normativ text står i `SPEC.md` bilaga K; detta är registret.
 | Gräns | Värde | Regel |
 | --- | --- | --- |
 | brev, samtal och text i en instans | högst 4096 brev, 64 samtal och 16 MiB | SPEC-K.2.2 |
-| `msg_hold`: kuvertet | 1–34322 byte | SPEC-K.2.3 |
+| `msg_hold`: kuvertet | 1–40960 byte | SPEC-K.2.3 |
 | de fasta stilarna (`look` 0–3) | rollen `ui`, vikten 400, 14, 16, 20, 24 logiska pixlar | SPEC-K.2.4 |
 | `msg_measure`: bredden | 192–16384 logiska pixlar, avrundad nedåt till 64 | SPEC-K.2.4 |
 | par av bredd och stil per brev | högst 4 | SPEC-K.2.4 |

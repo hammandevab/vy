@@ -51,7 +51,7 @@ visar i en webbläsare hur många rum och spelare den har.
 
 Sidor som kräver ABI 1.1 (`hopp3d` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
-`arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som v0.8.0
+`arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som v0.9.0
 har. Med motor 2 kräver den ABI 1.6, för skugga i vrår, relief och bildens färg, som v0.9.0 har.
 Med v0.9.0 kom också `brev` (ABI 1.8), `lagret` (1.9), `ljud` och `kullen` (1.10).
 En äldre klient visar deras reservtext. Ett
@@ -1125,7 +1125,7 @@ Samma spel som mallen nedan, med samma regler (`modules/kulle/rules`), på en ku
 - **Gräset** läggs i rutor kring kameran, och glesas när fler spelar, så att en bild håller budgeten.
 - **I ett rum** är man upp till fyra.
 
-Den dyraste bilden kostar 7,5 miljoner av de 8 en sida får, medan skogen läggs, och i spel med fyra lika mycket. Fallet:
+Den dyraste bilden kostar mellan 7 och 7,6 miljoner av de 8 en sida får: medan skogen läggs, och med fyra spelare. Fallet:
 `kullen-1280x800@1`.
 
 ## Kullen, spelmallen (`kulle`)

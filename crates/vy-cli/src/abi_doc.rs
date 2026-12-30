@@ -1581,7 +1581,8 @@ pub fn abi_1_9_listing() -> String {
         (
             "`dl_toon`: det den läser",
             format!(
-                "{} byte: {}; `bands` 0–{}; högst en `TOON` i en lista, efter dess `LOOK`",
+                "{} byte: {}; `bands` 0–{}, `soft` 0–0,25, `shadow` 0–2, `flat` 0–1, `ink` 0–4, `ink_rgb` 0–1, \
+                 `edge` 0,001–1, `crease` 0–180; högst en `TOON` i en lista, efter dess `LOOK`",
                 m3::TOON_ARG_BYTES,
                 m3::TOON_ARG_FIELDS,
                 m3::MAX_BANDS
@@ -1591,7 +1592,8 @@ pub fn abi_1_9_listing() -> String {
         (
             "`dl_focus`: det den läser",
             format!(
-                "{} byte: {}; `size` {}–{}; högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON`",
+                "{} byte: {}; `distance` och `sharp` 0–1000000, `range` 0,001–1000000, `blur` 0–1, `size` {}–{}; \
+                 högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON`",
                 m3::FOCUS_ARG_BYTES,
                 m3::FOCUS_ARG_FIELDS,
                 m3::FOCUS_SIZES.0,
@@ -1602,7 +1604,7 @@ pub fn abi_1_9_listing() -> String {
         (
             "`dl_rim`: det den läser",
             format!(
-                "{} byte: {}; högst {} `RIM` i en lista, en för varje bild, efter dess `LOOK`",
+                "{} byte: {}; `strength` 0–16, `width` 0,01–1; högst {} `RIM` i en lista, en för varje bild, efter dess `LOOK`",
                 m3::RIM_ARG_BYTES,
                 m3::RIM_ARG_FIELDS,
                 m3::MAX_RIMS
@@ -1612,7 +1614,7 @@ pub fn abi_1_9_listing() -> String {
         (
             "`dl_air`: det den läser",
             format!(
-                "{} byte: {}; högst en `AIR` i en lista, efter dess `LOOK`",
+                "{} byte: {}; `base` ±1048576, `falloff` 0,001–1048576; högst en `AIR` i en lista, efter dess `LOOK`",
                 m3::AIR_ARG_BYTES,
                 m3::AIR_ARG_FIELDS
             ),
@@ -1621,7 +1623,8 @@ pub fn abi_1_9_listing() -> String {
         (
             "`dl_water`: det den läser",
             format!(
-                "{} byte: {}; högst {} `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en \
+                "{} byte: {}; `m` och `time` ±1048576, `colour` 0–4, `angle` ±1000, `length` 0,01–100000, `height` \
+                 0–1000, `speed` ±100000; högst {} `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en \
                  räknad som en `MESH`",
                 m3::WATER_ARG_BYTES,
                 m3::WATER_ARG_FIELDS,
@@ -1794,7 +1797,7 @@ pub fn abi_1_10_listing() -> String {
         (
             "`snd_scene`: det den läser",
             format!(
-                "{} byte och {} per röst",
+                "{} byte och {} per röst; fälten och deras värden står i tabellerna i M.3",
                 scene::HEAD_BYTES,
                 scene::VOICE_BYTES
             ),
@@ -2209,7 +2212,7 @@ mod tests {
             "| 50 | `msg_seal(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, försegla, capability `messaging` (SPEC-J.2.3) |",
             "| 51 | `msg_open(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, öppna, capability `messaging` (SPEC-J.2.4) |",
             "| 8 | `messaging` |",
-            "| `msg_open`: kuvertet | 1–34322 byte | SPEC-J.2.4 |",
+            "| `msg_open`: kuvertet | 1–40960 byte | SPEC-J.2.4 |",
             "| `msg_seal` och `msg_open`: nyttolastens art | 1 byte: 0 text, 1 sidans data | SPEC-J.2.3 |",
             "| begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |",
         ] {
@@ -2408,28 +2411,28 @@ mod tests {
                 "J",
                 PATH_1_7,
                 abi_1_7_listing(),
-                "2c607c1087d7159ec604fa089624095a10d5bdfce0895f01fa655c5bde854209",
+                "15a73cc6ebdbe90000fdc1cb336a80c56f5f3ebe964971e484a2c4338e9af146",
             ),
             (
                 8,
                 "K",
                 PATH_1_8,
                 abi_1_8_listing(),
-                "7b25c217b42fe68452189d58d63efd2fb4830c4a225e168d703400d70c7df1fa",
+                "21385e22be5c2f41d123e6af213a32c33dca7d2a2bcd286b6835bba752caa1eb",
             ),
             (
                 9,
                 "L",
                 PATH_1_9,
                 abi_1_9_listing(),
-                "5e867cd656eb8c35e69e0c3a9050919ed541a4a5d45d40ba78e73b556d318497",
+                "c33b119fc5baf42168ee48270858961069b7dced0cb169726c09ac34704866b8",
             ),
             (
                 10,
                 "M",
                 PATH_1_10,
                 abi_1_10_listing(),
-                "f3db27fd1787ded2d7a12f16519967c36932a28386ecf517fc955c5677bc6c15",
+                "074e76363ffa74fd95b500050c25018aac7de7aaaef84b7d66bc6bca4df28411",
             ),
         ] {
             let committed = fs::read_to_string(root.join(path)).unwrap();
