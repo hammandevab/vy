@@ -38,6 +38,7 @@
 
 use crate::image::{ImageCache, RgbaImage};
 use crate::picture::{PicturePlace, Tint};
+use crate::scene3d::Charge;
 use crate::text::TextEngine;
 use cosmic_text::{SwashContent, SwashImage};
 use tiny_skia::{
@@ -2307,6 +2308,101 @@ pub fn render(
     images: &ImageCache,
 ) -> Result<Rendered, RenderError> {
     render_limited(display_list, width, height, scale, text, images, None).map(|(r, _)| r)
+}
+
+/// What the 3D layer of `display_list` is charged before the rest of the list
+/// (SPEC-D.4.1), for whoever draws it some other way: nothing from
+/// [`Charge::cut`] on may be drawn. `None` without a layer. The units are what
+/// it costs at the most, which is quicker found than what it costs.
+pub fn layer_charge(
+    display_list: &[u8],
+    width: u32,
+    height: u32,
+    scale: f32,
+    images: &ImageCache,
+) -> Result<Option<Charge>, RenderError> {
+    let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
+    check_size(width, height, scale)?;
+    let Some(layer) = crate::scene3d::layer(&ops, images) else {
+        return Ok(None);
+    };
+    let budget = raster_budget_units(width, height);
+    #[cfg(feature = "gpu")]
+    if let Some(quick) = crate::scene3d::charge_at_most(
+        &layer,
+        &images.models,
+        width,
+        height,
+        scale,
+        budget,
+        budget / 4,
+    ) {
+        return Ok(Some(quick));
+    }
+    let exact = crate::scene3d::charge(&layer, width, height, scale, budget);
+    Ok(Some(exact))
+}
+
+/// Rasterize only the 2D part of `display_list`, over nothing: the pixels
+/// are premultiplied, and transparent where no op of it draws. For whoever
+/// draws the list's 3D layer some other way and lays the rest over it. The
+/// layer is charged first, as [`render`] charges it: with `layer`, what
+/// [`layer_charge`] said, or counted out here. The report is the whole list's.
+pub fn render_over(
+    display_list: &[u8],
+    width: u32,
+    height: u32,
+    scale: f32,
+    text: &mut TextEngine,
+    images: &ImageCache,
+    layer: Option<Charge>,
+) -> Result<Rendered, RenderError> {
+    let ops = vy_dl::decode(display_list).map_err(RenderError::Decode)?;
+    let size = check_size(width, height, scale)?;
+    let budget = raster_budget_units(width, height);
+    let exact = || {
+        crate::scene3d::layer(&ops, images)
+            .map(|l| crate::scene3d::charge(&l, width, height, scale, budget))
+    };
+    let mut given = layer.is_some();
+    let mut charged = layer.or_else(exact);
+    loop {
+        let start = vec![0; width as usize * height as usize * 4];
+        let pixmap = Pixmap::from_vec(start, size).ok_or(RenderError::BadSize)?;
+        let mut canvas = Canvas::new(
+            pixmap,
+            scale,
+            budget,
+            TextSource::Engine(&mut *text),
+            images,
+            true,
+            whole(width, height),
+        );
+        canvas.budget.used = charged.map_or(0, |c| c.units);
+        let (ops_done, truncated) = match charged.and_then(|c| c.cut) {
+            Some(at) => (at, true),
+            None => canvas.run(&ops, ops.len(), None, None),
+        };
+        // What was given is the most it costs: the rest may fit after what
+        // it does cost.
+        if truncated && std::mem::take(&mut given) {
+            charged = exact();
+            continue;
+        }
+        return Ok(Rendered {
+            image: RgbaImage {
+                width,
+                height,
+                data: canvas.pixmap.take(),
+            },
+            report: RasterReport {
+                truncated,
+                ops_done,
+                units: canvas.budget.used,
+                budget,
+            },
+        });
+    }
 }
 
 /// What became of a list's 3D layer in a frame.

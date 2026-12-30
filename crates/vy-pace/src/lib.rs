@@ -10,12 +10,15 @@
 //! had only been measured where there is no GPU.
 //!
 //! The window hands in a [`Sample`] for every frame it presents
-//! ([`crate::shell::Shell::presented`]); the meter keeps the last
+//! (`vy_shell::shell::Shell::presented`); the meter keeps the last
 //! [`KEPT`] and turns them into lines of text once in [`REFRESH`]
 //! frames. The lines have a pane of their own, whose text changes only
 //! then: the panel is drawn again once a second, and not in every frame
 //! it measures, as it would be beside a list of ops that changes with
 //! every frame of a page that moves (granskning 0025:1).
+#![deny(missing_docs)]
+
+pub mod layer_time;
 
 use std::collections::VecDeque;
 use std::time::Duration;

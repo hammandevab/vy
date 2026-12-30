@@ -14,6 +14,10 @@
 //!    reference – into the shell's frame, of which only the rectangle that
 //!    changed since the last present is converted and sent ([`Presented`]).
 //!
+//! A program built with this crate may draw the window its own way instead
+//! ([`run_with`]); when that cannot be opened, the client's own ways are
+//! tried as ever.
+//!
 //! The path is logged on stderr and in every tab's log (devtools).
 //! Everything the window does is a call into [`Shell`]; nothing here
 //! decides anything.
@@ -21,15 +25,17 @@
 use crate::compose::to_xrgb;
 use crate::external::SystemOpener;
 use crate::keymap::{hid_code, modifier_bits};
-use crate::pace;
+use crate::pace::{self, PageDraw};
 use crate::page::Source;
 use crate::paths::{data_dir, scratch_dir};
 use crate::shell::{Config, Cursor, Shell, Waker, FRAME_MS};
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vy_render::RgbaImage;
+/// The window system's crate, for a [`Painter`] to draw on its window.
+pub use winit;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{
@@ -59,7 +65,9 @@ struct App {
     exe: std::path::PathBuf,
     shell: Option<Shell>,
     /// The GL path while it works.
-    gpu: Option<gpu::Gpu>,
+    gpu: Option<Drawing>,
+    /// Opens the way of drawing [`run_with`] was given, once.
+    painter: Option<OpenPainter>,
     /// What the GL page framebuffer holds.
     gpu_page: gpu::Page,
     proxy: EventLoopProxy<UserEvent>,
@@ -69,8 +77,8 @@ struct App {
     /// built, and only when its digest changed.
     a11y_active: bool,
     a11y_digest: Option<u64>,
-    window: Option<Rc<Window>>,
-    surface: Option<softbuffer::Surface<Rc<Window>, Rc<Window>>>,
+    window: Option<Arc<Window>>,
+    surface: Option<softbuffer::Surface<Arc<Window>, Arc<Window>>>,
     presented: Presented,
     initial: Vec<Source>,
     modifiers: ModifiersState,
@@ -97,6 +105,116 @@ struct App {
     /// The window is in full screen, as the shell last asked
     /// (SPEC-11.3.9).
     full: bool,
+}
+
+/// A way of drawing the window that is not the client's own: a program built
+/// with these crates may have one, and gives it to [`run_with`]. The client
+/// has two of its own, and needs none.
+///
+/// It draws, and nothing else: which page shows and what it may do are the
+/// shell's to say, as with the client's own ways. What a list may cost is
+/// counted by whoever draws it (SPEC-5.3.3): [`vy_render::layer_charge`] and
+/// [`vy_render::render_over`] do, for one that draws the 3D layer itself. A
+/// layer it cannot draw is the client's to draw, with `PageLayer::raster`. An
+/// error, or a panic, leaves it for the CPU path for good (SPEC-11.3.2).
+pub trait Painter {
+    /// What draws, for the tabs' logs and devtools.
+    fn describe(&self) -> String;
+    /// The window's drawable size changed, in physical pixels; never 0. A
+    /// minimized window is not told of, and its frame is then of another
+    /// size than the last said here: the frame's own size is the one to use.
+    fn resize(&mut self, width: u32, height: u32);
+    /// Draw the page [`Shell::page_layer`] gives, [`Shell::frame`] over it
+    /// (transparent where the page shows), and show it. `changed` is the
+    /// rows of the frame that differ from the last call's. The page's cost
+    /// is reported with [`Shell::page_drawn`], or [`Shell::page_not_drawn`].
+    /// Answers when the drawing was asked for, before it was shown, and how
+    /// the page was drawn if it was drawn again.
+    fn present(
+        &mut self,
+        shell: &mut Shell,
+        changed: Option<(u32, u32)>,
+    ) -> Result<(Instant, Option<PageDraw>), String>;
+}
+
+/// Makes a [`Painter`] for the window, which is not shown yet.
+pub type OpenPainter = Box<dyn FnOnce(&Arc<Window>) -> Result<Box<dyn Painter>, String>>;
+
+/// What draws the window, when it is not the CPU path.
+enum Drawing {
+    Gl(Box<gpu::Gpu>),
+    Own(Box<dyn Painter>),
+}
+
+impl Drawing {
+    fn describe(&self) -> String {
+        match self {
+            Drawing::Gl(g) => gpu::describe(g),
+            Drawing::Own(p) => guarded("describe", || Ok(p.describe())).unwrap_or_else(|e| e),
+        }
+    }
+
+    /// `Err` when it can draw no more.
+    fn resize(&mut self, width: u32, height: u32) -> Result<(), String> {
+        match self {
+            Drawing::Gl(g) => gpu::resize(g, width, height),
+            Drawing::Own(p) if width > 0 && height > 0 => {
+                return guarded("resize", || {
+                    p.resize(width, height);
+                    Ok(())
+                });
+            }
+            Drawing::Own(_) => {}
+        }
+        Ok(())
+    }
+
+    /// What is said of it when it is left.
+    fn left(&self) -> &'static str {
+        match self {
+            Drawing::Gl(_) => "GL failed",
+            Drawing::Own(_) => "the painter given failed",
+        }
+    }
+
+    /// Lets go of it: what a painter does on its way out may break too.
+    fn close(self) {
+        let closed = guarded("close", || {
+            drop(self);
+            Ok(())
+        });
+        if let Err(e) = closed {
+            eprintln!("vy-shell: {e}");
+        }
+    }
+}
+
+/// `step` of a painter, with a panic on its way as an error: what is drawn is
+/// a page's display list, in the main process (SPEC-9.1.2).
+fn guarded<T>(what: &str, step: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(step))
+        .unwrap_or_else(|p| Err(format!("its {what} panicked: {}", said(&*p))))
+}
+
+/// The words of a panic.
+pub(crate) fn said(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "no message".into())
+}
+
+/// A window with the painter `open` makes for it. The window is closed again
+/// when it makes none.
+fn own_painter(
+    el: &ActiveEventLoop,
+    attributes: WindowAttributes,
+    open: OpenPainter,
+) -> Result<(Arc<Window>, Box<dyn Painter>), String> {
+    let window = Arc::new(el.create_window(attributes).map_err(|e| e.to_string())?);
+    let painter = guarded("opening", || open(&window))?;
+    Ok((window, painter))
 }
 
 /// Where a confined pointer is kept.
@@ -256,7 +374,18 @@ impl App {
     fn present(&mut self, el: &ActiveEventLoop) {
         let started = Instant::now();
         if let (Some(g), Some(shell)) = (self.gpu.as_mut(), self.shell.as_mut()) {
-            match gpu::present(g, shell, &mut self.presented, &mut self.gpu_page) {
+            let presented = match g {
+                Drawing::Gl(g) => gpu::present(g, shell, &mut self.presented, &mut self.gpu_page),
+                Drawing::Own(p) => {
+                    let (serial, frame) = shell.frame_counted();
+                    let changed = self
+                        .presented
+                        .update_counted(serial, frame)
+                        .map(|a| (a.y0, a.y1));
+                    guarded("drawing", || p.present(shell, changed))
+                }
+            };
+            match presented {
                 Ok((drawn, page)) => {
                     if let Some(p) = &page {
                         if shell.layer_drawer() == Some(crate::shell::LayerDrawer::Gpu) {
@@ -337,15 +466,22 @@ fn screen_of(window: &Window) -> Option<u32> {
 }
 
 impl App {
-    /// Leave the GL path for the CPU path, for good: the shell draws the
+    /// Leave the GL path, or the painter given, for the CPU path, for good: the shell draws the
     /// page into its frame again and `softbuffer` presents it. When the
     /// window cannot be given a CPU surface either there is nothing left
     /// to draw it with: the client says so and ends, as it does when that
     /// happens at startup, instead of standing with its last picture
     /// (granskning 0011:5). The pages' storage is saved on the way.
     fn leave_gpu(&mut self, el: &ActiveEventLoop, why: String) {
-        eprintln!("vy-shell: GL failed ({why}); presenting on the CPU");
-        self.gpu = None;
+        let left = self.gpu.take();
+        let why = format!(
+            "{} ({why})",
+            left.as_ref().map_or("GL failed", Drawing::left)
+        );
+        eprintln!("vy-shell: {why}; presenting on the CPU");
+        if let Some(d) = left {
+            d.close();
+        }
         self.gpu_page = gpu::Page::default();
         self.presented = Presented::default();
         if let Some(window) = &self.window {
@@ -360,6 +496,8 @@ impl App {
                 shell.shutdown();
             }
             el.exit();
+        } else if let Some(window) = &self.window {
+            window.request_redraw();
         }
     }
 }
@@ -371,20 +509,20 @@ impl App {
 fn fall_back_to_cpu(shell: &mut Shell, why: &str, cpu_surface: bool) -> Result<(), String> {
     shell.set_page_layer(false);
     shell.set_raster_path(format!(
-        "GL failed ({why}); {}",
+        "{why}; {}",
         vy_render::Renderer::new(vy_render::RasterPath::Fast).describe()
     ));
     if cpu_surface {
         Ok(())
     } else {
         Err(format!(
-            "GL failed ({why}) and the window has no surface for the CPU path either"
+            "{why} and the window has no surface for the CPU path either"
         ))
     }
 }
 
 /// A `softbuffer` surface on `window`, or `None` with a line on stderr.
-fn cpu_surface(window: &Rc<Window>) -> Option<softbuffer::Surface<Rc<Window>, Rc<Window>>> {
+fn cpu_surface(window: &Arc<Window>) -> Option<softbuffer::Surface<Arc<Window>, Arc<Window>>> {
     let context = match softbuffer::Context::new(window.clone()) {
         Ok(c) => c,
         Err(e) => {
@@ -421,13 +559,22 @@ impl ApplicationHandler<UserEvent> for App {
             use winit::platform::windows::IconExtWindows;
             attributes.with_window_icon(winit::window::Icon::from_resource(1, None).ok())
         };
-        let (window, gpu, no_gl) = match gpu::open(el, attributes) {
-            Ok((w, g, why)) => (Rc::new(w), g, why),
-            Err(e) => {
-                eprintln!("vy-shell: cannot open a window: {e}");
-                el.exit();
-                return;
-            }
+        let mut no_own = String::new();
+        let own = self.painter.take().and_then(|open| {
+            own_painter(el, attributes.clone(), open)
+                .map_err(|e| no_own = format!("the painter given is not used ({e}); "))
+                .ok()
+        });
+        let (window, gpu, no_gl) = match own {
+            Some((w, p)) => (w, Some(Drawing::Own(p)), None),
+            None => match gpu::open(el, attributes) {
+                Ok((w, g, why)) => (Arc::new(w), g.map(|g| Drawing::Gl(Box::new(g))), why),
+                Err(e) => {
+                    eprintln!("vy-shell: cannot open a window: {e}");
+                    el.exit();
+                    return;
+                }
+            },
         };
         self.adapter = Some(accesskit_winit::Adapter::with_event_loop_proxy(
             el,
@@ -439,22 +586,23 @@ impl ApplicationHandler<UserEvent> for App {
         // line that every tab's log and devtools' "Bildtid" show: a
         // release build on Windows has no stderr to say it on
         // (granskning 0028:1).
-        let raster_line = match &gpu {
-            Some(g) => gpu::describe(g),
-            None => {
-                let cpu = vy_render::Renderer::new(vy_render::RasterPath::Fast).describe();
-                match &no_gl {
-                    Some(why) => format!("GL not used ({why}); {cpu}"),
-                    None => cpu,
+        let raster_line = no_own
+            + &match &gpu {
+                Some(g) => g.describe(),
+                None => {
+                    let cpu = vy_render::Renderer::new(vy_render::RasterPath::Fast).describe();
+                    match &no_gl {
+                        Some(why) => format!("GL not used ({why}); {cpu}"),
+                        None => cpu,
+                    }
                 }
-            }
-        };
+            };
         eprintln!(
             "vy-shell: presentation: {}; {raster_line}",
-            if gpu.is_some() {
-                "OpenGL"
-            } else {
-                "softbuffer, damage only"
+            match &gpu {
+                Some(Drawing::Gl(_)) => "OpenGL",
+                Some(Drawing::Own(_)) => "a painter of its own",
+                None => "softbuffer, damage only",
             }
         );
         if gpu.is_none() {
@@ -588,14 +736,15 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(window) = &self.window {
                     shell.set_screen(screen_of(window));
                 }
-                if let Some(g) = &self.gpu {
-                    gpu::resize(g, width, height);
-                }
+                let kept = self.gpu.as_mut().map(|g| g.resize(width, height));
                 shell.resize(
                     (f64::from(width) / scale) as f32,
                     (f64::from(height) / scale) as f32,
                     scale as f32,
                 );
+                if let Some(Err(e)) = kept {
+                    return self.leave_gpu(el, e);
+                }
             }
             // The window may be on another screen now.
             WindowEvent::Moved(_) => {
@@ -609,14 +758,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 let size = self.window.as_ref().map(|w| w.inner_size());
                 if let Some(size) = size {
-                    if let Some(g) = &self.gpu {
-                        gpu::resize(g, size.width, size.height);
-                    }
+                    let kept = self.gpu.as_mut().map(|g| g.resize(size.width, size.height));
                     shell.resize(
                         (f64::from(size.width) / scale_factor) as f32,
                         (f64::from(size.height) / scale_factor) as f32,
                         scale_factor as f32,
                     );
+                    if let Some(Err(e)) = kept {
+                        return self.leave_gpu(el, e);
+                    }
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -1027,6 +1177,20 @@ fn tab_exe(found: std::io::Result<std::path::PathBuf>) -> Result<std::path::Path
 /// Open the window with `sources` in tabs (an empty tab when none) and
 /// run until it closes.
 pub fn run(sources: Vec<Source>) -> Result<(), String> {
+    start(sources, None)
+}
+
+/// [`run`], with the window drawn by the painter `open` makes, or by the
+/// client's own ways when it makes none.
+///
+/// Every tab is a process of its own: this same program, started with `--tab`.
+/// The program answers that with [`crate::tab::process`], before anything
+/// else, or it opens a window for every tab without end.
+pub fn run_with(sources: Vec<Source>, open: OpenPainter) -> Result<(), String> {
+    start(sources, Some(open))
+}
+
+fn start(sources: Vec<Source>, painter: Option<OpenPainter>) -> Result<(), String> {
     let exe = tab_exe(crate::process::self_exe())?;
     let event_loop = EventLoop::<UserEvent>::with_user_event()
         .build()
@@ -1037,6 +1201,7 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         exe,
         shell: None,
         gpu: None,
+        painter,
         gpu_page: gpu::Page::default(),
         proxy,
         adapter: None,
@@ -1062,6 +1227,9 @@ pub fn run(sources: Vec<Source>) -> Result<(), String> {
         full: false,
     };
     let ran = event_loop.run_app(&mut app).map_err(|e| e.to_string());
+    if let Some(d) = app.gpu.take() {
+        d.close();
+    }
     if let Some(line) = layer_times(&app.layer_frames) {
         eprintln!("vy-shell: {line}");
     }
@@ -1109,6 +1277,64 @@ fn layer_times(frames: &[(u32, u32)]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    /// A painter that breaks is an error, whose answer is the CPU path, and
+    /// not the end of the client.
+    #[test]
+    fn a_painter_that_panics_is_an_error() {
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let broke = super::guarded("drawing", || -> Result<(), String> { panic!("no") });
+        std::panic::set_hook(hook);
+        assert_eq!(broke, Err("its drawing panicked: no".to_string()));
+        assert_eq!(super::guarded("drawing", || Ok(3)), Ok(3));
+        assert_eq!(
+            super::guarded::<()>("drawing", || Err("lost".into())),
+            Err("lost".to_string())
+        );
+    }
+
+    /// A window made small to nothing (minimized) is not told on; and one
+    /// that breaks anywhere, also on its way out, ends nothing but itself.
+    #[test]
+    fn a_painter_is_not_given_an_empty_size_and_may_break() {
+        use std::sync::{Arc, Mutex};
+        struct P(Arc<Mutex<Vec<(u32, u32)>>>);
+        impl Drop for P {
+            fn drop(&mut self) {
+                panic!("on the way out");
+            }
+        }
+        impl super::Painter for P {
+            fn describe(&self) -> String {
+                panic!("no name")
+            }
+            fn resize(&mut self, w: u32, h: u32) {
+                assert!(w < 50, "too wide");
+                self.0.lock().unwrap().push((w, h));
+            }
+            fn present(
+                &mut self,
+                _: &mut crate::shell::Shell,
+                _: Option<(u32, u32)>,
+            ) -> Result<(std::time::Instant, Option<crate::pace::PageDraw>), String> {
+                Err("draws nothing".into())
+            }
+        }
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let mut d = super::Drawing::Own(Box::new(P(told.clone())));
+        for (w, h) in [(10, 20), (0, 20), (10, 0), (0, 0), (30, 40)] {
+            assert_eq!(d.resize(w, h), Ok(()));
+        }
+        assert_eq!(*told.lock().unwrap(), [(10, 20), (30, 40)]);
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let (wide, name) = (d.resize(60, 10), d.describe());
+        d.close();
+        std::panic::set_hook(hook);
+        assert_eq!(wide, Err("its resize panicked: too wide".to_string()));
+        assert_eq!(name, "its describe panicked: no name");
+    }
+
     use super::*;
 
     /// A confined pointer that lies in the middle is left there: putting it
@@ -1214,7 +1440,7 @@ mod tests {
         );
 
         assert_eq!(
-            fall_back_to_cpu(&mut shell, "the GL context was lost", true),
+            fall_back_to_cpu(&mut shell, "GL failed (the GL context was lost)", true),
             Ok(())
         );
         assert!(shell.needs_redraw());
@@ -1229,7 +1455,7 @@ mod tests {
             "{:?}",
             shell.tab_logs(tab)
         );
-        let why = fall_back_to_cpu(&mut shell, "swap: no surface", false).unwrap_err();
+        let why = fall_back_to_cpu(&mut shell, "GL failed (swap: no surface)", false).unwrap_err();
         assert!(
             why.contains("swap: no surface") && why.contains("no surface for the CPU path"),
             "{why}"

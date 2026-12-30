@@ -16,6 +16,7 @@ members = [
     "crates/vy-audio",
     "crates/vy-sandbox",
     "crates/vy-ipc",
+    "crates/vy-pace",
     "crates/vy-pad",
     "crates/vy-grants",
     "crates/vy-shell",
@@ -56,6 +57,7 @@ vy-audio = { path = "crates/vy-audio" }
 # of vy-shell for SPEC-12.3.1's 400 000 tokens a crate.
 vy-sandbox = { path = "crates/vy-sandbox" }
 vy-ipc = { path = "crates/vy-ipc" }
+vy-pace = { path = "crates/vy-pace" }
 vy-pad = { path = "crates/vy-pad" }
 vy-grants = { path = "crates/vy-grants" }
 vy-runtime = { path = "crates/vy-runtime" }
