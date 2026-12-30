@@ -736,5 +736,5 @@ fn spec_9_3_9_the_reference_pages_are_far_under_the_limits() {
             checked += 1;
         }
     }
-    assert!(checked >= 28, "{checked} modules");
+    assert!(checked >= 25, "{checked} modules");
 }

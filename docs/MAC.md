@@ -37,7 +37,7 @@ open -n -a Vy --args vy://www.vyber.se/hopp
   flik, Cmd+W stänger fliken, Cmd+C och Cmd+V kopierar och klistrar in.
 - **Ritning.** På Mac ritar klienten med mjukvara (samma rasterisering som är formatets referens),
   inte med OpenGL som på Windows och Linux. Ett 3D-lager (ABI 1.1) ritas därför bara när det är
-  lätt (SPEC-11.3.4). Hopp 3D:s och Tassars världar är tyngre än så: där visas sidans rader och
+  lätt (SPEC-11.3.4). Hopp 3D:s värld är tyngre än så: där visas sidans rader och
   knappar utan världen, och adressfältet säger "3D: behöver grafikkort".
 - **Var saker sparas.** `~/Library/Application Support/vy`: pinnade nycklar, sidors lagring,
   beviljade rättigheter och kompileringscachen. Ta bort mappen för att börja om från början.

@@ -1,31 +1,22 @@
 # Exempelsidor
 
-Sexton större sidor under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. De visar vad
-formatet klarar utöver referenssidorna och prövar att `vy_sdk::ui` räcker för riktiga appar. Varje
-sida är en egen crate med `vy-sdk` som beroende (Hopp 3D, Tassar, Arena och Däcket har också `libm`,
+De större sidorna under `modules/`, skrivna mot `vy-sdk` som vilken sida som helst. Arena, Brev och Kullen
+är de som utvecklas; Anteckningar, Block, Hopp och Hopp 3D är kvar som prov, för att proven av klienten,
+webbvisningen och 3D-lagret körs mot dem. Elva äldre exempelsidor togs bort 30 december 2026 och finns i
+repots historia (sista commit med dem: `5d83a6fe`). Varje
+sida är en egen crate med `vy-sdk` som beroende (Hopp 3D och Arena har också `libm`,
 och Arena sina regler i en egen crate), har sitt manifestutkast i
 `conformance/manifests/<namn>.json` och sina fall i `conformance/cases.toml`.
 
 | Sida | Modul | Capabilities | Storlek |
 | --- | --- | --- | --- |
-| Tavlan | `kanban` | `ime`, `storage` 16 KB | 54 KB |
-| Kalkylark | `kalkyl` | `ime`, `storage` 256 KB | 64 KB |
-| Ritbord | `rita` | `storage` 64 KB | 37 KB |
 | Anteckningar | `skriv` | `ime`, `storage` 16 KB | 61 KB |
 | Block | `block` | `storage` 512 KB | 22 KB |
-| Rymd | `rymd` | inga | 39 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
-| Dockor | `dockor` | inga | 46 KB |
-| Hopp med sprites | `hoppsprite` | `storage` 512 KB | 141 KB och tre ark om 50 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Tassar | `tassar` | inga | 186 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
-| Däcket | `dacket` | inga | 207 KB, varav figurerna 146 KB, och fyra bilder om 125 KB |
-| Djupet | `djupet` | inga | 4,3 MB, varav figurerna och sakerna 4,2 MB, och 20 bilder, 14 av dem Däckets |
-| Hamnen | `hamnen` | inga | 3,7 MB, varav figurerna och sakerna 3,6 MB, och 20 bilder, 17 av dem Däckets |
-| Ängen | `angen` | inga | 237 KB, fem filer om 2,1 MB med figurerna och träden, och tio bilder, fyra av dem Däckets och en Hamnens |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
-| Kullen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB (Djupets och Hamnens), tre bilder, och en regelmodul om 84 KB på servern |
+| Kullen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB, tre bilder, och en regelmodul om 84 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -36,19 +27,19 @@ fortfarande den text tangentbordet ger (`TEXT_INPUT`), men ingen komposition öp
 Sparad data läses som indata. Ett värde som sidan inte själv kan ha sparat (okänt format, avklippt,
 fler kort, punkter eller mer bläck än sidan tar emot, en cell två gånger) ersätts av exemplet eller
 en tom sida, och det sidan visar håller budgeten vad värdet än är. `budget_tests` i `vy-cli` startar
-varje sida på 300 slumpade värden, på avklippta värden och på hela sin kvot (granskning 0013).
+Anteckningar, Block och Hopp på 300 slumpade värden, på avklippta värden och på hela sin kvot (granskning 0013).
 
 ## Köra dem lokalt
 
 ```sh
 tools/publish_site.sh /tmp/vy-sajt     # bygger modulerna och signerar varje utkast till <namn>.vyp
 cargo run -p vy-serve -- --dir /tmp/vy-sajt --port 8090 --public-key /tmp/vy-sajt/dev.key.pub
-cargo run -p vy-shell -- vy://localhost:8090/kanban
+cargo run -p vy-shell -- vy://localhost:8090/skriv
 ```
 
-Byt `kanban` mot `kalkyl`, `rita`, `skriv`, `block`, `rymd`, `hopp` eller `dockor`. Utan `--public-key` kör servern
+Byt `skriv` mot `block`, `hopp` eller `hopp3d`. Utan `--public-key` kör servern
 varje sida i begränsat läge, vilket är ett enkelt sätt att se sidorna utan capabilities. En enskild
-bild utan klient: `cargo run -p vy-cli -- render target/wasm/rymd.wasm --out rymd.png --size 1280x800`.
+bild utan klient: `cargo run -p vy-cli -- render target/wasm/block.wasm --out block.png --size 1280x800`.
 
 Arena räknas på servern och öppnas därför alltid från en adress, aldrig som en fil.
 `tools/publish_site.sh` lägger dess regelmodul bredvid paketet och skriver sajtens origin i sidan:
@@ -57,7 +48,7 @@ Arena räknas på servern och öppnas därför alltid från en adress, aldrig so
 startar och vilken adress sidan är signerad att nå, och `http://localhost:8080/_vy/room/arena`
 visar i en webbläsare hur många rum och spelare den har.
 
-Sidor som kräver ABI 1.1 (`hoppsprite`, `hopp3d`, `tassar` och referenssidan `sprites`) är med på
+Sidor som kräver ABI 1.1 (`hopp3d` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
 `arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som v0.8.0
 har. Med motor 2 kräver den ABI 1.6, för skugga i vrår, relief och bildens färg, som ingen släppt
@@ -67,69 +58,10 @@ paket går också att bygga själv och öppna som en fil:
 
 ```sh
 cargo run -p vy-publish -- keygen --out /tmp/prov.key
-cargo run -p vy-publish -- build --manifest conformance/manifests/hoppsprite.json \
-  --module target/wasm/hoppsprite.wasm --key /tmp/prov.key --out /tmp/hoppsprite.vyp
-cargo run -p vy-shell -- /tmp/hoppsprite.vyp
+cargo run -p vy-publish -- build --manifest conformance/manifests/hopp3d.json \
+  --module target/wasm/hopp3d.wasm --key /tmp/prov.key --out /tmp/hopp3d.vyp
+cargo run -p vy-shell -- /tmp/hopp3d.vyp
 ```
-
-## Tavlan (`kanban`)
-
-**Visar:** dra och släpp på råa pekarhändelser, med en lucka som visar var kortet hamnar och en kort
-glidning på plats (`request_frame` och `dt_ms`); fokus som följer ett kort när det flyttas; ett
-textfält som tar över kortets nod för redigering på plats; tre oberoende rullytor.
-
-**Används:** tre kolumner (Att göra, Pågår, Klart). Dra ett kort till en annan plats eller kolumn;
-Escape avbryter draget. Skriv i fältet längst ned i en kolumn och tryck Enter eller "+" för ett
-nytt kort. Med fokus på ett kort flyttar piltangenterna det, Enter, F2 eller dubbelklick redigerar
-titeln (Enter sparar, Escape ångrar) och Delete tar bort det; "×" på kortet gör detsamma. Under
-640 px visas en kolumn i taget bakom flikar, och ett kort som släpps på en flik flyttas dit.
-
-**Capabilities:** `ime` för textfälten, `storage` för tavlan (sparas efter varje ändring).
-
-## Kalkylark (`kalkyl`)
-
-**Visar:** ett virtualiserat rutnät på 26 × 100 celler med fasta rubriker och rullning i två led;
-formler med `+ - * /`, parenteser, cellreferenser, områden och SUMMA, MEDEL, MIN, MAX, ANTAL,
-omräknade i beroendeordning med `#CIRKEL` för cykler; fastkommatal som modulen formaterar själv, så
-resultatet aldrig beror på plattformens flyttal (SPEC-2.1.5).
-
-**Används:** klicka på en cell och skriv; texten hamnar i formelfältet. Enter bekräftar och går ned,
-Tab bekräftar och går höger, Escape ångrar. Piltangenterna, Page Up, Page Down och Home flyttar
-markeringen, med Skift utökas den; dra med pekaren för ett område. Dubbelklick eller F2 redigerar,
-Delete tömmer. Ctrl+C kopierar markeringens visade värden som tabbavgränsad text (kopieringsgesten,
-SPEC-8.2.4, kräver ingen capability). Hjulet rullar raderna, Skift+hjul kolumnerna.
-
-**Capabilities:** `ime` för formelfältet, `storage` för cellernas källtext.
-
-**Gränser:** en omräkning görs i steg om lika mycket arbete, ett per frame, så ett stort blad räknas
-över flera frames medan statusraden visar "räknar…" och cellerna behåller sina förra värden (en ny
-formel visar `…`). En formel läser högst två hela blad genom sina områden; fler ger `#FEL`.
-En frame kostar vad cellerna visar, inte vad de rymmer: av en text som kapas vid sin cell skickas
-början, högst 28 tecken (det smalaste tecknet är 3,6 px och cellen 96), och i ett fönster med fler
-än 580 sådana celler i bild delar de på 16 KB. Trädet har varje cell; långa texter står hela så
-länge de tillsammans ryms i 12 KB, därefter cellens namn, textens början och `…` (hela texten står
-i formelfältet när cellen är markerad). Texter som kan rymmas i tomma celler till höger mäts en
-gång, högst 8 KB per frame. Ur samma 8 KB mäts tal som är för breda för sin cell, upp till sju
-gånger var medan de tappar decimaler; tal som inte hinner med ritas av nästa frame. En cells
-etikett får sin plats innan den skrivs och en formels rymmer vilket värde som helst, så en
-omräkning flyttar inget på högen (granskning 0018: 2 599 formler som fick långa värden stoppade
-sidan för gott). I ett fönster med fler än 580 celler i bild är omräkningens steg så mycket
-mindre som det finns mer att rita; i 2560 × 1440 kostar den dyraste uppmätta framen 7,1 M av 8
-(värden som byter längd fram och tillbaka). Över det, i 3840 × 2160 i skala 1, finns ingen
-marginal kvar: enstaka frames har mätts till 8,04 M.
-
-## Ritbord (`rita`)
-
-**Visar:** frihandsstreck som förenklas (Ramer–Douglas–Peucker) och ritas som en `PATH` per streck,
-med kurvor i böjarna och raka linjer till hörnen; en ritning som hålls inom budgetarna (högst 2 500
-punkter och 2 000 000 i bläck, längd gånger bredd i papperets enheter, sedan säger sidan ifrån,
-och en sparad ritning med mer läses inte); ångra och gör om; en dialog som håller Tab inom sig.
-
-**Används:** dra på papperet för att rita. Verktygsraden har åtta färger, tre pennbredder, sudd (tar
-bort de streck det rör vid), Ångra, Gör om och Rensa, som frågar en gång. Ctrl+Z ångrar, Ctrl+Y gör
-om; Escape stänger dialogen. Papperet har fast storlek och skalas till fönstret.
-
-**Capabilities:** `storage` för strecken, några byte per punkt.
 
 ## Anteckningar (`skriv`)
 
@@ -154,21 +86,6 @@ håll, P eller Escape pausar. Knapparna på sidan gör detsamma med pekaren och 
 hålls. Fulla rader blinkar och försvinner; var tionde rad höjer nivån och farten.
 
 **Capabilities:** `storage` för bästa poäng.
-
-## Rymd (`rymd`)
-
-**Visar:** 3D utan 3D-API. Sidan vrider en kropp, projicerar den, väljer bort ytor som är vända från
-ögat, belyser varje yta från ett håll och ritar dem bakifrån som fyllda `PATH`-ytor, över ett
-stjärnfält med parallax. Sinus och cosinus är sidans egna med heltalsvinklar, så samma indata ger
-samma display list byte för byte (SPEC-2.1.5).
-
-**Används:** dra i scenen för att vrida, rulla för att zooma. Piltangenterna vrider, Page Up och
-Page Down zoomar, Home återställer vyn. Knapparna väljer ikosaeder, torus eller kub; "Trådmodell"
-ritar kanterna i stället för ytorna, "Rotera" slår av och på den egna rotationen (av vilar sidan
-och begär inga frames), och reglaget väljer 0–800 partiklar. Avläsningen visar bildens
-ritoperationer och tiden sedan förra bilden.
-
-**Capabilities:** inga.
 
 ## Hopp (`hopp`)
 
@@ -343,114 +260,6 @@ som en textur: 1,2–5,4 ms och 1,0–3,5 MB i 1280 × 800, 1,7–7,9 ms och 1,7
 mjukvaruvägen växer arbetet med varje nivå.
 Hur det går i ett riktigt fönster är inte mätt här.
 
-## Dockor (`dockor`)
-
-**Visar:** hur många ytor en bild rymmer. Sidan är en testsida och inget spel: två ledade dockor
-i gard, femton delar var, som gungar, stegar, slår och sparkar medan ögat svajar runt dem. Varje
-del är en tunna av plana ytor, sluten i båda ändar. Sidan vrider hörnen, väljer bort ytor som är
-vända från ögat, belyser resten från ett håll, lägger dem i en ordningstabell efter avstånd (640
-fack om 5 mm, de bortersta först) och skickar varje yta som en fylld `PATH`. En yta ritas en halv
-pixel större än den är, så att ytor som möts överlappar i stället för att visa golvet i sömmen.
-Varje leds vinkel är en funktion av en enda klocka som går med `dt_ms`, så samma tider ger samma
-display list (SPEC-2.1.5).
-
-**Nivåer:** sex, valda med tangenterna 1–6 eller knappen "Nivå". Sidan börjar på 4. Mätt i
-1280 × 800 i bilden efter att nivån valts (konformansfallen `dockor-1280x800@1-level1` till
-`-level6`; nivå 4 är fallet utan tillägg):
-
-| Nivå | Ytor per docka | Ritade, båda | Ritsteg | Display list | Bränsle av 8 M |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 180 | 178 | 197 | 10 kB | 0,45 M (6 %) |
-| 2 | 360 | 357 | 376 | 19 kB | 0,81 M (10 %) |
-| 3 | 720 | 702 | 721 | 38 kB | 1,53 M (19 %) |
-| 4 | 960 | 937 | 956 | 51 kB | 2,05 M (26 %) |
-| 5 | 1 200 | 1 171 | 1 190 | 65 kB | 2,54 M (32 %) |
-| 6 | 1 500 | 1 450 | 1 469 | 80 kB | 3,12 M (39 %) |
-
-Ungefär hälften av ytorna är vända mot ögat och ritas. Den dyraste bilden på nivå 6 genom alla
-rörelser, i sex fönster och med ögat vridet så långt det går, kostar 3,20 M (40 %;
-`spec_5_3_3_dockor_reckons_its_frames` kräver 35–45 %). Rasteriseringen tar 1–8 % av sin
-budget: ytorna är små. Nivåerna slutar vid 1 500 för att två dockor om 1 980 ytor inte rymdes
-när sidan byggdes: 8,71 M (109 %), medan värden tog 32 bränsle per byte av display listen. Sedan
-den 30 november 2026 tar den 8, och samma bilder kostar ungefär hälften
-(`docs/notes/avgift-per-byte.md`). Nivåer med fler ytor är inte byggda; rasteriseringen är nästa
-gräns (`docs/notes/dockor.md`).
-
-**Vad en yta kostar.** En ritad fyrhörning kostar omkring 1 900 bränsle. Av dem är 808 värdens
-avgift: 8 bränsle för varje byte den läser ur sidan och varje byte den skriver till display
-listen, och en fyrhörning är 45 byte kommandon in och 56 byte ut. På nivå 6 är avgiften omkring
-38 % av bilden (71 % när avgiften var 32 och en yta kostade 4 500). Resten är sidans eget arbete: att se på en yta kostar omkring 90 (hörnen vrids, ytan
-hålls mot ögat), och en ritad yta omkring 1 100 till (ljus och ordning 360, växa 300, bygga
-`PATH` 380).
-
-**Raden nederst** visar till exempel `Nivå 6 av 6 · 2 × 1 500 ytor · 1 450 ritade · 63 bilder/s
-· 16,0 ms · 1 469 ritsteg · 80 kB · budget ≈ 39 %`. Bildtakten är det enda tal som beror på
-datorn; klienten ritar som mest 62,5 bilder i sekunden, så det nivåerna visar är var datorn
-slutar hinna. Budgetandelen räknar sidan ut själv ur vad den skickade, eftersom en sida inte kan
-se sitt bränsle; testet håller varje bilds tal inom en och en halv hundradel av vad runtimen
-debiterade (som mest 1,0 under och 0,6 över i 2 910 bilder). Ett smalt fönster får en kortare
-form av raden, och trädet har alltid hela.
-
-**Används:** 1–6 eller "Nivå" väljer nivå. Mellanslag eller "Paus" stannar dockorna, och då
-begär sidan inga frames (SPEC-6.2.2). Pil vänster och höger vrider ögat fem grader i taget, som
-mest sextio, och Home vrider tillbaka. Får sidan en `BUDGET`-varning (SPEC-5.3.3) går den ned en
-nivå och raden säger vilken nivå som gick över, i ett smalt fönster som "nivå 6 över".
-
-**Capabilities:** inga.
-
-**Gränser:** dockorna är inte figurer i ett spel. De går inte att styra, träffar inte varandra
-och har ingen kollision; armar och ben går genom varandra när ytorna sorteras fel, vilket syns
-där två delar korsas. Ordningen är per yta efter mittens avstånd, utan z-buffert, så en yta som
-skär en annan ritas helt framför eller helt bakom. Golvet är en matta med kanter, mindre än
-cirkeln ögat går runt på, så att inget hörn hamnar bakom ögat; med ögat vridet syns dess hörn.
-
-## Hopp med sprites (`hoppsprite`)
-
-**Visar:** sprites (ABI 1.1, `dl_sprite`, SPEC bilaga D) i ett riktigt spel. Sidan är en kopia
-av Hopp där roboten, fienderna, mynten och hjärtana ritas som sprites i stället för som fyllda
-`PATH`-ytor. Allt annat är Hopps: banorna, fysiken, kameran, öarna, havet, träden, flaggorna,
-fyren, nivåerna, raden nederst och topplistan, som sparas under en egen nyckel. Hopp själv är
-orörd.
-
-**Bilderna** är Hopps egna kroppar. Skriptet `modules/hoppsprite/res/generate.py` bygger dem av
-samma lådor i samma färger och ljus och ritar dem en gång till tre ark som utkastet listar som
-resurs 1–3:
-
-- `figur.png`: roboten från åtta håll, ett åttondels varv i taget, i sex lägen (stilla, fyra steg
-  i ett språng, i luften). Varje håll är ritat för sig, så att ljuset faller på den som i Hopp,
-  och sett så brant som kameran ser figuren.
-- `fiender.png`: den som går i fyra steg, den med taggar, den som flyger i fyra vingslag, alla
-  tittande åt höger och skuggade per sida som Hopp skuggar sina lådor. Åt vänster är speglat;
-  de syns bara framifrån, så ljuset blir detsamma.
-- `ting.png`: myntet i åtta steg av ett halvt varv, och hjärtat.
-
-En enhet av världen är 72 pixlar i arken. Sidan väljer ruta efter hur saken vänder sig och vilket
-steg den är i (`sprites.rs`), och lägger den där saken står, så stor som en enhet är där
-(`actors.rs`). Landar roboten blir den lika mycket lägre som i Hopp, där bara kroppen krymper;
-här trycks hela bilden ihop till den höjden. Träffad blinkar den.
-
-**Vad det kostar:** en sprite är 28 byte i listan, och sidan räknar den till 624 bränsle med sitt
-eget arbete, där Hopps robot var ett tjugotal ytor. Sidan räknar själv ut vad en bild kostar, som Hopp, och
-`spec_5_3_3_hoppsprite_keeps_the_budget_through_a_run` håller räkningen mot runtimen i samma
-körningar och med samma gränser som för Hopp: som mest 1,6 hundradelar av budgeten under och 4,2
-över. Den dyraste bilden i de körningarna är 3,1 M bränsle (39 %).
-
-**Skillnader mot Hopp:** sprites har ingen dimma, så ett mynt långt bort lyser lika klart som ett
-nära. Nivåerna ändrar inte figurerna: de är samma bild på varje nivå, där Hopp ritade dem enklare
-på låga nivåer och långt bort. Glöden kring mynt och hjärtan på nivå 4 och 5, antennens puls och
-ögon som blinkar finns inte, och ryggens lampa lyser men slår inte; det skulle vara fler bilder.
-Sett snett från sidan av kameran är en sprite platt, där Hopps lådor vrider sig med perspektivet.
-Arken är ritade för ungefär skala 1: i ett fönster med skala 2 förstoras de omkring två och en
-halv gång, och kanterna blir trappsteg.
-
-**Används:** som Hopp. Sidan kräver en klient med ABI 1.1 (v0.4.0 eller senare) och finns på den
-publika sajten; lokalt går den att köra som de andra, och provbygget för Windows
-(`windows-prov.yml`) har den med en egen `.cmd`.
-
-**Capabilities:** `storage` (512 KB) för topplistan, under nyckeln `hoppsprite`.
-
-**Fall:** Hopps sexton med samma händelser, och de som spelar en bana är samma bots spel.
-
 ## Hopp 3D (`hopp3d`)
 
 **Visar:** 3D-lagret (ABI 1.1, `m3_model`, `dl_scene` och `dl_mesh`, SPEC bilaga D) i ett riktigt
@@ -522,195 +331,6 @@ cargo run -p vy-cli -- render target/wasm/hopp3d.wasm --out hopp3d.png --size 80
 
 **Fall:** fyra. De två fotolägena, kortet före start när banan är byggd, och Hopps två hopp över
 till första plattformen med myntet.
-
-## Tassar (`tassar`)
-
-Ett samarbetsspel för två vid samma tangentbord, ritat genom 3D-lagret (ABI 1.1, SPEC bilaga D).
-Två hundar går på bakbenen genom femton hinderbanor som ingen av dem klarar ensam. Från bana 6
-bor det någon i banorna, och den sista har en boss. Sidan begär ingenting och sparar ingenting:
-bästa tiderna lever så länge sidan är öppen.
-
-| | Springa | Hoppa |
-| --- | --- | --- |
-| **Kex**, ljus med orange halsduk | W, A, S, D | mellanslag |
-| **Lakrits**, mörk med blå halsduk | piltangenterna | höger Ctrl |
-
-Esc är paus, R tar båda till senaste mötesplatsen, och före start väljer vänster och höger pil
-(eller A och D) bana. Hoppet blir högre ju längre tangenten hålls.
-
-**På servern.** Tassar ligger på den publika servern, `vy://www.vyber.se/tassar`,
-och öppnas med v0.4.0 eller senare. Ägaren lade den där den 4 december 2026, före frysningen av
-ABI 1.1, för att prova den som en sida hämtas på riktigt (`docs/notes/tassar-pa-servern.md`);
-sedan v0.4.0 ligger alla sidor för 1.1 där. En äldre klient (v0.3.x) kör ingenting av sidan: den
-avvisar modulen för importerna den inte har (SPEC-5.2) och visar sidans reservtext, som säger att
-sidan kräver ABI 1.1.
-
-**Det två gör för varandra:**
-
-- **Knappar i marken.** En knapp är på medan en hund står på den. Knappen och det den styr har
-  samma färg, och knappen lyser i den färgen i alla ljus. En bro åker ut, en hiss går upp, en
-  flotte går över eller dammsugarna stannar.
-- **Dubbelknappar** (rosa) vill ha en hund var samtidigt, och det de öppnar står sedan kvar.
-- **Tidsknappen** i hamnen håller vindbryggan nere 1,6 sekunder efter att den släppts, och
-  blinkar medan tiden går.
-- **Kompisens huvud** går att stå på, och den som står där följer med dit den andra går. Ett
-  hopp når 1,7 och en hund tar sig ensam upp på en kant som är 2,0. Kanterna för två är 2,6.
-- **Golv i en hunds färg** bär bara den hunden. Den andra faller igenom, men kan åka på huvudet.
-- **Språngbrädan och gejsern** skjuter upp den som står på dem när den andra trampar på knappen.
-- **Dammsugarna** i huset skickar den som rör dem till mötesplatsen. En knapp stannar dem, och
-  då går de att hoppa upp på.
-- **Rullbanden** i fabriken går fortare än en hund springer, och den som lämnar ett band som
-  går, med ett hopp eller över kanten, tar bandets fart med sig. Det första står still medan någon står på dess knapp. De sista två
-  har en rosa knapp var: den hålls bara av den som springer på stället.
-
-**De som bor i banorna** (från bana 6). En regel för alla: den som nuddar en från sidan är
-tillbaka på mötesplatsen, och den som kommer ner på en uppifrån har tagit den och studsar upp
-igen. Den som är tagen är borta resten av banan.
-
-- **De små** går fram och tillbaka (igelkottar, krabbor, hönor, mullvadar, sälungar), eller
-  sover, ofta på en knapp som behövs. Den som sover på en knapp täcker hela knappen: ingen
-  står på den bredvid.
-- **Jagarna** (måsen, gässen, rävarna, stationskatten, sorteraren) springer mot den som kommer
-  in på deras gård, men aldrig utanför den. Den som står på en knapp i gården kan inte fly.
-- **De höga** (fågelskrämman, stentrollet, snögubben) är 2,3 höga. Ett hopp når 1,7, och en
-  studs från en liten når 1,8: de höga tar man från kompisens huvud. Var och en står i en port
-  som inte lämnar plats för en hund bredvid, mellan höbalar, berg eller isblock.
-- **Hatt i en hunds färg** betyder att bara den hunden kan ta den. Den andra studsar bara. Det
-  avgör ofta vem som måste gå först.
-
-**Bossen**, Storsugaren i bana 15, är dammsugarnas storebror och tål tre träffar. Den kör rakt
-på den hund som står på dess golv; på balkongen och längs väggarna når den ingen. En träff är
-att komma ner på knappen på dess tak, 2,6 upp, alltså från kompisens huvud, medan den är yr.
-
-1. En hund håller en knapp vid väggen så att en spärr åker upp ur golvet, den andra ställer sig
-   bakom spärren. Storsugaren kör in i den och är yr i nio sekunder. Spärren ska vara uppe
-   innan den börjar köra, och den som står på en spärr som är uppe är tillbaka på mötesplatsen.
-2. Samma sak med spärren på andra sidan (den första är trasig). Knappen på taket är nu blå:
-   Lakrits ska vara överst. Två små släpps ut på golvet.
-3. Båda spärrarna är trasiga. En hund på var rosa knapp bryter strömmen, som är borta i tolv
-   sekunder efter att knapparna släppts. Knappen på taket är orange: Kex överst.
-
-Efter den tredje träffen släpper den bron till kojan.
-
-Ingen åker ut. Den som ramlar kommer ner på senaste mötesplatsen, mattan där båda har varit
-samtidigt; den som åker på den andras huvud räknas som där. Banan är klar när båda är på mattan
-framför kojan. Ett koppel håller hundarna inom 18 enheter från varandra, så att det enda ögat
-rymmer båda; ögat backar när de går isär. En hiss som kommer ner på en hund stannar på dess
-huvud och väntar.
-
-**De femton platserna** ligger på marken, var och en med sitt ljus och sina färger
-(`modules/tassar/src/course.rs`, `course/more.rs`, `scenery.rs`):
-
-| | Plats | Det nya där |
-| --- | --- | --- |
-| 1 | Trädgården, dag | bäck att hoppa, damm med bro som en knapp håller ut, terrass via kompisens huvud och hiss, dubbelknappar |
-| 2 | Hamnen, kväll | flotte som den ena skickar över åt den andra, språngbräda upp på kajen, vindbrygga på tid |
-| 3 | Huset, lampljus | gång där tre dammsugare städar tills en knapp stannar dem, vägen över möblerna, en låda som trappsteg, diskho, och en spis som är på |
-| 4 | Taken, natt | ljusbroar som bara bär den ena, sedan en väg var till var sitt tak där var och en håller ut den andras bro |
-| 5 | Fjället, snö | allt en gång till: issteg, en bro i var färg med byte på klippan emellan, linbana, gejser |
-| 6 | Parken, dag | igelkottar; två som sover på brons knappar, en i var hatt; gungbräda upp till trädkojan |
-| 7 | Stranden, dag | luftmadrass som bara bär Kex, och en krabba där den landar för den som åker att hoppa ner på; klippa med krabba på; mås vid flottens knapp |
-| 8 | Bondgården, kväll | gäss vid brons knappar, den bortre i blå hatt så att Lakrits går först; fågelskrämma mellan höbalarna; vagn; en knapp uppe på höet |
-| 9 | Tivolit, natt | radiobilar som inte stannar; en ljusbro var med en ö emellan där någon i den andras hatt går; kanon upp på scenen |
-| 10 | Skogen, skymning | en stock var till en glänta var, där någon i den andras hatt sover på knappen; gläntorna ligger längre isär än ett hopp; två rävar vid de sista knapparna |
-| 11 | Gruvan, lampor | hiss med en knapp nere och en uppe; vagn över det som glöder, och ett stentroll där den stannar |
-| 12 | Vinterviken, snö | isflak som går av sig självt; snögubbe i en port av isblock på den smala isen; sälungar i hatt på de rosa knapparna |
-| 13 | Stationen, natt | trallor att passera bakom; godsvagnar tvärs över spåret som rullar isär medan en gul knapp hålls, en knapp på var perrong; stationskatten vid den turkosa knappen, vars vagnar står isär 2,6 sekunder efter att den släppts |
-| 14 | Fabriken, lampljus | band åt fel håll tills en knapp stannar det, och en sorterare i orange hatt så att Kex går först; band i sidled; två band att springa på stället på |
-| 15 | Verkstaden, lampljus | bossen |
-
-Det här kräver inte två: vindbryggan, linbanan, de två vägarna på taken, radiobilarna,
-trallorna och de sista godsvagnarna på stationen (den som höll knappen hinner igenom själv), och
-banden i sidled. De små och jagarna utan hatt kan en hund ta ensam. Varje bana har minst ett
-hinder som är byggt för två; vilka av dem testerna håller står under Testerna.
-
-**Spelet** går i steg om 4 ms oavsett vad bildrutorna tar, så samma tangenter ger samma spel
-(`world.rs`). Världen är lådor längs axlarna: block, det som rör sig, och den andra hundens huvud.
-
-**Modellerna** räknar sidan fram själv, utan bilder: lådor i band och rutor, rundade lådor,
-skivor och koner med färg i hörnen. En bildruta som bygger tar nästa modell tills den har byggt
-2 000 hörn, och ingen modell har fler än 2 500, så en bildruta bygger under 4 500. Trädgården med
-hundarna är byggd på 17 bildrutor, de andra banorna på 4–10. En bildruta ritar 44–78 `MESH` med
-17 000–43 000 trianglar.
-
-**Modulen är byggd för storlek** (`opt-level = "s"`). Med femton banor var den 276 189 byte
-byggd för fart, och vad en träff i kompileringscachen kostar växer med modulen (SPEC-13.1.4):
-byggd för storlek är den 191 033 byte (186 KB), mot 188 316 med fem banor. Det kostar bränsle,
-se tabellen, och ingenting i bilderna eller i spelet: samma tangenter ger samma spel.
-
-**Budgeten.** `spec_5_3_3_tassar_is_played_through_within_the_budget` spelar varje bana från
-start till kortet vid kojan i den byggda modulen, i 1280 × 800, med tangenterna i
-`modules/tassar/ways/`. `spec_5_3_3_tassar_keeps_the_budget_on_every_course` kör alla banor i
-1280 × 800, och var tredje och den sista också i 640 × 400 och 3440 × 1440.
-
-| | Av budgeten |
-| --- | --- |
-| Dyraste bildruta som bygger | 70 % (5,6 M bränsle, gruvan) |
-| En bildruta i spel | 4–7 % (0,33–0,59 M) |
-| Dyraste bild för rasteriseringen (SPEC-D.4.1) | 72 % (stationen) |
-
-Lagret debiteras efter rutan kring varje triangel, i fönstret och i skuggkartan. En lång smal
-triangel som ligger snett har en ruta många gånger sin egen yta. Därför är långa väggar delade i
-längder om tre enheter, och häckar, rummets väggar och det som går djupt ner kastar ingen skugga.
-På en dator utan grafikkort är världen för tung för processorn, och fönstret visar sidan utan den
-(SPEC-11.3.4), som för Hopp 3D.
-
-**Höger Ctrl är sidans tangent.** I `vy-shell` stänger höger Ctrl ensam av skalets egna
-kommandon medan sidan har tangentbordet: flikar, adressfält, sök, zoom och markera allt. Annars
-hade Ctrl+W stängt fliken när den ena hoppar och den andra springer framåt. Kopiera, klipp ut och
-klistra in fungerar med vilken Ctrl som helst (SPEC-8.2.4). Vänster Ctrl, båda tillsammans och
-höger Ctrl i adressfältet, sökfältet eller ett textfält på sidan fungerar som förut
-(`the_right_ctrl_key_alone_is_the_pages`).
-
-**Testerna** (`modules/tassar/src/tests.rs`) spelar varje bana med två styrda spelare som kan
-vägen (`bot.rs`), i världen och genom sidan med tangenterna, fram till kortet "Framme!".
-Tangenterna de trycker ligger i `ways/`, och `vy-cli` spelar upp dem mot den byggda modulen: den
-kommer fram med samma tid och samma ben, i wasm som på maskinen som skrev ner dem.
-
-- **En ensam hund** hoppar ett gap på 4,6 och tar en kant på 2,0, mätt i spelet. Varje bro som
-  en knapp håller ut, varje golv för en och varje hiss är till för mer än så.
-- **Ingenting ligger ute** innan dess knapp hålls, och flotten hinner hem före den som skickade
-  den.
-- **Kojan och mötesplatserna** vill ha båda.
-- **Varje knapp syns** från ögat när den behövs, och ingenstans där en hund kan stå är en grop
-  som gömmer den.
-- **De som bor i banorna:** från sidan börjar hunden om, uppifrån är den tagen och hunden
-  studsar; en i hatt tas bara av sin hund; en ensam hund tar aldrig en hög, från något hopp, och
-  en studs når inte upp; en jagare lämnar inte sin gård.
-- **Hattarna** sitter på dem som raderna nederst säger, i varje bana. Knappen någon i hatt
-  sover på trycks inte av den andra hunden, var på knappen den än ställs och från vilket håll
-  den än går in (sju knappar, 1 089 platser var).
-- **Banden:** en ensam hund kommer inte upp för bandet som går: inte springande, inte
-  hoppande, inte genom att kliva av bandets kant och hoppa innan fallet, och inte längs kanten,
-  av och på igen med tangentbyten varje bildruta (120 inställningar av det receptet). Testerna
-  är uppräknade försök, inte bevis.
-- **De höga kommer ingen förbi ensam:** från varje plats framför fågelskrämman, stentrollet och
-  snögubben går en hund rakt fram, hoppar, och hoppar ut runt portens utsida och in igen, och
-  kommer aldrig förbi.
-- **En vägg vid markens kant går inte att hänga på.** Den som hoppar ut förbi höbalarnas ände
-  och trycker sig in mot deras utsida faller. Före rättelsen hängde hunden kvar där och gick
-  längs väggen: ett steg upp på 0,3 togs också när väggen genast knuffade av hunden igen.
-  Regeln är densamma åt alla fyra håll, och ett steg på 0,3 med plats att stå på tas som förut.
-- **Där en granskning kom igenom ensam** (0043): skogens gläntor ligger längre isär än något
-  hopp från kanten, längs hela gläntan; stationens godsvagnar går inte att hoppa över, gå runt
-  längs perrongkanten, hoppa runt (de når 2 utanför kanten) eller hinna igenom för den som höll
-  knappen, och de stänger om den som står kvar emellan.
-- **Raderna säger vem som går först** innan någon har gått: vid flotten, bron och bandet
-  nämner raden den hund vars hatt väntar på andra sidan.
-- **Bossen:** utan spärr kör den in i väggen och hem igen; en ensam hund kommer aldrig upp på
-  den, från golvet eller från kanten vid väggen; yr vaknar den igen och inget är trasigt; den
-  andra knappen är Lakrits; de små sover till första träffen; bron till kojan ligger inne till
-  den tredje.
-- **Bossens spärrar:** en spärr stoppar den bara om den var helt uppe innan den började köra,
-  den här gången; den som står på en spärrs plats när den kommer upp börjar om utan att lyftas;
-  yr är den i nio sekunder; en spärr som gett en träff är trasig och
-  kommer inte upp igen; knappen på taket räknas bara medan den är yr; den andra är Lakrits och
-  den tredje Kex, också när den andra hunden står bredvid; på väg hem är den farlig; den som
-  står på kanten lämnar den; strömmen bryts först efter två träffar och är borta i tolv
-  sekunder.
-- **Övrigt:** ledningarna gör det de säger, ett färgat golv bär bara sin hund, en dammsugare är
-  farlig tills den är stannad, kopplet håller, varje tangent styr sin hund och ingen annan, och
-  varje bana byggs och ritas utan att något nekas.
 
 ## Arena (`arena`)
 
@@ -1475,164 +1095,6 @@ granaterna, zonspelet och menyerna känns med en riktig mus över ett riktigt n�
 bottarnas nivåer är lagom för en människa: balansen mellan anfall och försvar är mätt mellan
 bottar, inte mellan människor. Sidans tester kör den mot reglerna genom ett låtsasnät, och
 konformansfallen visar stillbilder; ägaren har spelat versionen före, med ljud, i ett provbygge.
-
-## Däcket (`dacket`)
-
-Referensscenen för 3D-lagrets studiografik (`docs/3d-lager/studio/README.md`): ett tecknat
-skeppsdäck vid en kaj i solnedgång, där en svärdsman och en magiker slåss och en pirat anfaller,
-medan kaptenen ropar vid rodret och en matros halar vid masten. Sidan kräver ABI 1.9
-(SPEC bilaga L, under arbete), och ingen sådan klient är släppt än; den ligger inte på den publika
-servern.
-
-- **Ritstilen.** Lagret ritas som en teckning (`TOON`, SPEC bilaga L.6): två toner av solens ljus,
-  en violett skuggsida, himlens ljus till största delen platt och tuschlinjer där djupet hoppar
-  eller ytan viker sig.
-- **Skärpedjupet.** Ögat står lågt bakom svärdsmannen och ser längs däcket mot solen, och lagret
-  ritas som genom en lins (`FOCUS`, SPEC bilaga L.8): skarpt där striden är, fem meter bort och
-  tre och en halv meter åt varje håll, och sedan mjukare över fjorton meter, så att kajen, husen
-  och himlen blir en bakgrund. Det skarpa smetas inte ut över det mjuka bakom det.
-- **Kantljuset.** Solen står lågt bakom det ögat ser, och figurernas bilder har en `RIM` (SPEC
-  bilaga L.10): en ljus kant i solens färg där en figur vänder sig bort från ögat. Däcket och
-  sakerna har ingen, så att däcket långt bort inte lyser.
-- **Diset** ligger lågt (`AIR`, SPEC bilaga L.12): som scenen säger upp till en halv meter över
-  vattnet och en del av 1/e tunnare för var tionde meter uppåt, så att den målade himlen har sina
-  färger över det.
-- **Sakerna** ritas en del i taget med alla platser den står på (`MANY`, SPEC bilaga L.16): en
-  opkod för tunnornas delar med alla nitton tunnor, på däck och i grupper längs kajen, och
-  likaså för lådorna och resten.
-- **Lyktornas glas** lyser i sin egen färg (`MATTER`, SPEC bilaga L.18): kartan `lykta-sken.png`,
-  gjord ur lyktans egen bild, säger var: dess ljusa varma rutor.
-- **Skuggor långt bort**: husen och kajen får sina skuggor ur en andra, större skuggkarta (`FAR`,
-  SPEC bilaga L.24), medan scenens egen ger skarpa skuggor kring däcket.
-- **Seglet** står mellan ögat och solen, och solen lyser genom duken (`SHEER`, SPEC bilaga L.26):
-  dess normal pekar mot ögat, så att det är baksidan som får solen, varm och ljus. Titeln har en
-  mörk, genomskinlig platta under sig, så att den syns mot det ljusa seglet.
-- **Molnens skuggor** driver över däcket och kajen (`CLOUDS`, SPEC bilaga L.30): `moln.png`, räknad av
-  `res/bilder.py`, flyttas med sidans tid och tar som mest hälften av solen.
-- **Havet speglar** skeppet, båten, kajen och staden (`MIRROR`, SPEC bilaga L.22): lagret ritas en
-  gång till sett genom havets plan, och vattnet läser den bilden flyttad lite av sina vågor.
-- **Vanten** är ett nät av rep från relingen upp mot masten, en platta på var sida med bilden
-  `vant.png` urklippt efter sin alfa (`CUT`, SPEC bilaga L.20): repen finns, och mellan dem syns
-  seglet och himlen, och nätets skugga faller på däcket.
-- **Havet** är vatten (`WATER`, SPEC bilaga L.14): fyra vågor vid sidans tid ger varje punkt en
-  normal, och ytan speglar himlen och solen, som glittrar mot ögat.
-- **Figurerna**, fem, är tecknade, med skelett om 24 leder och var sitt klipp ("Hugg", "Kast",
-  "Ropa", "Dra", "Anfall"). De är gjorda med AI-modeller för bild och för bild till 3D och ligger
-  som glTF 2.0 i sidans katalog (`res/*.glb`, `res/FIGURER.md`), hämtade med `vy-dev import` till
-  `res/*.vyt` och de målade bilderna `res/*-0.png`. Sidan tar tillgångarna med `include_bytes!`,
-  läser en figur per frame, laddar upp en del per frame, räknar posen ur klippet vid bildens tid
-  (`vy_sdk::asset`), och klienten böjer figurerna (`BEND`).
-- **Sakerna** (`src/ting.rs`): tunnor, lådor, lyktor, rephögar, rodret, två kanoner, en fiskebåt
-  och fyren, gjorda och hämtade på samma sätt, utan skelett. De står stilla, så sidan räknar deras
-  meshar en gång. Testerna `dackets_figures_are_what_the_import_makes` och
-  `dackets_things_are_what_the_import_makes` i `vy-dev` håller filerna till det importen gör av
-  `.glb`-filerna.
-- **Världen** bygger sidan själv, en del per frame: däcket, sidorna, masten, seglet, repen och
-  lyktornas stolpar; havet; kajen och husen och ett skepp i diset; himlen. Ytornas bilder
-  (`plankor.png`, `tra.png`, `segel.png`, `sten.png`, `kaj.png`), husens fasader
-  (`fasad-korsvirke.png`, `fasad-tra.png`) och himlen (`himmel.png`) är målade i samma stil som
-  figurerna; `gnista.png` och `band.png` för gnistor och band ritas av `res/bilder.py`.
-- **Elden** är glas som lägger till sitt ljus, eldklotet och det blå i magikerns händer, med
-  punktljus. Gnistorna efter klotet och där det slår ned, röken, klotets strimma, bågen efter
-  svärdet och lyktornas sken är `SPARKS` och `TRAIL` (ABI 1.9, SPEC bilaga L.4): sidan säger var
-  varje gnista och punkt är, ur ett frö och framens tid, och klienten gör kvadraterna och banden
-  vända mot ögat.
-- **Tiden** är framens egen, 16 ms i taget från den första framen med scenen, den 35:e, så samma
-  frame är samma bild. Sidan tar ingen input.
-
-Fallen: `dacket-1280x800@1` (hugget mitt i slaget, eldklotet på väg) och
-`dacket-800x600@1-small` (elden har slagit ned).
-
-## Djupet (`djupet`)
-
-En bosstrid att spela i samma studiografik som Däcket: en svärdsman mot en jättekrabba på ett sjunket
-skeppsdäck, i en valvsal under havet. Sidan kräver ABI 1.9 (SPEC bilaga L, under arbete), och ingen
-sådan klient är släppt än; den ligger inte på den publika servern.
-
-- **Att spela.** WASD eller pilarna går, J eller vänster musknapp slår (två gånger för en kombo),
-  mellanslag eller höger musknapp rullar undan, E kallar på valen när slagen har fyllt mätaren, och
-  Enter börjar. Slag och rullningar tar av orken, som kommer tillbaka av sig själv.
-- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget: samma tangenter ger samma strid.
-  Krabban har fem slag: en klo ned där han står, båda klorna i en båge, en rusning, ett hopp med en våg
-  över hela däcket och, när halva dess liv är borta, ett vrål som gör den snabbare. Varje slag har en
-  varning, ett ögonblick då det tar och en stund efteråt då krabban är öppen, och inget slag kommer två
-  gånger i rad. Mitt i en rullning träffar ingenting. Testerna spelar striden: den som står still
-  förlorar, och den som gör rätt vinner på en dryg minut.
-- **Varningarna** är rött på däcket (`GLASS`), en ring, en solfjäder, ett stråk eller ringar som går
-  ut, som fylls medan slaget närmar sig (`src/fx.rs`).
-- **Figurerna** (`src/figures.rs`, med `vy_sdk::figure`): svärdsmannen har klipp, och sidan går från det ena till det andra
-  genom att blanda poserna. Krabban och valen har skelett men inga klipp: sidan räknar ledernas vridning
-  ur vad striden säger att de gör, så att varje slag syns i kroppen lika länge som det varnar.
-  Klienten böjer dem (`BEND`).
-- **Vattnet** är diset, solens ljus brutet till ett nät av vågorna ovanför (`CLOUDS` med `ljus.png`,
-  som driver med sidans tid), strålar genom takets hål, bubblor i strängar och tång som vajar (`WIND`).
-- **Salen** är ett enda valv, ritat 21 gånger med `MANY` i två ringar runt däcket, den yttre med en
-  grövre variant ur samma fil (`vy-dev import --triangles`), med en målad sal långt bort. Sakerna på däcket är Däckets, ur dess katalog.
-- **Ögat** följer svärdsmannen snett bakifrån med krabban framför sig, svänger fort när krabban har
-  rusat förbi honom och skakar när något tungt slår ned.
-- **Ljuden och musiken** (`src/sound.rs`) räknar sidan själv medan salen byggs, några tusen sampel per
-  frame. Musiken är enstaka toner som spelas när deras tid kommer, med trummor medan de slåss och
-  snabbare när krabban är arg.
-
-Fallen: `djupet-1280x800@1` (valen sprutar vatten på krabban), `djupet-800x600@1-start` (före striden)
-och `djupet-800x600@1-small` (krabban varnar för sin rusning). GL-testet i `vy-shell`
-(`draws_the_studio_pages`) ritar Däcket, Djupet, Hamnen och Ängen med grafikkortets väg och håller dem
-till referensen.
-
-## Hamnen (`hamnen`)
-
-En trängsel att slåss mot, i samma studiografik: svärdsmannen på en kaj i solnedgång mot 140
-skuggvarelser som reser sig i vågor, upp till 44 på en gång. Sidan kräver ABI 1.9 (SPEC bilaga L, under
-arbete) och ligger inte på den publika servern.
-
-- **Att spela.** WASD eller pilarna går, J eller vänster musknapp slår, mellanslag eller höger musknapp
-  rullar undan, E släpper ljuset när mätaren är full och Enter börjar. Svärdet träffar alla i sin båge.
-- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget. Alla närmar sig, men bara en till
-  fyra får slå på samma gång; de andra håller en ring runt honom och står inte i varandra. Den som ska
-  slå stannar först, och marken framför den fylls med rött. Var nionde är en stor skugga
-  som tål mer. Testerna spelar striden: den som står still förlorar, och den som gör rätt röjer kajen.
-- **Trängseln** (`src/figures.rs`, med `vy_sdk::figure::Crowd`). Alla är en modell på 2 500 trianglar
-  (`vy-dev import --triangles 2500`). De som springer delar på sex poser och de som väntar på fem, så
-  bara den som slår, träffas eller faller kostar en egen pose. En full kaj tar runt två tredjedelar av
-  vad en frame får kosta.
-- **Hamnen** (`src/world.rs`): hus på båda sidor, marknadsstånd, tunnor och lådor, båtar och en fyr
-  ritade med `MANY`, ett luftskepp som far förbi, flaggspel där varje flagga svänger för sig, molnens
-  skuggor över stenarna (`CLOUDS`), husens skuggor från en egen karta (`FAR`) och ett hav som
-  speglar alltihop (`WATER`, `MIRROR`).
-- **Ögat** ser alltid ut över havet, lagom högt för att se över hopen, och följer honom.
-- **Ljuden och musiken** är Djupets (`modules/djupet/src/synth.rs`).
-
-Fallen: `hamnen-1280x800@1` (ljuset når skuggorna runt honom), `hamnen-800x600@1-start` (före striden)
-och `hamnen-800x600@1-small` (bågen tar tre på en gång).
-
-## Ängen (`angen`)
-
-En vid värld att röra sig i, i samma studiografik: svärdsmannen och hans björn på en blomsteräng i
-morgonljus, mot tre taggrötter som gjort ängen runt sig vissen. Sidan kräver ABI 1.9 (SPEC bilaga L,
-under arbete) och ligger inte på den publika servern.
-
-- **Att spela.** WASD eller pilarna går dit ögat ser, J eller vänster musknapp slår, mellanslag eller
-  höger musknapp rullar undan, E får björnen att rusa när mätaren är full och Enter börjar.
-- **Reglerna** (`src/sim.rs`) är utan bild och tar ett steg i taget. En rot i taget är målet. Den vaknar
-  när han kommer nära: skuggor reser sig runt den, en till tre får slå på samma gång, och den skjuter
-  upp taggar där marken blivit röd, en av dem där han står. En rot tål ett drygt tiotal hugg. När den faller går
-  dess skuggor med den och han får liv tillbaka. Testerna spelar striden, som i Hamnen.
-- **Björnen** går bredvid honom på vägen till målet, slår själv det som kommer för nära och rusar rakt
-  igenom när han kallar, mot roten om den är nära. Hans rörelser är svärdsmannens och skuggans, flyttade
-  till björnens skelett, och en egen (`res/FIGURER.md`).
-- **Gräset** (`src/world.rs`) är fyra slags tuvor på 1,8 m, var och en omkring hundra strån med eller
-  utan blommor, ritade med `MANY` bara där ögat ser och ut till 38 m. De svajar (`WIND`) och har inga
-  tuschlinjer av sin egen (SPEC-L.17.2). Var tuva har sin höjd, sin färg och sitt slags blommor efter
-  sin plats, så att fälten hänger ihop.
-- **Det vissna.** `Fight::withered` säger hur vissen ängen är på en plats: tuvorna blir låga och bruna
-  utan blommor. När en rot är borta går en våg ut från den, och gräset reser sig och blommar bakom den.
-- **Figurerna och träden** ligger som filer i paketet bredvid modulen och läses en per frame med
-  `vy_sdk::res` (`res_read`, SPEC bilaga L.32). Så ryms ett större spel: modulen får vara 8 MB, filerna 128 tillsammans.
-- **Runt om** står skogen i två avstånd ur samma fil, den bortre så grov som dess sömmar tillåter, ett
-  gammalt träd i fjärran, kullar, molnens skuggor (`CLOUDS`) och en målad dal med berg.
-
-Fallen: `angen-1280x800@1` (den första roten går sönder), `angen-800x600@1-start` (före striden) och
-`angen-800x600@1-small` (de springer mot roten genom blommorna).
 
 ## Ljud i rymden (`ljud`)
 

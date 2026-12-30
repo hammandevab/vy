@@ -64,8 +64,7 @@ Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). F
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
 veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
 repots `modules/`, på den commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på (på
-`main` kan en sida kräva en ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
-vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
+`main` kan en sida kräva en ABI som ingen släppt klient kör): `kulle` (det lilla spel som `vy-dev new --game` ger) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
 

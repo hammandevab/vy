@@ -190,9 +190,55 @@ fn run(
     Ok(package)
 }
 
+/// Whether the Rust at `sysroot` can build a page.
+fn has_wasm(sysroot: &Path) -> bool {
+    sysroot.join("lib/rustlib").join(WASM_TARGET).is_dir()
+}
+
+/// Sees to it that the Rust the project is built with has the target pages
+/// are built for, which a new installation has not: `rustup` fetches it,
+/// once. Without that the first build stops at "can't find crate for
+/// `core`", which says nothing to who has not seen it before.
+fn wasm_is_there(project: &Project, log: &mut Log<'_>) -> Result<()> {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let asked = Command::new(rustc)
+        .args(["--print", "sysroot"])
+        .current_dir(&project.dir)
+        .output();
+    let Ok(asked) = asked else {
+        bail!("there is no Rust here (no rustc on PATH). Install it from https://rustup.rs, open a new terminal and build again; or let the site build the page: vy-dev build --remote");
+    };
+    let sysroot = PathBuf::from(String::from_utf8_lossy(&asked.stdout).trim());
+    if !asked.status.success() || has_wasm(&sysroot) {
+        // What is wrong with it cargo says better.
+        return Ok(());
+    }
+    log.line(&format!(
+        "$ rustup target add {WASM_TARGET}   (once: Rust lacks the target pages are built for)"
+    ));
+    let added = Command::new("rustup")
+        .args(["target", "add", WASM_TARGET])
+        .current_dir(&project.dir)
+        .stdin(Stdio::null())
+        .output();
+    match added {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => {
+            for line in String::from_utf8_lossy(&o.stderr).lines() {
+                log.line(line);
+            }
+            bail!("rustup could not add {WASM_TARGET}; run `rustup target add {WASM_TARGET}` yourself and build again")
+        }
+        Err(_) => bail!(
+            "this Rust has no {WASM_TARGET} and there is no rustup to add it with: install Rust from https://rustup.rs"
+        ),
+    }
+}
+
 /// `cargo build` for wasm32 with `args`, its output in the log; the module
 /// of the crate whose library is `lib`.
 fn cargo_wasm(project: &Project, args: &[&str], lib: &str, log: &mut Log<'_>) -> Result<PathBuf> {
+    wasm_is_there(project, log)?;
     // Diagnostics and progress are rendered on stderr (the log); stdout
     // carries the JSON messages that name the artifact, so the module is
     // found wherever the target directory is.
@@ -423,6 +469,16 @@ pub fn summary(outcome: &BuildOutcome) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_rust_without_the_target_is_told_from_one_with_it() {
+        let dir = std::env::temp_dir().join(format!("vy-dev-sysroot-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("lib/rustlib/x86_64-unknown-linux-gnu")).unwrap();
+        assert!(!has_wasm(&dir));
+        std::fs::create_dir_all(dir.join("lib/rustlib").join(WASM_TARGET)).unwrap();
+        assert!(has_wasm(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn log_keeps_the_tail() {

@@ -57,7 +57,7 @@ if (!chromePath) {
 }
 // The served viewer alone needs only its site's pages (served.mjs).
 // W4, stage B: Arena with its room module (tools/build_modules.sh arena).
-const servedPages = ['hopp', 'document', 'chat', 'hopp3d', 'tassar', 'arena'];
+const servedPages = ['hopp', 'document', 'chat', 'hopp3d', 'arena'];
 needBuilt(servedOnly ? servedPages : [...modules, 'arena', 'sprites', ...servedPages]);
 const list = servedOnly ? [] : cases(modules);
 // W1, "läsa hela paketet": the signed packages vy-proto's test wrote, and

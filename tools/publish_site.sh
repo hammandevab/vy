@@ -17,8 +17,7 @@
 # in order (SPEC-4.5.1) and the capabilities it requests; `vy-cli render` is
 # deterministic, so the PNG is the same on every machine (SPEC-11.3.1). A page
 # that builds its world over its first frames is drawn at a later one
-# (`preview_frames`): at the first, Tassar is two buttons over open water and
-# Hopp 3D a haze.
+# (`preview_frames`): at the first, Hopp 3D is a haze.
 #
 # conformance/manifests/studio.json is skipped: Studio is local-only. It talks
 # to the dev API of a running `vy-dev serve` on loopback, which `vy-dev` serves
@@ -34,8 +33,7 @@
 # with a test build of the client. A released client rejects such a page
 # before any of it runs and shows the page's fallback (SPEC-4.3.3,
 # SPEC-8.3.1). A name that is not a draft with an unreleased ABI is an error,
-# so a misspelt one does not publish a site without the page. Tassar was on
-# the public server this way before v0.4.0 (docs/notes/tassar-pa-servern.md).
+# so a misspelt one does not publish a site without the page.
 #
 # A page that talks to its own server (Arena, docs/multiplayer/README.md) is fitted to the
 # site: a page is not told where it was fetched from, so the origin in VY_SITE_ORIGIN
@@ -101,14 +99,11 @@ site_names() {
   set +f
 }
 
-# The frame a page's preview is taken at. Tassar has built its garden at
-# frame 17, and frame 24 is what its first conformance case draws
-# (conformance/cases.toml). Hopp 3D builds its first course over 571 frames
-# and then needs no more: 1000 is the most the render runs, as in the page's
-# conformance cases.
+# The frame a page's preview is taken at. Hopp 3D builds its first course over
+# 571 frames and then needs no more: 1000 is the most the render runs, as in the
+# page's conformance cases.
 preview_frames() {
   case "$1" in
-    tassar) echo 24 ;;
     hopp3d) echo 1000 ;;
     # Arena hands over a model a frame and asks for a room when it has all
     # seven: at frame 6 the arena is there, and the page has not yet been

@@ -77,7 +77,7 @@ export async function servedViewer({ send, evaluate }) {
     `${here}/_vy/room/rum/../../id/nonce`, `${here}/_vy/room/rum/join?x=1`, `${here}/_vy/room/rum/%6aoin`,
     'https://example.com/_vy/room/rum/join', `http://localhost:${port}/_vy/room/rum/join`, `${here}/hopp`,
   ];
-  const site = servedSite(['hopp', 'document', 'chat', 'hopp3d', 'tassar', 'arena'], [{
+  const site = servedSite(['hopp', 'document', 'chat', 'hopp3d', 'arena'], [{
     name: 'tangenter',
     draft: { ...hello, name: 'Tangenter', summary: 'W2: visar den senaste händelsen som streck.', memory_max: 2 },
     wasm: eventPage(),
@@ -170,7 +170,7 @@ export async function servedViewer({ send, evaluate }) {
   try {
     console.log(`W2 and W3, the served viewer: vy-serve at ${origin}`);
     const started = serve.said().match(/web view (\w+) under \/webb\/: (.*)/);
-    check(started?.[2] === 'arena, docs/intro, document, fingrar, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tassar, tryck, tumme',
+    check(started?.[2] === 'arena, docs/intro, document, fingrar, hopp, hopp3d, konto, kåk, las, minns, rum, sent, slump, tangenter, tryck, tumme',
       `vy-serve runs the web view for ${started?.[2]} (not chat: another site on the network; the 3D pages since W3; Arena and Rum, their own rooms, since W4)`);
 
     // ---- what vy-serve answers ------------------------------------------------
@@ -808,19 +808,19 @@ export async function servedViewer({ send, evaluate }) {
     }
     // How fast it runs here, for the log (no check: SwiftShader draws on
     // the CPU, and the machines differ): the frames before the photos, and
-    // Tassar's title drawn over and over.
+    // its title drawn over and over.
     const info = await evaluate(`({ frames: Number(document.getElementById('vy').dataset.frames ?? 0),
       drawMs: document.getElementById('vy').dataset.drawMs })`);
     console.log(`  info   Hopp 3D: the photos took ${((Date.now() - t3) / 1000).toFixed(0)} s, ${info.frames} frames; the drawing ${info.drawMs} ms a frame in the Worker (the middle of the last 30)`);
-    const st = await open('/webb/tassar');
+    const st = await open('/webb/hopp3d');
     const t0t = Date.now();
     await sleep(10000);
     const st1 = await state();
-    const tassarBy = await evaluate("document.getElementById('vy').dataset.drawnBy ?? null");
-    check(st1.state === 'running' && st1.frames > st.frames && tassarBy === 'gpu',
-      `/webb/tassar runs, ${st1.frames - st.frames} frames in 10 s, drawn by the ${tassarBy}`);
-    const tassarMs = await evaluate("document.getElementById('vy').dataset.drawMs ?? null");
-    console.log(`  info   Tassar at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${tassarMs} ms a frame in the Worker (the middle of the last 30)`);
+    const titleBy = await evaluate("document.getElementById('vy').dataset.drawnBy ?? null");
+    check(st1.state === 'running' && st1.frames > st.frames && titleBy === 'gpu',
+      `/webb/hopp3d runs, ${st1.frames - st.frames} frames in 10 s, drawn by the ${titleBy}`);
+    const titleMs = await evaluate("document.getElementById('vy').dataset.drawMs ?? null");
+    console.log(`  info   Hopp 3D at 1280x800 in this Chrome, WebGL 2 on ${await gpuOf()}: ${st1.state}, ${((st1.frames - st.frames) * 1000 / (Date.now() - t0t)).toFixed(1)} frames a second over 10 s, the drawing ${titleMs} ms a frame in the Worker (the middle of the last 30)`);
     console.log(`  info   W3's part of this test took ${((Date.now() - w3) / 1000).toFixed(0)} s`);
 
     // ---- W6: a gamepad drawn on a touch screen (SPEC-7.2.10) --------------------------
@@ -1031,7 +1031,7 @@ export async function servedViewer({ send, evaluate }) {
       const { frames } = await state();
       await key(`Digit${n}`, String(n), 48 + n, 'rawKeyDown');
       await key(`Digit${n}`, String(n), 48 + n, 'keyUp');
-      // The browser may still be drawing Tassar's last frames in software.
+      // The browser may still be drawing the last page's frames in software.
       await until((s) => s.frames > frames, 10000);
       await sleep(400);
       const c = await canvas();

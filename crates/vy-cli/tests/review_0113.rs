@@ -187,7 +187,6 @@ fn review_0113_the_start_files_set_what_they_say() {
         "Brev - person 1.cmd",
         "Brev - person 2.cmd",
         "Spela Arena via servern.cmd",
-        "Spela Tassar via servern.cmd",
     ] {
         let cmd = read(&format!("tools/windows_prov/{name}"));
         let (host, line) = opened(&cmd);

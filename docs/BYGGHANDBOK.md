@@ -64,8 +64,7 @@ Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). F
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
 veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
 repots `modules/`, på den commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på (på
-`main` kan en sida kräva en ABI som ingen släppt klient kör): `hopp3d` (ett 3D-spel för en spelare), `tassar` (två spelare
-vid samma tangentbord) och `arena` (ett skjutspel i förstaperson med rum och bottar).
+`main` kan en sida kräva en ABI som ingen släppt klient kör): `kulle` (det lilla spel som `vy-dev new --game` ger) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
 
@@ -131,7 +130,7 @@ Vy medan den byggs. Båda börjar med `vy-dev new`.
 
 ### Förutsättningar
 
-- Rust via rustup, med målet för moduler: `rustup target add wasm32-unknown-unknown`. Utan Rust
+- Rust via rustup (https://rustup.rs). Målet för moduler hämtar `vy-dev build` själv första gången. Utan Rust
   bygger sajten sidan åt dig (se "Bygga utan Rust").
 - `vy-dev`, `vy-cli` och klienten i samma katalog, där också `studio.vyp` ligger: på Windows ur
   provbygget (`VyberWeb-Windows-provbygge.zip` på projektets release-sida, där klienten heter
@@ -159,11 +158,10 @@ Det här görs en gång:
    och kör:
 
    ```powershell
-   rustup target add wasm32-unknown-unknown
    [Environment]::SetEnvironmentVariable("Path", "$PWD;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
    ```
 
-   Den andra raden lägger mappen först i `PATH`, så att `vy-dev` och `vy-cli` fungerar var du än
+   Raden lägger mappen först i `PATH`, så att `vy-dev` och `vy-cli` fungerar var du än
    står.
    Stäng PowerShell och öppna det igen.
 
@@ -173,11 +171,13 @@ Sedan, för varje sida:
 cd $HOME
 vy-dev new min-sida
 cd min-sida
-cargo build --release --target wasm32-unknown-unknown
-vy-cli check-abi target\wasm32-unknown-unknown\release\min_sida.wasm
+vy-dev build
 vy-cli render target\wasm32-unknown-unknown\release\min_sida.wasm --out preview.png --size 800x600 --grant ime
 vy-dev serve
 ```
+
+Målet som Rust bygger sidor för hämtar `vy-dev build` själv, en gång, och den gör också kontrollen som `vy-cli check-abi`
+gör.
 
 Det första bygget hämtar SDK:t från GitHub (Vy:s repo, omkring 800 MB, en gång; sedan har cargo
 det). Modulen heter som projektet, med `_` i stället för `-`. Öppna `preview.png` och titta.
@@ -201,8 +201,7 @@ git clone https://github.com/hammandevab/vy && cd vy
 tools/build_release.sh "$(rustc -vV | sed -n 's/^host: //p')" ~/vy-verktyg
 ```
 
-Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil och kör `rustup target add
-wasm32-unknown-unknown`. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
+Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
 `VyberWeb.exe`.
 
 ### För hand
@@ -225,8 +224,7 @@ innan bilden tas, för en sida som laddar upp en värld över flera frames eller
 "<commit>"`, och `vy-dev new` skriver ut den), så att projektet bygger mot samma SDK som mallen är
 skriven för, ur en release eller ett provbygge. Det första bygget hämtar repot från GitHub, en gång;
 sedan har cargo det. Med `--sdk` blir det en sökväg till `crates/vy-sdk` i en checkout i stället. En
-`vy-dev` som inte vet sin commit (byggd med bara `cargo build`) pinnar taggen för sin version och
-varnar: taggen finns bara för en släppt version.
+`vy-dev` som är byggd med bara `cargo build` tar den commit källkoden står på, så den ska finnas på GitHub.
 
 Titta på `preview.png`, ändra `src/lib.rs`, börja om. Projektets `CLAUDE.md` har hela loopen, reglerna och ett sammandrag av SDK:t; den gäller för
 människor också. Hela guiden till SDK:t och dess komponenter (`vy_sdk::ui`) står i
@@ -1230,7 +1228,7 @@ En sida över en gräns vägras den dagen den kommer dit, och säger inget innan
 modellerna och framen är bara det som syntes i de första framen; har sidan fler platser än den första mäts de med
 raden nedan.
 
-**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl angen` skriver en rad JSON för varje frame i Ängens fall:
+**Vad varje frame kostar.** `vy-cli conformance --frames ut.jsonl kulle` skriver en rad JSON för varje frame i Kullens fall:
 bränsle, värdens del av det, levande modeller med deras byte och minnet. Samma fall ger samma tal till sista enheten, så
 två filer går att jämföra rad för rad. Vill du veta *vad* i framen som kostar, märk ut delarna:
 

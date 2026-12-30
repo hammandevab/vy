@@ -35,7 +35,7 @@ mod imp {
     };
     use vy_3dfall::ljus::{light_and_glass, walls};
     use vy_3dfall::motor2;
-    use vy_abi::{event as kind, font, weight};
+    use vy_abi::{button, event as kind, font, weight};
     use vy_dl::DisplayList;
     use vy_manifest::Draft;
     use vy_render::gl::PageAt;
@@ -1084,79 +1084,56 @@ mod imp {
         ))
     }
 
-    /// SPEC-11.3.3 for whole pages with ABI 1.9 (SPEC appendix L), as they
-    /// are seen in a window: the two scenes of the studio graphics, each
-    /// with every step of the layer it uses at once. Däcket in the middle
-    /// of a strike, and Djupet while its crab warns and when its whale has
-    /// come. The keys are those of their conformance cases.
+    /// SPEC-11.3.3 for a whole page with ABI 1.9 and 1.10 (SPEC appendix L),
+    /// as it is seen in a window: Kullen, the game one begins one's own
+    /// from, on the way up its hill. The keys are those of its case.
     fn draws_the_studio_pages(
         ctx: &mut GlContext,
         failures: &mut Vec<String>,
     ) -> Result<String, String> {
-        const ENTER: i32 = 40;
         const W: i32 = 26;
-        const J: i32 = 13;
-        const E: i32 = 8;
-        /// Frames, then a key down or up; and after the last a comparison.
-        type Script = &'static [(u32, Option<(bool, i32)>)];
-        let slash: Vec<(u32, Option<(bool, i32)>)> = (0..22)
-            .map(|_| (26, Some((true, J))))
-            .chain([(9, Some((true, E))), (112, None)])
-            .collect();
-        let warns: Script = &[
-            (82, Some((true, ENTER))),
-            (29, Some((true, W))),
-            (65, Some((false, W))),
-            (5, Some((true, J))),
-            (47, None),
-        ];
-        // Ängen on the way to its first heart, through the grass.
-        let runs: Script = &[
-            (110, Some((true, ENTER))),
-            (5, Some((true, W))),
-            (145, None),
-        ];
-        // Hamnen with half its crowd up, in a strike (the case
-        // `hamnen-800x600@1-small`).
-        let crowd: Vec<(u32, Option<(bool, i32)>)> = [
-            (90, Some((true, ENTER))),
-            (30, Some((true, W))),
-            (70, Some((true, J))),
-        ]
-        .into_iter()
-        .chain((0..5).map(|_| (18, Some((true, J)))))
-        .chain([(10, None)])
-        .collect();
+        let (x, y) = (32_000, 21_700);
+        let press = button::PRIMARY;
         let mut lines = Vec::new();
-        for (page, scripts) in [
-            ("hamnen", vec![("in the crowd", crowd)]),
-            ("angen", vec![("running", runs.to_vec())]),
-            ("dacket", vec![("in a strike", vec![(458, None)])]),
-            (
-                "djupet",
-                vec![("warned", warns.to_vec()), ("with the whale", slash)],
-            ),
+        let page = "kulle";
+        let mut rt = page_with_its_files(page)?;
+        let (w, h) = (640, 400);
+        rt.init(w, h, 1.0).map_err(|e| e.to_string())?;
+        let mut list = Vec::new();
+        for (frames, event) in [
+            (160, Some((kind::POINTER_DOWN, x, y, press))),
+            (2, Some((kind::POINTER_UP, x, y, press))),
+            (10, Some((kind::KEY_DOWN, W, 0, 0))),
+            (145, None),
         ] {
-            let mut rt = page_with_its_files(page)?;
-            let (w, h) = (640, 400);
-            rt.init(w, h, 1.0).map_err(|e| e.to_string())?;
-            let mut list = Vec::new();
-            for (what, script) in scripts {
-                for (frames, key) in script {
-                    for _ in 0..frames {
-                        list = rt.frame().map_err(|e| format!("{page}: {e}"))?.to_vec();
-                    }
-                    if let Some((down, code)) = key {
-                        let kind = if down { kind::KEY_DOWN } else { kind::KEY_UP };
-                        rt.event(kind, code, 0, 0, 0).map_err(|e| e.to_string())?;
-                    }
-                }
-                let what = format!("{page} {what}");
-                lines.push(the_page_matches(
-                    ctx, failures, &mut rt, &list, w, h, 1.0, &what,
-                )?);
+            for _ in 0..frames {
+                list = rt.frame().map_err(|e| format!("{page}: {e}"))?.to_vec();
+            }
+            if let Some((kind, a, b, c)) = event {
+                rt.event(kind, a, b, c, 0).map_err(|e| e.to_string())?;
             }
         }
+        if rt.semantic_tree().iter().any(|n| n.text == "Spela") {
+            return Err("the press did not start Kullen: its menu is still there".into());
+        }
+        lines.push(the_page_matches(
+            ctx,
+            failures,
+            &mut rt,
+            &list,
+            w,
+            h,
+            1.0,
+            "kulle running",
+        )?);
+        // And every step of ABI 1.9's layer in one list, as the reference
+        // page `lagret` has them.
+        let mut rt = page_with_its_files("lagret")?;
+        rt.init(w, h, 1.0).map_err(|e| e.to_string())?;
+        let list = rt.frame().map_err(|e| format!("lagret: {e}"))?.to_vec();
+        lines.push(the_page_matches(
+            ctx, failures, &mut rt, &list, w, h, 1.0, "lagret",
+        )?);
         Ok(lines.join("; "))
     }
 
@@ -1183,7 +1160,7 @@ mod imp {
             })
             .collect();
         let options = Options {
-            abi_minor: 9,
+            abi_minor: vy_abi::ABI_MINOR,
             memory_max_pages: draft.memory_max,
             resources,
             ..Options::default()

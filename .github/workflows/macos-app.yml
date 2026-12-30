@@ -105,7 +105,7 @@ jobs:
           [ -n "$up" ] || { echo "::error::vy-serve did not answer"; cat serve.log; exit 1; }
           mkdir -p smoke
           status=0
-          tools/macos_smoke.sh dist/Vy.app vy://localhost:8090/rymd smoke/address-rymd || status=1
+          tools/macos_smoke.sh dist/Vy.app vy://localhost:8090/gallery smoke/address-gallery || status=1
           tools/macos_smoke.sh dist/Vy.app site/widgets.vyp smoke/file-widgets || status=1
           # The game, with keys pressed as a person presses them, where the
           # machine lets a script do that.
@@ -114,14 +114,14 @@ jobs:
           cp serve.log smoke/
           # The client fetched each page and its module: the window showed
           # the page, not an error (granskning 0020:7).
-          for page in rymd hopp; do
+          for page in gallery hopp; do
             if ! grep -q "^GET /$page 200" serve.log; then
               echo "::error::the client never fetched /$page"
               status=1
             fi
           done
-          if [ "$(grep -c '^GET /_vy/[0-9a-f]* 200' serve.log)" -lt 2 ]; then
-            echo "::error::the client fetched fewer than two modules"
+          if [ "$(grep -c '^GET /_vy/[0-9a-f]* 200' serve.log)" -lt 10 ]; then
+            echo "::error::the client fetched fewer than ten files: Gallery's nine and Hopp's module"
             status=1
           fi
           exit "$status"
@@ -148,7 +148,7 @@ jobs:
           path: |
             site/hello.vyp
             site/hopp.vyp
-            site/rymd.vyp
+            site/gallery.vyp
             site/widgets.vyp
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -182,7 +182,7 @@ jobs:
           codesign --verify --strict --verbose=2 dist/Vy.app
           mkdir -p smoke
           status=0
-          tools/macos_smoke.sh dist/Vy.app site/rymd.vyp smoke/intel-rymd || status=1
+          tools/macos_smoke.sh dist/Vy.app site/gallery.vyp smoke/intel-gallery || status=1
           tools/macos_smoke.sh dist/Vy.app site/widgets.vyp smoke/intel-widgets || status=1
           tools/macos_smoke.sh dist/Vy.app site/hopp.vyp smoke/intel-hopp \
             tools/macos/hopp-keys.applescript || status=1

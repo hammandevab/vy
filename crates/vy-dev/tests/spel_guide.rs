@@ -1,7 +1,7 @@
 //! `docs/3d-lager/SPEL.md`, the guide to a whole drawn 3D game, against
 //! what it is about (SPEC §2, principle 2): the files it points at are
 //! there, the calls it puts in order are the SDK's and in the order the
-//! layer takes them, and the figures it gives are the pages' own.
+//! layer takes them, and the figures it gives are the page's own.
 
 use std::path::{Path, PathBuf};
 
@@ -52,33 +52,24 @@ fn the_guide_has_the_layers_order() {
     for call in &order {
         assert!(frame.contains(&format!("pub fn {call}(")), "{call}");
     }
-    for page in ["djupet", "hamnen", "angen"] {
-        let lib = read(&format!("modules/{page}/src/lib.rs"));
-        let layer = lib.split("fn layer(").nth(1).expect("fn layer");
-        let layer = layer.split("\n    }\n").next().expect("its body");
-        let at: Vec<(usize, &str)> = order
-            .iter()
-            .filter_map(|call| layer.find(&format!("f.{call}(&")).map(|at| (at, *call)))
-            .collect();
-        assert!(at.len() >= 10, "{page}: {at:?}");
-        assert!(at.windows(2).all(|w| w[0].0 < w[1].0), "{page}: {at:?}");
-    }
+    let lib = read("modules/kulle/src/lib.rs");
+    let layer = lib.split("fn picture(").nth(1).expect("fn picture");
+    let layer = layer.split("\n    }\n").next().expect("its body");
+    let at: Vec<(usize, &str)> = order
+        .iter()
+        .filter_map(|call| layer.find(&format!("f.{call}(&")).map(|at| (at, *call)))
+        .collect();
+    assert!(at.len() >= 6, "{at:?}");
+    assert!(at.windows(2).all(|w| w[0].0 < w[1].0), "{at:?}");
 }
 
-/// The times the guide calls fair are the ones the games use.
+/// The times the guide calls fair are the ones the game uses.
 #[test]
 fn the_guides_times_are_the_games() {
-    let sim = read("modules/angen/src/sim.rs");
-    for line in [
-        "pub(crate) const WARN: f32 = 0.75;",
-        "pub(crate) const THORN_WARN: f32 = 1.0;",
-        "const MERCY: f32 = 0.9;",
-        "const EARLY: f32 = 0.22;",
-        "self.hold = 0.035;",
-        "[(0.46, 0.18, 1.0), (0.58, 0.24, 2.0)]",
-    ] {
-        assert!(sim.contains(line), "{line}");
-    }
-    let figures = read("modules/hamnen/src/figures.rs");
-    assert!(figures.contains(r#"("Hugg", through(h.t, bite, long, [0.26, 0.56, 1.05]))"#));
+    let guards = read("modules/kulle/rules/src/guards.rs");
+    assert!(guards.contains("    warn: 0.95,"));
+    let rules = read("modules/kulle/rules/src/lib.rs");
+    assert!(rules.contains("const WANTS: f32 = 0.25;"));
+    let people = read("modules/kulle/src/people.rs");
+    assert!(people.contains("fn blow("));
 }
