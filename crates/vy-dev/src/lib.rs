@@ -41,6 +41,7 @@ pub mod game;
 pub mod gltf;
 pub mod handbook;
 pub mod host;
+pub mod kit;
 pub mod log;
 pub mod paths;
 pub mod project;

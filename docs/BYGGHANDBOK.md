@@ -63,7 +63,7 @@ Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). F
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
 veta genom Vy-ID (ABI 1.4, del 7 och 10); rummen vet det ännu inte. Fullständiga exempel finns i
-repots `modules/`, på den commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på (på
+repots `modules/`, på den commit eller tagg som står i projektets `vy/LAS-MIG.md` (på
 `main` kan en sida kräva en ABI som ingen släppt klient kör): `kulle` (det lilla spel som `vy-dev new --game` ger) och `arena` (ett skjutspel i förstaperson med rum och bottar).
 
 **Innan du säger att något är klart:**
@@ -101,7 +101,7 @@ detsamma: regelmodulen läggs bredvid paketet som `<namn>.room.wasm`, och två f
 
 **Det som inte står här.** Delarna hänvisar ibland till filer i repot som inte är med i handboken:
 `SPEC.md`, en källfil eller något under `conformance/`. Be då människan om filen ur repot på den
-commit eller tagg som projektets `Cargo.toml` pinnar `vy-sdk` på, i stället för att gissa vad den
+commit eller tagg som står i projektets `vy/LAS-MIG.md`, i stället för att gissa vad den
 säger. `docs/SDK.md` är del 2.
 
 ## Delarna
@@ -179,8 +179,7 @@ vy-dev serve
 Målet som Rust bygger sidor för hämtar `vy-dev build` själv, en gång, och den gör också kontrollen som `vy-cli check-abi`
 gör.
 
-Det första bygget hämtar SDK:t från GitHub (Vy:s repo, omkring 800 MB, en gång; sedan har cargo
-det). Modulen heter som projektet, med `_` i stället för `-`. Öppna `preview.png` och titta.
+SDK:t ligger i projektet, i mappen `vy/`, så bygget behöver inget nät och ingen annan kod. Modulen heter som projektet, med `_` i stället för `-`. Öppna `preview.png` och titta.
 `vy-dev serve` bygger om varje gång en fil sparas: starta `VyberWeb.exe` och skriv
 `vy://localhost:8080/min-sida` i adressfältet. Med en assistent i en chatt: `vy-dev handbook --out
 BYGGHANDBOK.md` och ge den filen till assistenten (avsnittet nedan).
@@ -207,7 +206,7 @@ Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil. Resten ä
 ### För hand
 
 ```sh
-vy-dev new min-sida                  # vy-sdk ur git på commiten vy-dev byggdes av; --sdk <vy-checkout> tar den från disk
+vy-dev new min-sida                  # med SDK:t i vy/; --sdk <vy-checkout> tar det från en checkout
 cd min-sida
 cargo build --release --target wasm32-unknown-unknown
 vy-cli check-abi target/wasm32-unknown-unknown/release/min_sida.wasm
@@ -220,11 +219,12 @@ vy-dev build                         # utkastet mot modulen och ett signerat pak
 manifestets ordning; utan dem svarar värden `E_RESOURCE`. `--frames <antal>` kör så många frames
 innan bilden tas, för en sida som laddar upp en värld över flera frames eller rör sig.
 
-`vy-dev new` pinnar `vy-sdk` på den commit i Vy:s repo som `vy-dev` själv byggdes av (`rev =
-"<commit>"`, och `vy-dev new` skriver ut den), så att projektet bygger mot samma SDK som mallen är
-skriven för, ur en release eller ett provbygge. Det första bygget hämtar repot från GitHub, en gång;
-sedan har cargo det. Med `--sdk` blir det en sökväg till `crates/vy-sdk` i en checkout i stället. En
-`vy-dev` som är byggd med bara `cargo build` tar den commit källkoden står på, så den ska finnas på GitHub.
+`vy-dev new` lägger SDK:t i projektet, i mappen `vy/`: `vy-sdk` och det den bygger på, omkring en megabyte källkod, så
+som de var i den commit `vy-dev` byggdes av. `vy/LAS-MIG.md` säger vilken. Projektet bygger alltså utan nät, är likadant
+på varje dator, och den som undrar hur något fungerar kan läsa det där. Ändra inget i mappen. `vy-dev upgrade` byter den
+mot SDK:t i den `vy-dev` du har nu, och `ARG VY` i `Dockerfile` med den; ett äldre projekt som hämtade SDK:t från GitHub
+förs över på samma sätt. Saknas mappen lägger `vy-dev build` dit den. Med `--sdk` blir det en sökväg till `crates/vy-sdk`
+i en checkout i stället.
 
 Titta på `preview.png`, ändra `src/lib.rs`, börja om. Projektets `CLAUDE.md` har hela loopen, reglerna och ett sammandrag av SDK:t; den gäller för
 människor också. Hela guiden till SDK:t och dess komponenter (`vy_sdk::ui`) står i

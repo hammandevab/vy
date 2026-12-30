@@ -4,6 +4,7 @@ Du bygger en sida för **Vy**: en WebAssembly-modul som ritar sig själv genom e
 Ingen HTML, ingen CSS, ingen JavaScript. Sidan är `src/lib.rs`, byggd på `vy-sdk`;
 `manifest.json` beskriver den (namn, sammanfattning, capabilities, resurser, reservtext).
 Allt du behöver för en vanlig sida står i den här filen: du behöver inget från nätet och ska inte hämta något.
+Hela SDK:t ligger i `vy/` i projektet (inte i ett som gjordes med `--sdk`): slå upp en funktion där när du undrar, men ändra inget i mappen.
 Undantaget är ett spel eller en 3D-sida på en egen sajt ("Ut på nätet" nedan), när du når nätet.
 
 ## Loopen
@@ -70,13 +71,13 @@ filverktygen når bara den här katalogen. Avsluta med två meningar om vad du �
 `Dockerfile` gör projektet till en egen sajt på en värd som bygger en sådan, till exempel Railway: en
 push bygger sidan, kontrollerar den som `vy-dev build` och visar den i webbläsaren på `/webb/min-sida` och
 i VyberWeb på `/min-sida`. Går bygget inte igenom ligger den förra versionen kvar. Saknar datorn `vy-dev`
-och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` före varje push. Byt aldrig
-bara den ena av `rev` i `Cargo.toml` och `ARG VY` i `Dockerfile`: de är samma commit. Nycklar (`*.key`)
+och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` före varje push. SDK:t i `vy/` och
+`ARG VY` i `Dockerfile` är samma commit: `vy-dev upgrade` byter båda. Nycklar (`*.key`)
 hör aldrig hemma i repot. Mer står i `docs/RAILWAY.md` i Vy:s repo.
 
 En sida på en egen sajt får använda allt som finns, också det som är under arbete: vatten, väder och
-figurer med skelett i 3D, ljud med plats, musik i lager, rum för flera spelare och sparat per konto. Det står i Vy:s bygghandbok med det nyaste, `docs/BYGGHANDBOK-NY.md`, på samma commit som
-`rev` i `Cargo.toml`: `https://github.com/hammandevab/vy/blob/<rev>/docs/BYGGHANDBOK-NY.md`. Läs den när
+figurer med skelett i 3D, ljud med plats, musik i lager, rum för flera spelare och sparat per konto. Det står i Vy:s bygghandbok med det nyaste, `docs/BYGGHANDBOK-NY.md`, på den commit som står i
+`vy/LAS-MIG.md`: `https://github.com/hammandevab/vy/blob/<commit>/docs/BYGGHANDBOK-NY.md`. Läs den när
 uppdraget är ett spel eller en 3D-sida. En sida som ska visas i en släppt VyberWeb håller sig till det
 som står i den här filen.
 

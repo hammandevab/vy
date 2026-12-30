@@ -4,7 +4,7 @@
   "summary": "Ett litet men helt spel att börja sitt eget från. En kulle med en stig, en svärdsman som går, hoppar, rullar undan och slår, och vakter som varnar innan de slår. Slå vakterna och tänd fyren på toppen. Spelas ensam eller upp till fyra i samma rum, med tangentbord och mus, handkontroll eller telefon. Reglerna är en egen del som körs likadant i sidan och på servern. Sidan sparar namnet, bästa tiden och inställningarna på datorn.",
   "lang": "sv",
   "memory_max": 128,
-  "published": "2026-12-29",
+  "published": "2026-12-30",
   "capabilities": {"identity": {}, "ime": {}, "net": {"origins": ["http://localhost:8080"]}, "storage": {"quota_kb": 64}},
   "touch": {"buttons": {"X": "Slå", "B": "Rulla", "A": "Hoppa", "START": ""}},
   "resources": [

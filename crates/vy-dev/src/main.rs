@@ -12,6 +12,7 @@ fn usage() -> ExitCode {
         "usage:\n  \
          vy-dev new <dir> [--game] [--name <page-name>] [--sdk <vy-checkout>]\n  \
          vy-dev build [<dir>] [--key <dev.key>] [--out <page.vyp>]\n  \
+         vy-dev upgrade [<dir>] [--over]   (the project gets this vy-dev's SDK)\n  \
          vy-dev build [<dir>] --remote [--to <site>] [--size WxH]   (built by the site: no Rust here)\n  \
          vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]\n  \
          vy-dev publish [<dir>] [--remote] [--to <site>] [--key <publish.key>]\n  \
@@ -30,6 +31,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("new") => cmd_new(&args[1..]),
         Some("build") => cmd_build(&args[1..]),
+        Some("upgrade") => cmd_upgrade(&args[1..]),
         Some("serve") => cmd_serve(&args[1..]),
         Some("publish") => cmd_publish(&args[1..]),
         Some("unpublish") => cmd_unpublish(&args[1..]),
@@ -128,11 +130,7 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
         println!("wrote {}", f.display());
     }
     if scaffold.sdk.is_none() {
-        let pin = SdkPin::this_build();
-        match pin {
-            SdkPin::Commit(_) => println!("{}", pin.describe()),
-            SdkPin::Tag => eprintln!("warning: {}", pin.describe()),
-        }
+        println!("{}", SdkPin::this_build().describe());
     }
     println!();
     println!("Next:");
@@ -156,6 +154,18 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
     println!("  vy-cli check-abi {wasm}");
     println!("  vy-cli render {wasm} --out preview.png --size 800x600 --grant ime");
     println!("CLAUDE.md in the project has the whole loop.");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `vy-dev upgrade`: the project gets the SDK of this `vy-dev`.
+fn cmd_upgrade(args: &[String]) -> Result<ExitCode> {
+    let a = Args::parse(args, &[], &["over"])?;
+    let dir = PathBuf::from(a.positional.first().map_or(".", String::as_str));
+    for path in vy_dev::kit::upgrade(&dir, a.has("over"))? {
+        println!("wrote {}", path.display());
+    }
+    println!("{}", SdkPin::this_build().describe());
+    println!("Build and look at the page before you go on: vy-dev build");
     Ok(ExitCode::SUCCESS)
 }
 

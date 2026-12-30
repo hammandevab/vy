@@ -196,7 +196,7 @@ fn spec_9_7_1_a_release_ends_with_a_new_project_built() {
         .find("\"$vy_dev\" new \"$project\"\n")
         .expect("a new project");
     let pinned = run
-        .find("rev = \\\"$GITHUB_SHA\\\"")
+        .find("\"commit $GITHUB_SHA\"")
         .expect("pinned to this run's commit");
     let built = run
         .find("\"$vy_dev\" build \"$project\"")
@@ -213,10 +213,9 @@ fn spec_9_7_1_a_release_ends_with_a_new_project_built() {
     assert!(repro.contains("VY_BUILD_COMMIT=$(git rev-parse HEAD 2> /dev/null || true)"));
     let scaffold = std::fs::read_to_string(root().join("crates/vy-dev/src/scaffold.rs")).unwrap();
     assert!(scaffold.contains("option_env!(\"VY_BUILD_COMMIT\")"));
-    assert!(scaffold.contains("rev = \\\"{c}\\\""));
-    // A `vy-dev` without its commit pins the tag of its version, which the
+    // A `vy-dev` without its commit names the tag of its version, which the
     // first job requires the tag to be.
-    assert!(scaffold.contains("tag = \\\"{SDK_TAG}\\\""));
+    assert!(scaffold.contains("refs/tags/{SDK_TAG}"));
     assert!(job(&text, "version").contains("[workspace.package] version in Cargo.toml"));
 }
 
@@ -1199,7 +1198,7 @@ fn the_windows_test_build_ships_the_tools_to_build_a_page() {
         .position(|s| s.contains("stage/vy-dev.exe new \"$project\""))
         .expect("a step makes a new project with the folder's vy-dev.exe");
     let step = steps[tried];
-    let pinned = step.find("rev = \\\"$GITHUB_SHA\\\"").expect("pinned");
+    let pinned = step.find("\"commit $GITHUB_SHA\"").expect("pinned");
     let built = step
         .find("stage/vy-dev.exe build \"$project\"")
         .expect("built");

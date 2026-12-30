@@ -379,18 +379,18 @@ jobs:
           Write-Output 'the six logs give the six verdicts'
       # What someone outside does with the folder (docs/DEVELOPING.md, "Kom
       # igång på Windows"): vy-dev.exe makes a project in an empty
-      # directory, pinned to this build's commit, and builds it, cargo
-      # fetching vy-sdk from GitHub at that commit (it is there: this is a
-      # build of a pushed commit); vy-cli.exe checks the module and draws
-      # it. The developer key vy-dev makes goes to the user's directory,
+      # directory, with this build's SDK in it, and builds it with nothing
+      # fetched; vy-cli.exe checks the module and draws it. The developer key vy-dev makes goes to the user's directory,
       # not the folder.
       - name: A new page with the folder's vy-dev.exe and vy-cli.exe
+        env:
+          CARGO_NET_OFFLINE: "true"
         run: |
           project="$RUNNER_TEMP/min-sida"
           stage/vy-dev.exe new "$project"
-          if ! grep -q "rev = \"$GITHUB_SHA\"" "$project/Cargo.toml"; then
-            cat "$project/Cargo.toml"
-            echo "::error::the new project does not pin vy-sdk to commit $GITHUB_SHA"
+          if ! grep -q "commit $GITHUB_SHA" "$project/vy/LAS-MIG.md"; then
+            cat "$project/vy/LAS-MIG.md"
+            echo "::error::the new project does not carry the SDK of commit $GITHUB_SHA"
             exit 1
           fi
           stage/vy-dev.exe build "$project"

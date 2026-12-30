@@ -88,7 +88,7 @@ build` den med, och sidan får sina rum. Så är det i det spel `vy-dev new <nam
 
 ## En nyare Vy
 
-SDK:t i `Cargo.toml` (`rev = "…"`) och verktygen i `Dockerfile` (`ARG VY=…`) ska vara samma commit. Byt
+SDK:t i mappen `vy/` och verktygen i `Dockerfile` (`ARG VY=…`) är samma commit. `vy-dev upgrade` byter
 båda på en gång. En sida som behöver en ABI-version som ingen släppt klient har visas i webbläsaren, av
 din egen sajts webbvisning, men i en släppt VyberWeb visas bara dess reservtext (SPEC-4.3.3).
 

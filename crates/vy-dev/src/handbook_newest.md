@@ -9,10 +9,11 @@
 
 Tre saker följer med det nyaste:
 
-- **Det kan ändras.** Sidan byggs mot en bestämd Vy: SDK:t i `Cargo.toml` (`rev = "…"`) och verktygen i
-  `Dockerfile` (`ARG VY=…`) är samma commit och byts på en gång. Den här handboken gäller den commit den
-  ligger på. Läs därför den som hör till ditt projekt:
-  `https://github.com/hammandevab/vy/blob/<rev>/docs/BYGGHANDBOK-NY.md`, med `rev` ur din `Cargo.toml`.
+- **Det kan ändras.** Sidan byggs mot en bestämd Vy: SDK:t i mappen `vy/` och verktygen i `Dockerfile`
+  (`ARG VY=…`) är från samma commit, och `vy-dev upgrade` byter båda på en gång. Den här handboken gäller
+  den commit den ligger på. Läs därför den som hör till ditt projekt:
+  `https://github.com/hammandevab/vy/blob/<commit>/docs/BYGGHANDBOK-NY.md`, med commiten som står i
+  `vy/LAS-MIG.md`.
 - **En släppt VyberWeb visar bara sidans reservtext**, tills versionen är låst och släppt. Provbygget av
   VyberWeb för Windows, som byggs varje gång något ändras, visar den.
 - **Webbläsaren har inte riktigt allt.** På en egen sajt når sidan bara sin egen sajt: sina rum och det den

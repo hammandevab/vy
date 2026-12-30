@@ -9,8 +9,8 @@ description = "A Vy page"
 crate-type = ["cdylib"]
 
 [dependencies]
-# The SDK as `vy-dev new` pinned it (vy-dev 0.8.0).
-vy-sdk = { git = "https://github.com/hammandevab/vy", rev = "0b49b34244ffcb75b8a069c98472b2e57429d31a" }
+# Vy's SDK, in the project itself (vy-dev 0.8.0); `vy-dev upgrade` brings a newer one.
+vy-sdk = { path = "vy/vy-sdk" }
 
 # The wasm32 release profile of the reference pages: small, no unwinding.
 [profile.release]
@@ -25,3 +25,4 @@ panic = "abort"
 
 # A page is its own workspace, even inside another project.
 [workspace]
+exclude = ["vy"]

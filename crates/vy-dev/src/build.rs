@@ -131,6 +131,11 @@ fn run(
     log: &mut Log<'_>,
     wasm_path: &mut Option<PathBuf>,
 ) -> Result<Package> {
+    // 0. The SDK, where a copy of the project came without it.
+    if let Some(said) = crate::kit::is_there(project)? {
+        log.line(&said);
+    }
+
     // 1. cargo.
     let wasm = cargo_wasm(project, &["--release"], &lib_name(&project.name), log)?;
     *wasm_path = Some(wasm.clone());
@@ -222,7 +227,7 @@ fn wasm_is_there(project: &Project, log: &mut Log<'_>) -> Result<()> {
         .stdin(Stdio::null())
         .output();
     match added {
-        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) if o.status.success() && has_wasm(&sysroot) => Ok(()),
         Ok(o) => {
             for line in String::from_utf8_lossy(&o.stderr).lines() {
                 log.line(line);

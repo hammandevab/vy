@@ -42,7 +42,7 @@ fn game(name: &str) -> (PathBuf, Scaffold) {
     let scaffold = Scaffold {
         dir: tmp.join(name),
         name: name.into(),
-        sdk: Some(root()),
+        sdk: None,
     };
     (tmp, scaffold)
 }

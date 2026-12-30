@@ -1,0 +1,15 @@
+[package]
+name = "vy-rules"
+version = "0.8.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/hammandevab/vy"
+description = "What a page's rules need and a page and its room share: the same mathematics, the same steps, the same bytes (no_std, no imports, no dependencies)"
+
+[dependencies]
+
+[lints.clippy]
+missing_safety_doc = "deny"
+
+[lints.rust]
+warnings = "allow"

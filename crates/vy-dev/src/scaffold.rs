@@ -19,8 +19,8 @@ pub const SDK_GIT: &str = "https://github.com/hammandevab/vy";
 
 /// The release tag of this `vy-dev`'s version: the workspace version, which
 /// release.yml requires to be the release's tag. It exists only once that
-/// version is released, so a project pins it only when this `vy-dev` does
-/// not know the commit it was built from ([`SdkPin::Tag`]).
+/// version is released, so a project's `Dockerfile` names it only when this
+/// `vy-dev` cannot find the commit it was built from ([`SdkPin::Tag`]).
 pub const SDK_TAG: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 /// The commit this `vy-dev` was built from, when its build said so:
@@ -29,25 +29,23 @@ pub const SDK_TAG: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 /// sets for the Windows test build. A plain `cargo build` leaves it out.
 pub const BUILD_COMMIT: Option<&str> = option_env!("VY_BUILD_COMMIT");
 
-/// What a project made without `--sdk` depends on: the SDK of the `vy-dev`
-/// that made it, so that the template and the SDK it is written against
-/// are one, released or not.
+/// Where in Vy's repository this `vy-dev` is from. The SDK it lays into a
+/// project ([`crate::kit`]) is from there, and the project's `Dockerfile`
+/// fetches the tools at the same place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SdkPin {
-    /// `rev = "<commit>"`: the commit this `vy-dev` was built from, which
-    /// is there as soon as it is on GitHub, released or not, and never
-    /// moves.
+    /// The commit, which is there as soon as it is on GitHub, released or
+    /// not, and never moves.
     Commit(String),
-    /// `tag = "v<version>"`: when this `vy-dev` does not know its commit,
-    /// built from a copy of the source that is no checkout. The tag is
-    /// there only for a released version.
+    /// The version's tag: when this `vy-dev` was built from a copy of the
+    /// source that is no checkout. It is there only for a released version.
     Tag,
 }
 
 impl SdkPin {
     /// The pin of a build whose `VY_BUILD_COMMIT` was `commit`: that commit
     /// when it is a whole id (40 lowercase hex digits, as `git rev-parse
-    /// HEAD` gives it, and as cargo fetches it without asking for every
+    /// HEAD` gives it, and as a host fetches it without asking for every
     /// branch), else the tag.
     pub fn of(commit: Option<&str>) -> SdkPin {
         match commit {
@@ -61,36 +59,14 @@ impl SdkPin {
     }
 
     /// The pin of this `vy-dev`: the commit its build named, else the one
-    /// the source it was built from is at. A clone of the repository and
-    /// what `cargo install --git` fetched are both a checkout, so that a
-    /// `vy-dev` anybody has built themselves makes a project that builds.
+    /// the source it was built from was at when it was built (`build.rs`,
+    /// which gathers the kit in the same breath). A clone of the repository
+    /// and what `cargo install --git` fetched are both a checkout.
     pub fn this_build() -> SdkPin {
-        if BUILD_COMMIT.is_some() {
-            return SdkPin::of(BUILD_COMMIT);
-        }
-        let at = std::process::Command::new("git")
-            .args(["-C", env!("CARGO_MANIFEST_DIR"), "rev-parse", "HEAD"])
-            .stderr(std::process::Stdio::null())
-            .output();
-        let said = at.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-        SdkPin::of(said.ok().as_deref())
+        SdkPin::of(BUILD_COMMIT.or(option_env!("VY_SOURCE_COMMIT")))
     }
 
-    /// The line in the project's `Cargo.toml`.
-    pub fn dependency(&self) -> String {
-        self.brings("vy-sdk")
-    }
-
-    /// The line that brings one of the repository's crates.
-    pub fn brings(&self, krate: &str) -> String {
-        match self {
-            SdkPin::Commit(c) => format!("{krate} = {{ git = \"{SDK_GIT}\", rev = \"{c}\" }}"),
-            SdkPin::Tag => format!("{krate} = {{ git = \"{SDK_GIT}\", tag = \"{SDK_TAG}\" }}"),
-        }
-    }
-
-    /// What the project's `Dockerfile` fetches Vy's tools at: the same
-    /// commit as the SDK, or the tag.
+    /// What the project's `Dockerfile` fetches Vy's tools at.
     pub fn git_ref(&self) -> String {
         match self {
             SdkPin::Commit(c) => c.clone(),
@@ -98,18 +74,21 @@ impl SdkPin {
         }
     }
 
+    /// The same in words, as the kit's own note has it.
+    pub fn names(&self) -> String {
+        match self {
+            SdkPin::Commit(c) => format!("commit {c}"),
+            SdkPin::Tag => format!("version {SDK_TAG}"),
+        }
+    }
+
     /// What `vy-dev new` says of it.
     pub fn describe(&self) -> String {
-        match self {
-            SdkPin::Commit(c) => format!(
-                "vy-sdk: {SDK_GIT} at commit {}, the one this vy-dev was built from; the first build fetches it (once, then cargo keeps it)",
-                &c[..12]
-            ),
-            SdkPin::Tag => format!(
-                "vy-sdk: {SDK_GIT} at tag {SDK_TAG}. This vy-dev does not know the commit it was built from (VY_BUILD_COMMIT), and the tag exists only if version {} is released: built from a checkout, make the project with --sdk <checkout>",
-                env!("CARGO_PKG_VERSION")
-            ),
-        }
+        format!(
+            "vy-sdk: in {}/, as it is at {}; the project builds without a network, and `vy-dev upgrade` brings a newer one",
+            crate::kit::DIR,
+            self.names()
+        )
     }
 }
 
@@ -123,8 +102,8 @@ pub struct Scaffold {
     pub dir: PathBuf,
     /// Crate name and address segment ([`valid_name`]).
     pub name: String,
-    /// A checkout of the Vy repository, to depend on `crates/vy-sdk` by
-    /// path; without one the dependency is the git repository.
+    /// A checkout of the Vy repository, to depend on `crates/vy-sdk` there;
+    /// without one the project carries the SDK itself ([`crate::kit`]).
     pub sdk: Option<PathBuf>,
 }
 
@@ -224,7 +203,7 @@ impl Scaffold {
     /// not [`valid_name`], or when `sdk` has no `crates/vy-sdk/Cargo.toml`.
     pub fn create(&self) -> Result<Vec<PathBuf>> {
         self.can_be()?;
-        let sdk_dep = self.brings("vy-sdk")?;
+        let sdk_dep = self.brings("vy-sdk", "")?;
         let name = self.name.as_str();
         // The page's own files are the template's (`vy_bygg::template`),
         // which the site's connector gives an assistant too.
@@ -269,7 +248,7 @@ impl Scaffold {
         if name == "rules" || name == "room" {
             bail!("a game cannot be named {name:?}: a part of it is (--name sets another)");
         }
-        let (sdk, rules) = (self.brings("vy-sdk")?, self.brings("vy-rules")?);
+        let (sdk, rules) = (self.brings("vy-sdk", "")?, self.brings("vy-rules", "../")?);
         let mut files = crate::game::files(name, &today(), |krate| {
             if krate == "vy-rules" { &rules } else { &sdk }.clone()
         });
@@ -303,10 +282,10 @@ impl Scaffold {
     }
 
     /// The line of a `Cargo.toml` that brings one of Vy's crates: from the
-    /// checkout, or from where this `vy-dev` came.
-    fn brings(&self, krate: &str) -> Result<String> {
+    /// checkout, or from the project's own kit, which is `up` from there.
+    fn brings(&self, krate: &str, up: &str) -> Result<String> {
         let Some(sdk) = &self.sdk else {
-            return Ok(SdkPin::this_build().brings(krate));
+            return Ok(crate::kit::brings(krate, up));
         };
         let sdk =
             std::path::absolute(sdk).with_context(|| format!("resolving {}", sdk.display()))?;
@@ -351,6 +330,10 @@ impl Scaffold {
             std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
             written.push(path);
         }
+        if self.sdk.is_none() {
+            crate::kit::write(&self.dir, false)?;
+            written.push(self.dir.join(crate::kit::DIR));
+        }
         Ok(written)
     }
 }
@@ -369,7 +352,7 @@ const DOCKERFILE: &str = r#"# syntax=docker/dockerfile:1
 #
 # Sedan finns sidan på http://localhost:8080/webb/{name} och vy://localhost:8080/{name}.
 
-# 1. Vy:s verktyg, vid samma commit som SDK:t i Cargo.toml. Steget är långt första gången och
+# 1. Vy:s verktyg, vid samma commit som SDK:t i mappen vy/. Steget är långt första gången och
 #    ligger sedan kvar i värdens cache tills raden ARG VY ändras.
 FROM rust:1.97-slim-bookworm AS verktyg
 ENV RUSTUP_TOOLCHAIN=1.97.0 CARGO_NET_RETRY=10 CARGO_BUILD_JOBS=4
@@ -428,7 +411,7 @@ description = "A Vy page"
 crate-type = ["cdylib"]
 
 [dependencies]
-# The SDK as `vy-dev new` pinned it (vy-dev {version}).
+# Vy's SDK, in the project itself (vy-dev {version}); `vy-dev upgrade` brings a newer one.
 {sdk_dep}
 
 # The wasm32 release profile of the reference pages: small, no unwinding.
@@ -444,6 +427,7 @@ panic = "abort"
 
 # A page is its own workspace, even inside another project.
 [workspace]
+exclude = ["vy"]
 "#;
 
 const GITIGNORE: &str = "/target\n*.key\n/preview*.png\n/semantic*.json\n*.vyp\n";
@@ -454,6 +438,7 @@ Du bygger en sida för **Vy**: en WebAssembly-modul som ritar sig själv genom e
 Ingen HTML, ingen CSS, ingen JavaScript. Sidan är `src/lib.rs`, byggd på `vy-sdk`;
 `manifest.json` beskriver den (namn, sammanfattning, capabilities, resurser, reservtext).
 Allt du behöver för en vanlig sida står i den här filen: du behöver inget från nätet och ska inte hämta något.
+Hela SDK:t ligger i `vy/` i projektet (inte i ett som gjordes med `--sdk`): slå upp en funktion där när du undrar, men ändra inget i mappen.
 Undantaget är ett spel eller en 3D-sida på en egen sajt ("Ut på nätet" nedan), när du når nätet.
 
 ## Loopen
@@ -520,13 +505,13 @@ filverktygen når bara den här katalogen. Avsluta med två meningar om vad du �
 `Dockerfile` gör projektet till en egen sajt på en värd som bygger en sådan, till exempel Railway: en
 push bygger sidan, kontrollerar den som `vy-dev build` och visar den i webbläsaren på `/webb/{name}` och
 i VyberWeb på `/{name}`. Går bygget inte igenom ligger den förra versionen kvar. Saknar datorn `vy-dev`
-och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` före varje push. Byt aldrig
-bara den ena av `rev` i `Cargo.toml` och `ARG VY` i `Dockerfile`: de är samma commit. Nycklar (`*.key`)
+och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` före varje push. SDK:t i `vy/` och
+`ARG VY` i `Dockerfile` är samma commit: `vy-dev upgrade` byter båda. Nycklar (`*.key`)
 hör aldrig hemma i repot. Mer står i `docs/RAILWAY.md` i Vy:s repo.
 
 En sida på en egen sajt får använda allt som finns, också det som är under arbete: vatten, väder och
-figurer med skelett i 3D, ljud med plats, musik i lager, rum för flera spelare och sparat per konto. Det står i Vy:s bygghandbok med det nyaste, `docs/BYGGHANDBOK-NY.md`, på samma commit som
-`rev` i `Cargo.toml`: `https://github.com/hammandevab/vy/blob/<rev>/docs/BYGGHANDBOK-NY.md`. Läs den när
+figurer med skelett i 3D, ljud med plats, musik i lager, rum för flera spelare och sparat per konto. Det står i Vy:s bygghandbok med det nyaste, `docs/BYGGHANDBOK-NY.md`, på den commit som står i
+`vy/LAS-MIG.md`: `https://github.com/hammandevab/vy/blob/<commit>/docs/BYGGHANDBOK-NY.md`. Läs den när
 uppdraget är ett spel eller en 3D-sida. En sida som ska visas i en släppt VyberWeb håller sig till det
 som står i den här filen.
 
@@ -720,48 +705,33 @@ mod tests {
         assert_eq!(today().len(), 10);
     }
 
-    /// The tag a project pins when this `vy-dev` does not know its commit
-    /// is `v` and the version in `[workspace.package]` of the root
-    /// `Cargo.toml`, which release.yml requires the tag to be.
+    /// The tag is the workspace's version, which release.yml requires the
+    /// release's tag to be.
     #[test]
     fn sdk_tag_is_the_release_version() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-        let section = manifest
-            .split("[workspace.package]")
-            .nth(1)
-            .expect("[workspace.package]");
-        let version = section
+        let text = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let (_, package) = text.split_once("[workspace.package]").unwrap();
+        let version = package
             .lines()
             .find_map(|l| l.strip_prefix("version = \""))
             .and_then(|v| v.strip_suffix('"'))
-            .expect("version in [workspace.package]");
+            .unwrap();
         assert_eq!(SDK_TAG, format!("v{version}"));
-        assert_eq!(
-            SdkPin::Tag.dependency(),
-            format!(
-                "vy-sdk = {{ git = \"https://github.com/hammandevab/vy\", tag = \"v{version}\" }}"
-            )
-        );
+        assert_eq!(SdkPin::Tag.git_ref(), format!("refs/tags/v{version}"));
     }
 
-    /// A project without `--sdk` pins the SDK to the commit this `vy-dev`
-    /// was built from (`VY_BUILD_COMMIT`), which is on GitHub whether or
-    /// not its version is released; only a `vy-dev` that cannot find
-    /// its commit pins the release tag. A commit is a whole id: anything
-    /// else (a short id, a tag, a branch, nothing) gives the tag.
+    /// A project without `--sdk` carries the SDK this `vy-dev` was built
+    /// with, and says of which commit it is (`VY_BUILD_COMMIT`, or that of
+    /// the checkout it was built in); only a `vy-dev` that cannot find its
+    /// commit names the release tag. A commit is a whole id: anything else
+    /// (a short id, a tag, a branch, nothing) gives the tag.
     #[test]
-    fn sdk_is_pinned_to_the_commit_vy_dev_was_built_from() {
+    fn a_project_carries_the_sdk_of_its_vy_dev() {
         let commit = "0123456789abcdef0123456789abcdef01234567";
         let pin = SdkPin::of(Some(commit));
         assert_eq!(pin, SdkPin::Commit(commit.to_string()));
-        assert_eq!(
-            pin.dependency(),
-            format!(
-                "vy-sdk = {{ git = \"https://github.com/hammandevab/vy\", rev = \"{commit}\" }}"
-            )
-        );
-        assert!(pin.describe().contains("0123456789ab"));
+        assert!(pin.describe().contains(commit));
         for not in [
             None,
             Some(""),
@@ -773,17 +743,12 @@ mod tests {
         ] {
             assert_eq!(SdkPin::of(not), SdkPin::Tag, "{not:?}");
         }
-        assert!(SdkPin::Tag.describe().contains("--sdk"));
         // Built from a checkout without being told, it asks the checkout.
-        if BUILD_COMMIT.is_none()
-            && Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.git")
-                .exists()
-        {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        if BUILD_COMMIT.is_none() && root.join(".git").exists() {
             assert!(matches!(SdkPin::this_build(), SdkPin::Commit(_)));
         }
 
-        // What `create` writes is this build's pin.
         let dir = std::env::temp_dir().join(format!("vy-dev-sdk-pin-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         Scaffold {
@@ -793,16 +758,23 @@ mod tests {
         }
         .create()
         .unwrap();
-        let cargo = std::fs::read_to_string(dir.join("sida/Cargo.toml")).unwrap();
-        let line = SdkPin::this_build().dependency();
-        assert!(cargo.lines().any(|l| l == line), "{line} in {cargo}");
-        assert!(cargo.contains(concat!("(vy-dev ", env!("CARGO_PKG_VERSION"), ")")));
+        let read = |p: &str| std::fs::read_to_string(dir.join("sida").join(p)).unwrap();
+        let cargo = read("Cargo.toml");
+        assert!(
+            cargo.contains("\nvy-sdk = { path = \"vy/vy-sdk\" }\n"),
+            "{cargo}"
+        );
+        assert!(cargo.contains("\n[workspace]\nexclude = [\"vy\"]\n"));
+        assert!(!cargo.contains("git = "), "nothing is fetched");
+        let here = SdkPin::this_build();
+        assert!(read("vy/LAS-MIG.md").contains(&here.names()));
+        assert!(read("Dockerfile").contains(&format!("ARG VY={}\n", here.git_ref())));
+        assert!(read("vy/vy-sdk/src/lib.rs").contains("pub mod prelude"));
         let _ = std::fs::remove_dir_all(&dir);
 
         // Every build that ships a `vy-dev` says its commit, whole: the
         // release (tools/build_release.sh sources tools/repro_env.sh) and
         // the Windows test build.
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
         let repro = read("tools/repro_env.sh");
         assert!(repro.contains("VY_BUILD_COMMIT=$(git rev-parse HEAD 2> /dev/null || true)"));
@@ -855,7 +827,7 @@ mod tests {
         };
         git.create().unwrap();
         let cargo = std::fs::read_to_string(dir.join("annan/Cargo.toml")).unwrap();
-        assert!(cargo.contains(&SdkPin::this_build().dependency()));
+        assert!(cargo.contains(&crate::kit::brings("vy-sdk", "")));
         // With one from the network, a Dockerfile that fetches the tools at
         // the same commit and keeps no key out of the repository.
         let docker = std::fs::read_to_string(dir.join("annan/Dockerfile")).unwrap();
