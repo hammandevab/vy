@@ -199,6 +199,10 @@ fn engine() -> Result<Engine, NotARoomModule> {
     // machines, so a room is the same room everywhere.
     config.wasm_relaxed_simd(false);
     config.cranelift_nan_canonicalization(true);
+    // On the thread that asks. Wasmtime's own way is a pool of threads for
+    // the whole process, which never ends, and a panic where it cannot be
+    // started: a server would keep it for a module it compiles once.
+    config.parallel_compilation(false);
     Engine::new(&config).map_err(|e| NotARoomModule(format!("no engine: {e}")))
 }
 

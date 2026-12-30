@@ -2448,3 +2448,149 @@ fn brev_a_letter_goes_on_a_connection_of_its_own() {
 /// A zone that vouches for the keys of the hosts below it.
 #[path = "delegation_tests.rs"]
 mod delegation;
+
+/// The package of [`package`] with these resources instead of its own.
+fn package_of(key: &SigningKey, files: &[Vec<u8>]) -> Package {
+    let input = |bytes: &Vec<u8>| ResourceInput {
+        mime: "application/octet-stream".into(),
+        bytes: bytes.clone(),
+        size_hint: None,
+    };
+    let res: Vec<ResourceInput> = files.iter().map(input).collect();
+    let wasm = module();
+    let mut manifest = draft().finish(&wasm, &res);
+    manifest.sign(key);
+    Package {
+        manifest,
+        module: wasm,
+        resources: files.to_vec(),
+    }
+}
+
+/// A page's files are asked for several at a time, at most
+/// [`crate::files::AT_ONCE`], and come out in the manifest's order; one
+/// named twice is fetched once; and the next fetch asks for none of them
+/// (SPEC-7.3.1).
+#[test]
+fn spec_7_3_1_files_come_several_at_a_time() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let mut files: Vec<Vec<u8>> = (0..40u8).map(|k| vec![k; 100 + usize::from(k)]).collect();
+    files.push(files[3].clone());
+    let site = Site::new(package_of(&key(0), &files), Form::Manifest, &[key(0)]);
+    let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let server = {
+        let (site, now, most) = (Arc::clone(&site), Arc::clone(&now), Arc::clone(&most));
+        TestServer::start_together(move |req| {
+            if req.path.starts_with(BLOB_PATH_PREFIX) {
+                most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                now.fetch_sub(1, SeqCst);
+            }
+            handle(&site, req)
+        })
+    };
+    let (f, dir) = fetcher("together");
+    let got = f.fetch(&addr(&server, "/hello")).unwrap();
+    assert_eq!(got.package.resources, files);
+    let most = most.load(SeqCst);
+    assert!(
+        (3..=crate::files::AT_ONCE).contains(&most),
+        "{most} at once"
+    );
+    // The manifest, the module, forty files, the keys and the key log.
+    assert_eq!(got.requests, 44);
+    assert_eq!(f.blobs().len(), 41);
+
+    // From the cache, also in a process that starts after this one.
+    drop(f);
+    let g = Fetcher::new(Options::new(&dir)).unwrap();
+    let before = server.requests().len();
+    let again = g.fetch(&addr(&server, "/hello")).unwrap();
+    assert_eq!(again.package.resources, files);
+    let asked = &server.requests()[before..];
+    assert!(asked.iter().all(|r| !r.path.starts_with(BLOB_PATH_PREFIX)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A file that is not what the manifest says is the error, however many
+/// were on their way: at once, also when the one before it takes its time,
+/// and the files are not all asked for when one has failed (SPEC-9.4.1).
+#[test]
+fn spec_9_4_1_a_wrong_file_is_the_error_at_once() {
+    let files: Vec<Vec<u8>> = (0..200u8).map(|k| vec![k; 64]).collect();
+    let p = package_of(&key(0), &files);
+    let slow = p.manifest.resources[4].hash.hex();
+    let wrong = [5, 6, 7].map(|k| p.manifest.resources[k].hash);
+    let site = Site::new(p, Form::Manifest, &[key(0)]);
+    for hash in wrong {
+        let mut site = site.lock().unwrap();
+        site.blob_override.insert(hash, b"something else".to_vec());
+    }
+    let server = {
+        let site = Arc::clone(&site);
+        TestServer::start_together(move |req| {
+            if req.path.ends_with(&slow) {
+                std::thread::sleep(std::time::Duration::from_secs(8));
+            }
+            handle(&site, req)
+        })
+    };
+    let (f, dir) = fetcher("wrong");
+    let began = std::time::Instant::now();
+    match f.fetch(&addr(&server, "/hello")) {
+        Err(Error::HashMismatch { expected, .. }) => assert!(wrong.contains(&expected)),
+        other => panic!("{other:?}"),
+    }
+    assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+    let blobs = |r: &&Request| r.path.starts_with(BLOB_PATH_PREFIX);
+    assert!(server.requests().iter().filter(blobs).count() < 60);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A page that is held opens when the cache's list cannot be written, as
+/// on a full disk (SPEC-7.3.1); and what a client that ended left half
+/// written is gone an hour later.
+#[test]
+fn spec_7_3_1_a_held_page_opens_without_room_for_the_list() {
+    let files: Vec<Vec<u8>> = (0..9u8).map(|k| vec![k; 64]).collect();
+    let site = Site::new(package_of(&key(0), &files), Form::Manifest, &[key(0)]);
+    let server = serve(&site);
+    let (f, dir) = fetcher("no-room");
+    f.fetch(&addr(&server, "/hello")).unwrap();
+    let blobs = dir.join("blobs");
+    // Where the list is written before it is given its name.
+    std::fs::create_dir(blobs.join("index.tmp")).unwrap();
+    assert!(f.blobs().save().is_err(), "the list can be written");
+    let got = f.fetch(&addr(&server, "/hello")).unwrap();
+    assert_eq!(got.package.resources, files);
+    drop(f);
+
+    let (old, new) = (blobs.join("a.1-1.tmp"), blobs.join("a.1-2.tmp"));
+    std::fs::write(&new, b"half").unwrap();
+    let file = std::fs::File::create(&old).unwrap();
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(4000);
+    file.set_modified(past).unwrap();
+    drop(file);
+    Fetcher::new(Options::new(&dir)).unwrap();
+    assert!(!old.exists() && new.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Two names for one file that do not agree of its size: the second is not
+/// handed out (SPEC-4.1.5).
+#[test]
+fn spec_4_1_5_a_file_named_twice_has_one_size() {
+    let files = vec![vec![7u8; 900], vec![7u8; 900]];
+    let mut p = package_of(&key(0), &files);
+    p.manifest.resources[1].size = 1;
+    p.manifest.sign(&key(0));
+    let server = serve(&Site::new(p, Form::Manifest, &[key(0)]));
+    let (f, dir) = fetcher("twice");
+    match f.fetch(&addr(&server, "/hello")) {
+        Err(Error::SizeMismatch {
+            declared, actual, ..
+        }) => assert_eq!((declared, actual), (1, 900)),
+        other => panic!("{other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

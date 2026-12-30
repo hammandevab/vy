@@ -541,6 +541,47 @@ fn read_entry(path: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The most threads a page is compiled on. Each holds a function's memory
+/// while it works; past this many it is the biggest function that takes the
+/// time.
+const COMPILE_THREADS: usize = 8;
+/// The stack of each: what the main thread has had on Linux, whatever the
+/// system gives a thread.
+const COMPILE_STACK: usize = 8 << 20;
+
+/// `wasm` compiled, its functions spread over the machine's cores by
+/// threads that have ended when this returns: a page's process runs on one
+/// thread, as it always has. What comes out is the same bytes however many
+/// threads there were. Where none can be started it is done on this one.
+fn compile(engine: &Engine, wasm: &[u8]) -> wasmtime::Result<Module> {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = cores.min(COMPILE_THREADS);
+    let spread = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(COMPILE_STACK)
+        .thread_name(|_| "vy-compile".into())
+        .build_scoped(
+            |thread| thread.run(),
+            |pool| pool.install(|| Module::new(engine, wasm)),
+        );
+    spread.unwrap_or_else(|_| compile_here(engine, wasm))
+}
+
+/// The same on this thread alone. Outside every pool wasmtime would start
+/// one for the whole process, and panic where it cannot: so this thread is
+/// made a pool of its own the first time, and is one from then on.
+fn compile_here(engine: &Engine, wasm: &[u8]) -> wasmtime::Result<Module> {
+    if rayon::current_thread_index().is_none() {
+        let alone = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .use_current_thread()
+            .build();
+        // Let go of here, and still this thread's.
+        alone.map_err(|e| wasmtime::Error::msg(e.to_string()))?;
+    }
+    Module::new(engine, wasm)
+}
+
 /// The compiled module for verified `wasm`: deserialized from the code
 /// the host offered, otherwise compiled now. With [`CompileCache::Host`] a
 /// compiled module comes with its serialized form, for the host to store.
@@ -579,7 +620,7 @@ pub(crate) fn module(
             }
         }
     };
-    let module = Module::new(engine, wasm).map_err(|e| Error::Instantiate(e.to_string()))?;
+    let module = compile(engine, wasm).map_err(|e| Error::Instantiate(e.to_string()))?;
     let module_time = started.elapsed();
     let code = hosted.then(|| module.serialize().ok()).flatten();
     let stats = LoadStats {
@@ -676,5 +717,33 @@ mod tests {
             assert!(!is_tmp_name(&not), "{not}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod compile_tests {
+    use super::*;
+
+    /// The compiled module is the same bytes on one thread and on many: the
+    /// cache, and what a page does, do not depend on the machine's cores
+    /// (SPEC-2.1.5).
+    #[test]
+    fn spec_2_1_5_the_code_does_not_depend_on_the_threads() {
+        let functions: String = (0..300)
+            .map(|k| format!("(func (param i32) (result i32) local.get 0 i32.const {k} i32.add)"))
+            .collect();
+        let wasm = wat::parse_str(format!("(module {functions})")).expect("wat");
+        let engine = crate::wasm::engine();
+        let spread = compile(engine, &wasm).expect("module");
+        let spread = spread.serialize().expect("bytes");
+        // Where no thread can be started, and more than once there.
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                for _ in 0..3 {
+                    let alone = compile_here(engine, &wasm).expect("module");
+                    assert!(alone.serialize().expect("bytes") == spread);
+                }
+            });
+        });
     }
 }

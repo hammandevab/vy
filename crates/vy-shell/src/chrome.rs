@@ -126,7 +126,10 @@ pub enum PageView<'a> {
     /// keyboard's focus ([`SHORTCUTS`]).
     Empty(Option<usize>),
     /// The page is being fetched.
-    Loading,
+    Loading {
+        /// It is here, and is being checked, compiled and started.
+        here: bool,
+    },
     /// The page could not be loaded (SPEC-7.2.2).
     Error {
         /// Short title.
@@ -1762,9 +1765,14 @@ pub fn draw(view: &View<'_>, text: &mut TextEngine, styles: &Styles) -> (Vec<u8>
                 &mut layout,
             );
         }
-        PageView::Loading => {
+        PageView::Loading { here } => {
             let r = Rect::new(page.x, page.y + page.h * 0.3, page.w, 30.0);
-            centred_both(&mut dl, text, styles.page_muted, r, "Hämtar sidan…");
+            let says = if here {
+                "Gör sidan klar…"
+            } else {
+                "Hämtar sidan…"
+            };
+            centred_both(&mut dl, text, styles.page_muted, r, says);
         }
         PageView::Error {
             title,

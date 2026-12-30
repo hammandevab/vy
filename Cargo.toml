@@ -67,8 +67,12 @@ vy-sdk = { path = "crates/vy-sdk" }
 anyhow = "1"
 wasmparser = "0.220"
 # wasmtime without default features: no component model, no async, no GC, no
-# threads (SPEC-4.2.3), no cache, no parallel compilation, no profiling.
-wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std"] }
+# threads (SPEC-4.2.3), no cache, no profiling. Parallel compilation: a page's
+# functions are compiled on all the machine's cores, in a pool that is gone
+# when they are (docs/notes/lang-laddning.md); rayon is what wasmtime does it
+# with, and named here only to make that pool.
+wasmtime = { version = "50", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
+rayon = "1"
 sha2 = { version = "0.11", default-features = false }
 # CRC-32 for the compilation cache's entries (damage, not tampering); already in the
 # tree through png (flate2) and wasmtime (object).

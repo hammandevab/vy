@@ -72,12 +72,19 @@ pub const DIALOG_ARM_MS: i64 = 700;
 /// twice as slow has a fifth of it; a module that takes longer is one of
 /// those SPEC-9.3.9 does not count. A debug build compiles about ten times
 /// slower (Arena 12 s, Hopp 3D 5 s in a tab process) and is given 120 s
-/// (`docs/notes/laddvakt.md`).
+/// (`docs/notes/laddvakt.md`). For every whole MiB of module there is
+/// [`LOAD_DEADLINE_PER_MIB`] more.
 pub const LOAD_DEADLINE: Duration = if cfg!(debug_assertions) {
     Duration::from_secs(120)
 } else {
     Duration::from_secs(10)
 };
+
+/// What each whole MiB of a page's module adds to [`LOAD_DEADLINE`]
+/// (SPEC-9.3.10): a game of 6.6 MB took 8 s to compile on one core of a
+/// fast machine, more than the ten seconds on many
+/// (`docs/notes/lang-laddning.md`).
+pub const LOAD_DEADLINE_PER_MIB: Duration = Duration::from_secs(5);
 
 /// How a stop at the load deadline begins (SPEC-9.3.10).
 const LOAD_STOPPED: &str = "load stopped after";
@@ -474,6 +481,11 @@ struct Tab {
     /// `vy_init` has answered: what the load deadline counts from
     /// (SPEC-9.3.10).
     load_sent: Option<Instant>,
+    /// What the size of its module adds to the deadline
+    /// ([`LOAD_DEADLINE_PER_MIB`]).
+    load_longer: Duration,
+    /// The navigation whose end has been told ([`Tab::tell_end`]).
+    told: Option<u64>,
     /// The memory the tab's process may use for its page
     /// (`sandbox::memory_cap`, SPEC-9.3.10).
     memory_cap: usize,
@@ -577,6 +589,8 @@ impl Tab {
             seen: storage::Seen::default(),
             snapshot_asked: false,
             load_sent: None,
+            load_longer: Duration::ZERO,
+            told: None,
             memory_cap: crate::sandbox::DEFAULT_MEMORY_LIMIT,
             load_stop: None,
         }
@@ -681,6 +695,19 @@ impl Tab {
             return Err(vy_abi::err::E_ORIGIN);
         }
         Ok(())
+    }
+
+    /// Says once on standard error that the page did not open, or stopped,
+    /// and why: what one who asks for help with it can send.
+    fn tell_end(&mut self) {
+        let why = match &self.state {
+            State::Failed(e) => e.title().to_string(),
+            State::Rejected(why) | State::Stopped(why) | State::Gone(why) => why.clone(),
+            State::Empty | State::Loading | State::Running => return,
+        };
+        if self.told.replace(self.generation) != Some(self.generation) {
+            eprintln!("vy-shell: {}: {why}", self.display);
+        }
     }
 
     fn running(&self) -> bool {
@@ -2280,10 +2307,12 @@ impl Shell {
                         reported: None,
                     }
                 });
+                let mib = (request.wasm.len() >> 20) as u32;
                 conn.send(&ToTab::Load(Box::new(request)));
                 tab.conn = Some(conn);
                 tab.state = State::Loading;
                 tab.load_sent = Some(Instant::now());
+                tab.load_longer = LOAD_DEADLINE_PER_MIB * mib;
                 tab.memory_cap = memory_cap;
                 tab.load_stop = None;
                 // `vy_init` may store: the load counts as something sent
@@ -3075,7 +3104,9 @@ impl Shell {
             None => PageView::Empty(None),
             Some(t) => match &t.state {
                 State::Empty => PageView::Empty(self.welcome),
-                State::Loading => PageView::Loading,
+                State::Loading => PageView::Loading {
+                    here: t.load_sent.is_some(),
+                },
                 State::Running => {
                     if t.under_min {
                         blocks = markdown::parse(
@@ -3876,6 +3907,7 @@ impl Shell {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return;
         };
+        tab.tell_end();
         if !tab.running() || tab.hidden || tab.tick_pending || !(tab.tick_due || tab.wants_more) {
             return;
         }
@@ -6725,11 +6757,14 @@ impl Shell {
     /// process's memory.
     fn loads_in(&self) -> Option<Duration> {
         let now = Instant::now();
-        let loading = self.tabs.iter().filter_map(|t| t.load_sent);
+        let loading = self
+            .tabs
+            .iter()
+            .filter_map(|t| t.load_sent.map(|sent| (sent, t.load_longer)));
         let deadline = self.load_deadline.and_then(|d| {
             loading
                 .clone()
-                .map(|sent| (sent + d).saturating_duration_since(now))
+                .map(|(sent, longer)| (sent + d + longer).saturating_duration_since(now))
                 .min()
         });
         #[cfg(target_os = "macos")]
@@ -6756,7 +6791,7 @@ impl Shell {
             let Some(sent) = tab.load_sent else {
                 continue;
             };
-            let why = match deadline {
+            let why = match deadline.map(|d| d + tab.load_longer) {
                 Some(d) if now.duration_since(sent) >= d => Some(format!(
                     "{LOAD_STOPPED} {d:?}: checking, compiling and starting the page took longer \
                      than this client allows (SPEC-9.3.10)"
