@@ -14,5 +14,5 @@
     {"path": "res/hjalte.vyt", "mime": "application/octet-stream"},
     {"path": "res/vakt.vyt", "mime": "application/octet-stream"}
   ],
-  "fallback": "# Mitt spel\n\nFyren på toppen av kullen har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, slå med vänster musknapp eller E, rulla undan med höger musknapp eller skift och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10; ingen sådan klient är släppt än. Världen ritas av grafikkortet."
+  "fallback": "# Mitt spel\n\nFyren på toppen av kullen har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, slå med vänster musknapp eller E, rulla undan med höger musknapp eller skift och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10. Världen ritas av grafikkortet."
 }

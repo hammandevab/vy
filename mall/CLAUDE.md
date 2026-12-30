@@ -75,11 +75,11 @@ och `vy-cli` är värdens bygge kontrollen: kör `cargo build` och `cargo test` 
 `ARG VY` i `Dockerfile` är samma commit: `vy-dev upgrade` byter båda. Nycklar (`*.key`)
 hör aldrig hemma i repot. Mer står i `docs/RAILWAY.md` i Vy:s repo.
 
-En sida på en egen sajt får använda allt som finns, också det som är under arbete: vatten, väder och
-figurer med skelett i 3D, ljud med plats, musik i lager, rum för flera spelare och sparat per konto. Det står i Vy:s bygghandbok med det nyaste, `docs/BYGGHANDBOK-NY.md`, på den commit som står i
+En sida får använda allt som finns: vatten, väder och figurer med skelett i 3D (ABI 1.6 och 1.9), handkontroll
+(1.9), ljud med plats och musik i lager (1.10), rum för flera spelare och sparat per konto. Det står i Vy:s bygghandbok, `docs/BYGGHANDBOK-NY.md`, på den commit som står i
 `vy/LAS-MIG.md`: `https://github.com/hammandevab/vy/blob/<commit>/docs/BYGGHANDBOK-NY.md`. Läs den när
-uppdraget är ett spel eller en 3D-sida. En sida som ska visas i en släppt VyberWeb håller sig till det
-som står i den här filen.
+uppdraget är ett spel eller en 3D-sida. VyberWeb visar ABI 1.6–1.10 från v0.9.0; en webbläsare på en egen sajt
+visar dem redan.
 
 ## Komponenter (`vy_sdk::ui`)
 
@@ -167,6 +167,7 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   `FetchDone { request, status, bytes }`, `Visibility { visible }`,
   `PointerLock { locked, why }`, `PointerDelta { dx, dy, buttons, modifiers }` (ABI 1.2),
   `IdSigned { request, assertion }` (ABI 1.4),
+  `MsgDone`, `MsgSent`, `MsgSize` och `MsgShow` (Brev, ABI 1.7 och 1.8), `Pad` (handkontroll, ABI 1.9),
   `Budget { used_ms, allowed_ms, last_warning }`, `Capability { cap, granted }`,
   `Unknown { kind, a, b, c, d }`. Tangentkoder (USB HID) i `vy_sdk::event::key`: `ENTER`,
   `ESCAPE`, `BACKSPACE`, `SPACE`, `DELETE`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `LEFT`,
@@ -208,7 +209,7 @@ med namn: `use vy_sdk::{fetch_begin, fetch_poll, fetch_read, Method, state_get, 
   `modules/arena/src/lib.rs` i Vy:s repo visar hur), så skriver `vy-dev host` in sajtens adress när den startar.
   Namnet står i intyget (`vy_sdk::id::said`), och `/_vy/keep/<sida>/` sparar åt den som är inloggad
   (`docs/identitet/README.md`, "Det en sida sparar").
-- Ljus och glas i 3D-lagret (ABI 1.5, från v0.8.0; ingen capability): efter `Frame::scene` och
+- Ljus och glas i 3D-lagret (ABI 1.5, från v0.9.0; ingen capability): efter `Frame::scene` och
   alla `Frame::mesh`, i den ordningen, högst en `Frame::look(&m3::Look { exposure, bloom,
   bloom_from, haze })` (bilden i linjärt ljus, med glöd och tonkurva; färgerna räknas då som
   linjära), högst 16 `Frame::light(&m3::Light { at, color, reach })` (punktljus, färg 0–64) och
