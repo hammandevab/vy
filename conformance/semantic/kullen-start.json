@@ -1,0 +1,14 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 844, "h": 390, "text": "En gräsklädd kulle om hösten: en stig slingrar sig upp mellan granar och stenar till en murrest och en stenskål på toppen. En svärdsman med huva, röd mantel och en lykta vid höften är på väg upp, och krönta vakter i rostigt järn vaktar skålen."},
+    {"id": 2, "parent_id": 0, "role": 2, "role_name": "heading", "x": 344.01, "y": 23.4, "w": 155.98, "h": 55, "text": "Kullen"},
+    {"id": 3, "parent_id": 0, "role": 1, "role_name": "text", "x": 248.235, "y": 84.4, "w": 347.53, "h": 18.75, "text": "Fyren på toppen har slocknat, och den vaktas."},
+    {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 259.66498, "y": 103.15, "w": 324.67, "h": 18.75, "text": "Ta dig upp, slå vakterna och tänd den igen."},
+    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 212, "y": 140.40001, "w": 0, "h": 0, "text": "Ditt namn"},
+    {"id": -1, "parent_id": 0, "role": 5, "role_name": "textbox", "x": 212, "y": 140.40001, "w": 205, "h": 40, "text": ""},
+    {"id": 6, "parent_id": 0, "role": 1, "role_name": "text", "x": 427, "y": 140.40001, "w": 0, "h": 0, "text": "Kod, om någon väntar"},
+    {"id": -2, "parent_id": 0, "role": 5, "role_name": "textbox", "x": 427, "y": 140.40001, "w": 205, "h": 40, "text": ""},
+    {"id": -3, "parent_id": 0, "role": 4, "role_name": "button", "x": 212, "y": 190.40001, "w": 420, "h": 46, "text": "Spela"},
+    {"id": -4, "parent_id": 0, "role": 4, "role_name": "button", "x": 212, "y": 246.40001, "w": 420, "h": 40, "text": "Spela med andra"}
+  ]
+}
