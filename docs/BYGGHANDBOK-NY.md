@@ -3995,6 +3995,38 @@ hålls, släpps och är snabbast just när det biter. `stop(hårt)` är hur län
 till reglerna), `flinch` och `shake` är ryckt i kroppen och i ögat (låt spelaren stänga av det). `Tokens` håller hur
 många som får slå samtidigt. `vy_sdk::ways` är vägen runt det som står emellan, ur några få punkter lagda för hand.
 
+#### Striden, färdig att ta
+
+`vy_sdk::fight` är striden ur ett stort spel, med dess egna tal: hugg i rad, ett tungt som man håller och släpper, ett
+skydd som parerar de första 0,2 sekunderna, en rulle som inget biter på, rusning, ett hugg ned ur ett språng, och en
+andning som allt kostar. Skriv inte om den: ta den, spela den, och ändra sedan talen.
+
+- `Fighter::step(&Arms::SWORD, &ask, står_på_marken, dt)` säger vart kroppen ska och, i exakt ett steg, att ett hugg
+  biter (`Out::hit`). Vem det når frågar spelet själv med `Hit::reaches`. `Fighter::takes(var, &Blow)` säger vad ett slag
+  mot honom blev: förbi, i sista stund, parerat, buret eller träff.
+- Det som gör att han lyder handen står redan i den: ett tryck lite för tidigt väntar, en rulle, ett språng och ett skydd
+  tar honom ur ett hugg som inte har bitit, och nästa hugg i raden börjar innan det förra är hemma.
+- `aims` väljer vem ett hugg gäller. `Poise` är fotfästet hos den som slås: är det slut raglar han, öppen för allt.
+- `Arms` har svärd, tvåhandssvärd, hammare, spjut och nävar. Ett eget vapen är en rad tal.
+
+#### Kroppen i striden
+
+`vy_sdk::moves::Moves` rör en figur efter en `Fighter`, med ett anrop per bild. Klippen är bara inspelningar; det som gör
+dem levande läggs på här: hugget dras tillbaka, hålls ett andetag och släpps allt fortare tills det biter just när
+reglerna säger det, höften går före axlarna, tyngden går bak och sedan fram över fötter som står, språnget lutar in i
+svängen, landningen tas med knäna, och den som blir träffad kastas åt det håll slaget kom.
+
+1. Figuren ska ha de vanliga namnen på lederna (`Hips`, `Spine02`, `Spine`, `Head`, `RightArm`, `LeftUpLeg` …).
+2. `Clips::SWORD` säger vilka klipp som används och var i dem ett hugg börjar, är draget, biter och är över. Har figuren
+   egna klipp skriver du en egen `Clips`. Ett klipp som saknas ersätts av vakten.
+3. `Steps` är hur långt ett varv av gång, språng och rusning för honom: talen ur `vy-dev gait`.
+4. `moves.frame(&mut figur, (&fighter, &Arms::SWORD), &Stands { at, y, calm }, &height, (tid, dt))`. Sedan säger
+   `moves.cuts()` när bladet skär luften och `moves.fell()` vilken fot som kom ned.
+
+Kullen (`modules/kullen`) är hela exemplet: `rules/src/lib.rs` har striden, `src/people.rs` kroppen, `src/fx.rs`
+gnistorna och ljuset efter bladet, `src/lib.rs` skaket i ögat. Dess rörelser i `res/hjalte.vyt` går att låna till en figur
+med samma leder.
+
 #### Kameran bakom ryggen
 
 `vy_sdk::follow::Follow` vrids av spelaren och hittar sin egen plats: tillbaka från axeln så långt det är fritt, över
