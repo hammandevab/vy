@@ -81,8 +81,8 @@ värden bygger och kontrollerar resten (`Dockerfile`).
 `Dockerfile` gör projektet till en egen sajt på en värd som bygger en sådan, till exempel Railway (den finns
 inte i ett projekt som gjordes med `--sdk`, som bara går att bygga på den datorn): en push bygger sidan och rummet och visar spelet i en vanlig webbläsare på `/webb/mitt-spel`. Går bygget
 inte igenom ligger den förra versionen kvar. Sidan får veta sin adress när den startar; du skriver
-den ingenstans. `rev` i de tre `Cargo.toml` och `ARG VY` i `Dockerfile` är samma commit: byt alla
-fyra eller ingen. Nycklar (`*.key`) hör aldrig hemma i repot.
+den ingenstans. SDK:t ligger i `vy/` och är samma commit som `ARG VY` i `Dockerfile`:
+`vy-dev upgrade` byter båda. Läs gärna i mappen, men ändra inget där. Nycklar (`*.key`) hör aldrig hemma i repot.
 
 Figurerna, bilderna och ljuden i `res/` och `src/sounds.rs` följer Vy:s licens och får användas i ditt
 spel. Byt dem ändå så snart du kan: det är de som gör att spelet ser ut som ditt.
@@ -91,8 +91,8 @@ spel. Byt dem ändå så snart du kan: det är de som gör att spelet ser ut som
 
 Allt om motorn står i Vy:s repo på samma commit som verktygen:
 
-- `https://github.com/hammandevab/vy/blob/0b49b34244ffcb75b8a069c98472b2e57429d31a/docs/3d-lager/SPEL.md` : fötter som står, kameran, slagets takt, gnistor, ljus.
-- `https://github.com/hammandevab/vy/blob/0b49b34244ffcb75b8a069c98472b2e57429d31a/docs/BYGGHANDBOK-NY.md` : hela handboken, med varje funktion.
+- `https://github.com/hammandevab/vy/blob/a83306ba3c6ce3210978afdb6578b32d9289b166/docs/3d-lager/SPEL.md` : fötter som står, kameran, slagets takt, gnistor, ljus.
+- `https://github.com/hammandevab/vy/blob/a83306ba3c6ce3210978afdb6578b32d9289b166/docs/BYGGHANDBOK-NY.md` : hela handboken, med varje funktion.
 
 Når du inte nätet ligger samma filer på datorn efter första bygget, under
 `~/.cargo/git/checkouts/vy-*/*/docs/` (på Windows `%USERPROFILE%\.cargo\git\checkouts`).

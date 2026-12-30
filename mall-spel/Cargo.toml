@@ -9,9 +9,8 @@ description = "A Vy game"
 crate-type = ["cdylib"]
 
 [dependencies]
-# Vy's crates are of one commit, here, in rules/ and in room/, and the
-# Dockerfile's ARG VY is the same.
-vy-sdk = { git = "https://github.com/hammandevab/vy", rev = "0b49b34244ffcb75b8a069c98472b2e57429d31a" }
+# Vy's SDK, in the project itself; `vy-dev upgrade` brings a newer one.
+vy-sdk = { path = "vy/vy-sdk" }
 # The game itself: `rules::` in the page.
 rules = { package = "mitt-spel-rules", path = "rules" }
 
@@ -38,3 +37,4 @@ opt-level = 2
 # The page, its rules and the room module that runs the rules on a server.
 [workspace]
 members = ["rules", "room"]
+exclude = ["vy"]

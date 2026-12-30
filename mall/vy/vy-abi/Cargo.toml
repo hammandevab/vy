@@ -1,0 +1,9 @@
+[package]
+name = "vy-abi"
+version = "0.8.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/hammandevab/vy"
+description = "ABI constants shared by the Vy host and Vy modules (no_std)"
+
+[dependencies]

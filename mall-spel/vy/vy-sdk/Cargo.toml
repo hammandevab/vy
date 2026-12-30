@@ -1,0 +1,26 @@
+[package]
+name = "vy-sdk"
+version = "0.8.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/hammandevab/vy"
+description = "Module-side SDK for Vy pages: typed ABI bindings, frame builder, layout, events, exports"
+
+[features]
+# `span!` marks the parts of a frame for `vy-cli conformance --frames`. For
+# a build that is measured, not for one that is published: without it the
+# marks are nothing at all.
+spans = []
+# `shots::said` reads what `vy-cli shots` tells the page before it starts: which
+# place, which hour. For a build that is looked at, not for one that is
+# published: without it nobody is ever told anything, and the module has no
+# place for it.
+shots = []
+
+[dependencies]
+vy-abi = { path = "../vy-abi" }
+vy-rules = { path = "../vy-rules" }
+
+[lints.clippy]
+# The SDK is linked into every module; a missing doc is a missing contract.
+missing_safety_doc = "deny"
