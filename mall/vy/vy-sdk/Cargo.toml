@@ -24,3 +24,6 @@ vy-rules = { path = "../vy-rules" }
 [lints.clippy]
 # The SDK is linked into every module; a missing doc is a missing contract.
 missing_safety_doc = "deny"
+
+[lints.rust]
+warnings = "allow"

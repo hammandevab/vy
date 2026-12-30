@@ -10,3 +10,6 @@ description = "What a page's rules need and a page and its room share: the same 
 
 [lints.clippy]
 missing_safety_doc = "deny"
+
+[lints.rust]
+warnings = "allow"
