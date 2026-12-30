@@ -3,7 +3,7 @@
 3D-lagret är den del av klienten som ritar en värld: modeller, ljus, skuggor, väder, vatten och det
 som lyser. En sida säger i varje bild vad som finns och hur det ska se ut, och klienten ritar det med
 grafikkortet. Den här sidan är registret över delarna: vad var och en gör, värden att börja med, och ett
-exempel som har allt. Hur man gör ett helt spel av det står i `docs/3d-lager/SPEL.md` (i handboken: del 14), och hur man får in
+exempel som har allt. Hur man gör ett helt spel av det står i `docs/3d-lager/SPEL.md` (i handboken: del 13), och hur man får in
 modeller i `docs/SDK.md` ("Matte, platser, former och figurer").
 
 **Manifestet.** En sida som använder allt det här skriver `"abi": "1.9"` och ber om mer minne än mallens 2 MB:
@@ -11,8 +11,8 @@ modeller i `docs/SDK.md` ("Matte, platser, former och figurer").
 för låg.
 
 **Vad som är låst.** `scene` och `mesh` finns från ABI 1.1, och `look`, `light` och `glass` från 1.5.
-Resten är ABI 1.6 och 1.9, som är under arbete: ingen släppt klient har dem, men webbvisningen på en egen
-sajt och provbygget för Windows har dem.
+Resten är ABI 1.6 och 1.9. Allt är låst och ändras inte: VyberWeb har det från v0.9.0, och webbvisningen på en
+egen sajt har det.
 
 ## Delarna, i den ordning de måste komma
 

@@ -6,6 +6,6 @@
   "memory_max": 64,
   "published": "2026-12-17",
   "capabilities": {"ime": {}, "messaging": {"sealed": true}, "net": {"origins": ["https://brev.exempel.test"]}},
-  "fallback": "# Brev\n\nBrev mellan Vy-ID-konton, förseglade, öppnade och ritade av Vy-klienten med nycklar och texter som stannar i den. Sidan kräver en Vy-klient med ABI 1.8; ingen sådan klient är släppt än.",
+  "fallback": "# Brev\n\nBrev mellan Vy-ID-konton, förseglade, öppnade och ritade av Vy-klienten med nycklar och texter som stannar i den. Sidan kräver en Vy-klient med ABI 1.8.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/brev"
 }

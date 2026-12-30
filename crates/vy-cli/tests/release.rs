@@ -310,13 +310,13 @@ fn spec_9_7_1_the_release_gives_rights_and_the_key_only_where_used() {
 /// v0.5.0 those for ABI 1.2 (SPEC-E.1.2), since v0.6.0 Arena, which
 /// sounds, for ABI 1.3 (SPEC-F.1.2), and since v0.7.0 Intyg, which asks
 /// who the user is, for ABI 1.4 (SPEC-G.1.2), and since v0.8.0 Arena
-/// again, which draws with light and glass, for ABI 1.5 (SPEC-H.1.2).
-/// ABI 1.6 and 1.7 are under work. `tools/publish_site.sh` leaves out a draft that
-/// needs an ABI no released client has unless `VY_SITE_AHEAD` names it,
-/// and refuses a name that is not such a draft before it builds anything;
-/// today that is Arena, which draws with the shadow in corners, relief
-/// and the picture's colour (ABI 1.6) and which the public server's image
-/// names; and Brev, which has letters sealed by the client (ABI 1.7). (How a
+/// again, which draws with light and glass, for ABI 1.5 (SPEC-H.1.2),
+/// and since v0.9.0 those for ABI 1.6 to 1.10 (SPEC-I.1.2 to
+/// SPEC-M.1.2): Arena, Brev, 3D-lagret, Ljud i rymden and Kullen.
+/// `tools/publish_site.sh` leaves out a draft that needs an ABI no
+/// released client has unless `VY_SITE_AHEAD` names it, and refuses a name
+/// that is not such a draft before it builds anything; today no draft is
+/// one. (How a
 /// page ahead of its release is published is tried in
 /// `the_site_script_publishes_what_it_lists`.)
 #[test]
@@ -342,7 +342,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         )
     };
     // The drafts, by the ABI they need.
-    let (mut first, mut second, mut fourth, mut ahead) =
+    let (mut first, mut second, mut fourth, mut newest) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
@@ -366,7 +366,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
                     .any(|v| draft.contains(&format!("\"abi\": \"{v}\""))),
                 "{name}"
             );
-            ahead.push(name);
+            newest.push(name);
         }
     }
     second.sort();
@@ -378,31 +378,24 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // from a released client: id_sign of ABI 1.4 is all it needs. Publicera,
     // the site's page for publishing keys (docs/bygg/README.md), too.
     assert_eq!(fourth, ["intyg", "koppla", "publicera"]);
-    // Arena needs ABI 1.6, which no released client has: it is on the
-    // public server ahead of its release (the Dockerfile below names it),
-    // where the owner plays it with a test build of the client.
-    // Brev needs ABI 1.8, under work too (SPEC appendix J and K), and
-    // 3D-lagret ABI 1.9 (SPEC appendix L), and Ljud i rymden and Kullen
-    // ABI 1.10 (SPEC appendix M).
-    ahead.sort();
-    assert_eq!(ahead, ["arena", "brev", "kulle", "lagret", "ljud"]);
+    // Arena needs ABI 1.6, Brev 1.8, 3D-lagret 1.9, and Ljud i rymden and
+    // Kullen 1.10: all came with v0.9.0.
+    newest.sort();
+    assert_eq!(newest, ["arena", "brev", "kulle", "lagret", "ljud"]);
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
-    // docs/RELEASING.md).
+    // docs/RELEASING.md): today none is ahead.
     for entry in std::fs::read_dir(root().join("conformance/manifests")).unwrap() {
         let path = entry.unwrap().path();
-        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
         let draft = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(
-            draft.contains("ingen sådan klient är släppt än"),
-            ahead.contains(&name),
+        assert!(
+            !draft.contains("ingen sådan klient är släppt än"),
             "{}: the fallback and the release",
             path.display()
         );
     }
-    // The client has ABI 1.10; 1.6 to 1.10 are under work (SPEC appendix I
-    // to M): no client with them is released, and a page for one joins the
-    // site with the release that freezes it.
+    // The client has ABI 1.10, and all of it is frozen: a page for a newer
+    // one joins the site with the release that freezes it.
     assert_eq!(
         (vy_abi::ABI_MAJOR, vy_abi::ABI_MINOR),
         (1, 10),
@@ -411,38 +404,23 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     assert!(
         std::fs::read_to_string(root().join("tools/publish_site.sh"))
             .unwrap()
-            .contains("\nreleased=\" 1.0 1.1 1.2 1.3 1.4 1.5 \"\n"),
+            .contains("\nreleased=\" 1.0 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 1.10 \"\n"),
         "the site's released versions"
     );
-    let mut all = [first, second, fourth].concat();
+    let mut all = [first, second, fourth, newest].concat();
     all.sort();
 
     let (ok, names, said) = list(None);
     assert!(ok, "{said}");
     assert_eq!(names, all, "a site holds what a released client opens");
-    assert!(
-        said.contains("not on the site: arena needs ABI 1.6")
-            && said.contains("not on the site: brev needs ABI 1.8"),
-        "{said}"
-    );
-    // Named, Arena is on it too, and Brev.
-    let (ok, names, said) = list(Some("arena"));
-    assert!(ok, "{said}");
-    let mut with_arena = [all.clone(), vec!["arena".to_string()]].concat();
-    with_arena.sort();
-    assert_eq!(names, with_arena);
-    let (ok, names, said) = list(Some("arena brev"));
-    assert!(ok, "{said}");
-    let mut with_both = [with_arena.clone(), vec!["brev".to_string()]].concat();
-    with_both.sort();
-    assert_eq!(names, with_both);
+    assert!(!said.contains("not on the site"), "{said}");
 
-    // No other name is taken: not one of the pages for 1.1 or 1.4, not a
+    // No name is taken: not one of the pages a released client opens, not a
     // misspelt one, not a page every client opens and not the one that is
     // only run locally.
     for wrong in [
         "sprites",
-        "arena intyg",
+        "arena brev",
         "intyg",
         "arna",
         "hello",
@@ -481,10 +459,9 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         assert!(first.contains(&format!("\nframes = {frames}\n")), "{first}");
     }
 
-    // The public server's image names Arena and Brev ahead of their
-    // release and no other page, and the step fails when the script does;
-    // no workflow names a page. Brev is there for the owner's test build
-    // (docs/brev/README.md, beslut 20), and the image turns its relay on.
+    // The public server's image names no page ahead of its release, and
+    // the step fails when the script does; no workflow names a page. Brev
+    // has its relay on in the image (docs/brev/README.md, beslut 20).
     let docker = std::fs::read_to_string(root().join("Dockerfile")).unwrap();
     let published: Vec<&str> = docker
         .lines()
@@ -493,7 +470,7 @@ fn a_site_holds_the_pages_a_released_client_opens() {
         .collect();
     assert_eq!(
         published,
-        ["VY_SITE_AHEAD=\"arena brev\" VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" VY_SITE_WEBB=1 tools/publish_site.sh /srv $key; \\"]
+        ["VY_SITE_ORIGIN=\"$origin\" VY_SITE_ROOMS=\"$rooms\" VY_SITE_WEBB=1 tools/publish_site.sh /srv $key; \\"]
     );
     // The web view (docs/webb/W2.md): the image builds its core in a step
     // of its own, the site is published with it or not at all
@@ -590,10 +567,9 @@ fn a_site_holds_the_pages_a_released_client_opens() {
             && docker.contains("echo \"site origin: none given"),
         "the build does not say which origin it took"
     );
-    assert_eq!(
-        docker.matches("VY_SITE_AHEAD=").count(),
-        docker.matches("VY_SITE_AHEAD=\"arena brev\" ").count(),
-        "the image names another page"
+    assert!(
+        !docker.contains("VY_SITE_AHEAD="),
+        "the image names a page ahead of its release"
     );
     for name in ["release.yml", "macos-app.yml"] {
         assert!(

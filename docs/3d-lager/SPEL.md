@@ -4,9 +4,9 @@ Så bygger du ett spel som Kullen: från en modell i en fil till en strid som g�
 Guiden är skriven för den som redan har gjort en sida med `docs/SDK.md`, människa eller maskin, och pekar
 in i Kullen (`modules/kulle`), som är ett helt spel och går att kopiera ifrån.
 
-**ABI 1.9 är under arbete.** Ingen klient med den är släppt, och det som står här kan ändras tills
-bilaga L är fryst. Provbygget för Windows har den, och `vy-cli` ritar allt headless. Vad varje
-del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 13).
+**ABI 1.9 och 1.10** har VyberWeb från v0.9.0. Webbvisningen på en egen sajt har dem, och `vy-cli` ritar allt
+utan fönster. Vad varje
+del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 12).
 
 **Manifestet** säger `"abi": "1.9"` och `"memory_max": 128` (8 MB; en enhet är 64 KB). Mallen har `1.0` och 2 MB,
 som är för lite för en värld med figurer.

@@ -12,6 +12,6 @@
     {"path": "../../modules/lagret/res/moln.png", "mime": "image/png", "w": 64, "h": 64},
     {"path": "../../modules/lagret/res/kula.png", "mime": "image/png", "w": 64, "h": 64}
   ],
-  "fallback": "# 3D-lagret\n\nEn vik med en boj, ett segel och en kula vid blankt vatten. Sidan kräver en Vy-klient med ABI 1.9; ingen sådan klient är släppt än.",
+  "fallback": "# 3D-lagret\n\nEn vik med en boj, ett segel och en kula vid blankt vatten. Sidan kräver en Vy-klient med ABI 1.9.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/lagret"
 }

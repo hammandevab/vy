@@ -58,7 +58,7 @@ assistent genom vyber.se".
 - Inga egna importer. Bara de som står i ABI-listningarna (delarna som heter något med ABI). `check-abi` fäller allt annat.
 
 **Spel.** Hur ett spel sätts ihop, från världen och tiden till ritningen, ljudet, rummen och
-testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret (ABI 1.1, del 4) med ljus och glas (ABI 1.5, del 8).
+testerna, står i del 11. Ett spel i 3D bygger på 3D-lagret: del 12 är registret över allt det kan, och del 13 går från en modell till ett färdigt spel.
 Spelaren styr med muslåsning (ABI 1.2, del 5) och hör ljud (ABI 1.3, del 6). Flera spelare får
 *rum* på sidans server: en regelmodul i wasm utan importer, som servern kör med bränsle och
 minnestak och som sidan pratar med över nätet (del 9). Vem som spelar kan en sidas egen server
@@ -117,6 +117,13 @@ säger. `docs/SDK.md` är del 2.
 9. Rum för flera spelare
 10. Vy-ID
 11. Ett spel från grunden
+12. Grafikmotorn: allt en 3D-scen kan ha
+13. Ett tecknat 3D-spel från början till slut
+14. ABI 1.6: hur ljuset faller
+15. ABI 1.7: Brev
+16. ABI 1.8: förseglad text
+17. ABI 1.9: figurer, många av dem, och handkontroll
+18. ABI 1.10: ljud i rymden
 
 
 # Del 1: Arbetsgången: bygga, kontrollera, publicera
@@ -202,6 +209,21 @@ tools/build_release.sh "$(rustc -vV | sed -n 's/^host: //p')" ~/vy-verktyg
 
 Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
 `VyberWeb.exe`.
+
+### Ett spel (ABI 1.10)
+
+```sh
+vy-dev new mitt-spel --game          # ett helt litet 3D-spel att ändra i, inte en tom sida
+cd mitt-spel
+cargo test --workspace               # någon spelar reglerna utan bild, och menyerna mäts i fyra fönster
+vy-dev build                         # sidan och dess rum
+vy-cli shots target/vy-dev/mitt-spel.vyp shots.txt --out bilder
+vy-dev serve                         # två fönster på samma dator kan spela ihop
+```
+
+`CLAUDE.md` i projektet säger var allt finns. Spelet kräver ABI 1.10, som VyberWeb har från v0.9.0. Det visas också av
+webbvisningen på en egen sajt (`docs/RAILWAY.md`) och av `vy-cli`. Så är det gjort:
+`docs/3d-lager/SPEL.md`.
 
 ### För hand
 
@@ -960,6 +982,89 @@ Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft muse
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
 spelaren märkte det inte stängs under fingrarna.
 
+#### Ljud i rymden och musik (ABI 1.10)
+
+ABI 1.10 finns i klienten från v0.9.0. Den lägger till två saker (SPEC bilaga M).
+Klienten spelar QOA-filer direkt ur paketet, i en eller två kanaler, och sidan skickar en **ljudlista**
+i varje frame: vem som lyssnar, var allt är, vad som är i vägen och hur rummet klingar. Resten gör
+klienten. Den lägger varje ljud på sin plats runt huvudet och låter allt glida, så att inget knäpper.
+Sidan räknar aldrig på prover, och musik ligger kvar i paketet i stället för i modulens minne.
+
+`vy_sdk::sound` är vägen dit. Ett `Desk` är sidans mixerbord:
+
+```rust
+use vy_sdk::sound::{behind, Bus, Clip, Desk, Listener, Room, Tune, Voice};
+
+const MUSIK: Bus = Bus(1);
+const TAL: Bus = Bus(2);
+
+// I init: filerna ur manifestet. Kostar ingen avkodning.
+let steg = Clip::open(ResourceId(1))?;
+let matta = Clip::open(ResourceId(2))?;
+let trummor = Clip::open(ResourceId(3))?;
+let mut bord = Desk::new();
+bord.set_bus(MUSIK, 0.6);
+bord.duck(TAL, MUSIK, 0.3);                       // musiken sjunker undan när någon talar
+bord.music.bus = MUSIK;
+bord.music.play(Tune::new(vec![matta, trummor], 120.0, 4)); // två lager, 120 slag, 4/4
+
+// När något händer:
+bord.shot(Voice::new(steg).at([3.0, 0.0, 5.0]).reach(2.0, 40.0));
+
+// I varje frame:
+bord.frame(now_ms());
+bord.listener = Listener { at: öra, forward: blick, up: [0.0, 1.0, 0.0] };
+bord.hold(1, Voice::new(motor).looped().at(bilen));  // låter så länge den nämns
+match bord.send() {
+    Err(VyError::Gesture) => {} // ingen har tryckt än: rita ändå
+    svar => svar?,
+}
+```
+
+- **Plats.** Ett ljud med `.at` hörs från platsen och måste ha en kanal. Inom `reach`s första mått är
+  det fullt starkt, vid det andra tyst. Utan `.at` hörs det lika överallt: musik, menyer, berättaren.
+- **Ett ljud som saknas.** `Clip::open(id).unwrap_or_default()` ger ett tyst klipp, så att sidan fungerar
+  utan det.
+- **Många ljud i en fil.** `Voice::new(fil).part(från, prover)` spelar en bit av filen. En fil är en rad i
+  manifestet och ett av sidans 256 ljud, en bit är ingetdera. Lägg 10 ms tystnad mellan bitarna och börja
+  varje på en egen frame i filen (jämna 5 120 prover).
+- **Musik under tal.** `duck_over(TAL, MUSIK, 0.36, DuckTimes::SPEECH)` går ned mjukare, väntar mellan två
+  meningar och kommer långsamt igen. Säg `bord.soon(TAL)` i varje frame medan repliken hämtas, så är det
+  tyst vid första ordet. `bord.gate = 0.0` tystar allt, även ekots svans.
+- **Från ett stycke till ett annat.** `music.next` byter på taktstrecket, `music.fade_to(stycke, 1800.0)`
+  tonar över på tid och `music.fade_out` till tystnad.
+- **Vem som talar.** `vy_sdk::lines::Lines` är kön: en röst åt gången, efter vikt, och en replik som har
+  väntat för länge för att vara sann sägs inte. Den ger undertexten och hur mycket av den som syns.
+- **Två sorters ljud.** `shot` spelar en gång. `hold(namn, …)` ljuder så länge sidan nämner det i varje
+  frame, och flyttar sig dit den säger.
+- **Musik.** Lagren i en `Tune` är lika långa och går i takt på provet. `music.layer(1, 0.0, 600.0)`
+  tonar ut ett av dem, `music.next(låt)` byter vid nästa taktstreck utan skarv och `music.stop()`
+  slutar. En melodi går runt av sig själv; `.around(från, till)` ger den ett förspel och `.once()` ett slut.
+- **Väggar.** `behind(fritt, öra, plats, bredvid)` frågar ditt spel hur fri vägen är: `fritt(a, b)`
+  svarar 0–1, hur långt en stråle når. Den frågar också på sidorna, så att ljud smyger runt hörn.
+  Svaret är vad `.muffle` tar emot.
+- **Rum.** `Room::feel(fritt, öra, 2)` känner av rummet med två strålar per frame. `room.echo()` ger
+  ekot till `bord.echo` och `room.amount()` hur mycket varje ljud ska ge till det.
+- **Fart.** `doppler` ger takten för något som far förbi.
+- **Gränser.** 256 röster i listan, 64 hörda på en gång: `.priority` avgör vilka. 8 listor per frame.
+  Innan användaren har tryckt på något svarar `send` `VyError::Gesture`. Skicka ändå i varje frame.
+- **När allt smäller.** Ryms inte summan ger de starkaste ljuden vika, och musik och tal under dem hörs som förut.
+  Du behöver inte sänka allt för säkerhets skull. Det gäller `snd_play` också.
+- **Hörlurar.** Ctrl+Skift+M i klienten växlar mellan högtalare, hörlurar och mono. Volymen för fliken ändras med
+  hjulet över ljudmärket eller Ctrl+Skift och komma eller punkt. I hörlurar hörs bakom,
+  framför, över och under; i två högtalare hörs vänster, höger, avstånd och väggar. Sidan får aldrig
+  veta vilket. Säg gärna till användaren, som `modules/ljud` gör.
+
+`python3 tools/ljud/qoa.py encode in.wav ut.qoa` gör filerna, av 16 bitar i en eller två kanaler. Spara
+det som har en plats i 48 000 prover i sekunden: örat hör på diskanten om något är bakom eller framför.
+I manifestet är de resurser med `"mime": "application/octet-stream"`. En stereominut i 32 000 prover är
+1,6 MB.
+
+**Pröva.** `vy-cli sound <fall> --headphones --out fil.wav` skriver det användaren hör. Ett konformansfall
+med `sound = "namn"` har allt sidan bad om, lista för lista, som facit i `conformance/sound/namn.txt`.
+Ligg runt −23 LUFS med toppar under −1 dBTP. `modules/ljud` är hela exemplet: en gård och ett hus att gå
+omkring i. Manifestet ska ha `"abi": "1.10"`.
+
 #### Identitet (ABI 1.4)
 
 En sida kan be klienten intyga vem användaren är (SPEC bilaga G). Användaren har sin identitet i
@@ -1050,7 +1155,7 @@ ABI 1.5 (SPEC bilaga H) lägger tre saker till 3D-lagret, i den här ordningen e
   upplysta pixlar dyrare (SPEC-9.3.3). Ett lager med `LOOK` ritas därför bara med grafikkort i ett
   fönster; utan ett fylls ytan med `clear` och klienten säger att sidan behöver ett grafikkort.
 
-ABI 1.5 finns från v0.8.0, som inte är släppt än (den senaste släppta är v0.7.0). En sida som använder
+ABI 1.5 finns från v0.9.0 (v0.8.0, som frös den, släpptes aldrig). En sida som använder
 den skriver `"abi": "1.5"` i sitt manifest; en äldre klient avvisar sidan innan något körs och visar dess
 reservtext. Arena använder den. Vad varje del av lagret gör, också det som kom efter 1.5, står i
 `docs/3d-lager/MOTORN.md`.
@@ -1099,6 +1204,126 @@ tunnor.meshes(f)?;
 **Långt bort eller många.** Trianglarna är det som kostar: 8 bränsle var, så en modell med 15 000 tar
 1,5 % av en frame varje gång den ritas. `vy-dev import modell.glb res --triangles 2000 --name modell-langt`
 gör en grövre variant bredvid den hela, med samma bild. Formen, bildens sömmar och öppna kanter håller.
+
+#### Figurer som rör sig, och många av dem (ABI 1.9)
+
+ABI 1.9 finns i klienten från v0.9.0.
+
+- **`figure::Figure`** är en figur med skelett. `clip("Spring", t, Some("Hips"))` ger en pose ur ett
+  klipp, `go` tar figuren dit, helt eller en bit i taget så att ett språng går över i ett hugg utan ryck,
+  och `point` säger var en hand eller ett svärds spets är. `meshes` ritar det figuren håller och `bends`
+  figuren själv, böjd av klienten (`BEND`). `bends_by` ger varje del av skinnet sin färg: en figur vars hud,
+  hår och kläder är egna delar, målade i grått, ritas i de färger spelaren valt. Funktionen får delen och dess
+  plats i `asset().parts`. Gå på delen, till exempel namnet på dess nod (`asset().nodes[part.node as usize].name`):
+  `vy-dev import` delar stora nät, så platserna kan bli andra vid nästa import. `worn` säger var en hatt är som
+  passades in på huvudet, och `again` ger en till med samma kropp och en egen pose, utan att läsa eller
+  ladda upp något igen.
+- **`figure::Crowd`** är många av samma figur som delar några poser: skelettet räknas en gång per pose,
+  hur många som än har den. `draw_as` ritar en av dem med en annan bild: samma kropp i en annan dräkt.
+  `drop_models` släpper dess modeller, för en sida med fler kroppar än den har plats för på en gång.
+- **`Things::draw`** ritar saker som står stilla med ett anrop per del i stället för ett per sak
+  (`MANY`).
+- **`sight::Sight`** är vad scenens öga ser. Klienten ritar det listan har, och varje modell kostar
+  framen sina trianglar vare sig den syns eller inte (8 enheter per triangel av framens 8 miljoner), så i
+  en värld som står runt om ögat går det mesta till det som är bakom det. `Sight::new(&scene, (w, h))`
+  en gång per frame, och `Things::draw_seen` i stället för `draw` ritar bara det som syns eller vars
+  skugga syns. För egna listor finns `Part::ball` och `sight::ball` (klotet runt en modell),
+  `sight::moved` (samma klot där den står), `sees` och `sees_shadow`. `least` tar bort det som är mindre
+  än så många pixlar. I en scen vars vatten speglar (`Frame::mirror`) är det
+  `Sight::new(..).mirrored(höjd)`: då räknas också det som bara syns i vattnet. Hör sidan `Event::Budget` har en frame kostat för mycket, och två i rad stoppar
+  sidan: ett större `least` i några sekunder är ett bra sätt att svara.
+- **`res::File`** läser en av paketets egna filer (`res_read`, SPEC bilaga L.32), så att figurer, banor
+  och ljud kan ligga bredvid modulen i stället för i den. Modulen får vara 8 MB och kompileras i sin
+  helhet; filerna får vara 32 MB var och 192 MB tillsammans med bilderna, och den som inte läses kostar ingenting.
+  Skriv filen i manifestets `resources` som en bild, fast utan mått; allt som inte har en bilds eller
+  ett typsnitts filändelse är rådata. `read_next` tar en bit i taget och `keep` ger det en `Figure`
+  läser ur.
+- **`res::ready`** säger om en fil eller en bild är här (`res_ready`, ABI 1.10, SPEC bilaga M.4). En stor
+  sida behöver inte vänta på allt: lägg det som behövs först överst i manifestets `resources`, och skriv
+  numret på den första resurs som får komma senare i `later` (`"later": 40`; `icon` och `skeleton` står
+  före den). I webbläsaren startar sidan då när de 39 första är här, och resten hämtas medan den körs, i
+  listans ordning. Innan en sådan resurs används: `res::all_ready(BANA)?`. Är svaret `false`, rita något
+  under tiden, be om en frame till och fråga igen i den; att läsa, rita eller spela det som inte har
+  kommit ger `Resource`. En sida med `net` till sin egen sajt får det den frågar efter först. VyberWeb
+  och `vy-cli` har alltid allt från början, så prova väntan i webbläsaren, eller i ett test med mockens
+  `coming`. En klient som är äldre än fältet säger nej till hela sidan, utan att visa dess `fallback`
+  (SPEC-4.3.3): ta med `later` först när de som ska öppna sidan har en klient med ABI 1.10.
+
+`modules/kulle` är ett helt spel gjort så här: figurer, saker, varningar, ljud och regler. `docs/3d-lager/SPEL.md` går igenom hur, från modellen i en fil till en strid
+som går att vinna.
+
+#### Målade bilder i alla storlekar (ABI 1.9)
+
+`Frame::image` och `Frame::sprite` tar en källpixel för varje pixel på skärmen. Det är rätt för
+pixelkonst, men en målad ikon blir taggig när den krymps. `Frame::picture` filtrerar i stället, och
+lägger en färg över:
+
+```rust
+const IKONER: ResourceId = ResourceId(2);
+
+// Ikonen i kolumn 1, rad 0 av ett ark med 256 pixlar per ruta, i 64 logiska pixlar.
+let ruta = Source::cell(1, 0, 256, 256);
+f.picture(Rect::new(x, y, 64.0, 64.0), IKONER, ruta, Color(0xFFFF_FFFF))?;
+// Samma ikon medan den vilar: mörkare och halvt genomskinlig.
+f.picture(Rect::new(x, y, 64.0, 64.0), IKONER, ruta, Color(0x7070_7880))?;
+```
+
+- **Färgen** multipliceras med bildens: vitt är bilden som den är, vitt med lägre alfa tonar den, och
+  grått gör den mörkare. Bilden behöver bara finnas en gång i paketet.
+- **Storlek:** lägg in bilden i den största storlek den ritas i. Krymps den till mindre än en
+  fjärdedel hoppar filtret över pixlar, och då är en mindre kopia bättre.
+- **Ark:** bara det som ligger i källrektangeln blandas in, så ikoner får ligga kant i kant.
+- **Lägen:** bilden hamnar på hela pixlar. En bild som glider långsamt flyttar sig en pixel i taget.
+- **Budget:** en bild kostar rasterbudget för sin yta som en `IMAGE`, gånger hur mycket den krymps,
+  högst fyra. Den räknas om när dess storlek ändras; en bild som växer varje frame är dyrare för
+  klienten än en som står still.
+
+#### Handkontroll (ABI 1.9)
+
+Kontrollen kommer som en händelse, `Event::Pad(pad)`, med hela sitt läge: knapparna, båda spakarna
+och avtryckarna. Spara den senaste, så vet sidan vad som hålls nere; jämförd med den förra säger den
+vad som just trycktes ned. Det finns ingenting att fråga efter: den första händelsen kommer när
+användaren trycker på en knapp medan sidan visas. Göms sidan, eller tappar fönstret fokus, kommer en
+med allt i vila.
+
+```rust
+use vy_sdk::event::{pad, Pad};
+
+// self.pad: Pad är fältet med den senaste.
+Event::Pad(now) => {
+    if now.pressed(&self.pad, pad::SOUTH) {
+        self.jump();
+    }
+    self.pad = now;
+}
+// I varje frame: spakarna går från −1 till 1, höger och nedåt är plus, och 0 är vila.
+let (right, down) = self.pad.left;
+```
+
+Knapparna heter efter sin plats och inte sin bokstav, för den skiljer mellan kontroller:
+`pad::SOUTH`, `EAST`, `WEST`, `NORTH`, `LEFT_SHOULDER`, `RIGHT_SHOULDER`, `SELECT`, `START`,
+`LEFT_STICK`, `RIGHT_STICK`, `UP`, `DOWN`, `LEFT` och `RIGHT`. Avtryckarna är `pad.triggers`, 0 till
+1. Vy läser Xbox-kontroller, och andra som Windows visar som en sådan. Skriv alltid en väg med
+tangenter också. Manifestet ska ha `"abi": "1.9"`.
+
+**Knapparna på telefonen.** På en pekskärm ritar webbvisningen en handkontroll över spelet. Skriv i
+manifestet vilka knappar ditt spel använder och vad som ska stå på dem, så slipper spelaren gissa:
+
+```json
+"touch": {
+  "buttons": { "A": "Hoppa", "X": "Slå", "START": "" },
+  "no_look": true
+}
+```
+
+Bara de knappar du nämner ritas. Knapparna är `A`, `B`, `X`, `Y`, `LB`, `RB`, `SELECT`, `START`, `LS`, `RS`,
+`UP`, `DOWN`, `LEFT` och `RIGHT`, och texten är högst tio tecken; en tom text ger knappens eget tecken.
+De stora knapparna `A`, `B`, `X` och `Y` rymmer omkring sju tecken och de små omkring fem; det som inte får plats klipps.
+`"no_stick": true` tar bort spaken och `"no_look": true` att höger tumme vrider blicken. Ett kort tryck bredvid
+knapparna är ett klick mitt i sidan, som av en låst mus; med `"taps": true` är det där fingret var, för ett spel som har
+något eget att trycka på medan man spelar. Spelet får samma
+händelse som av en riktig handkontroll, så ingen kod behövs. Utan `touch` ritas alla fjorton. Fältet kräver
+ABI 1.9, och en klient som är äldre än det säger nej till sidan (SPEC-8.1.2).
 
 #### Ladda utan att räkna: `store` och `load`
 
@@ -2838,6 +3063,15 @@ Händelser i världen, som ett skott eller ett steg, blir korta ljud med en plat
 delar som följer varandra. Arena gör sina ljud med ett skript (`modules/arena/res/make_sounds.py`)
 och packar dem i en fil som byggs in i sidan (`modules/arena/res/ljud.vyl`).
 
+#### Ljud i rymden (ABI 1.10)
+
+Med ABI 1.10 ligger ljuden i manifestet som QOA-filer, och `vy_sdk::sound` gör det som annars är
+varje spels eget arbete: platser runt huvudet, musik i lager som byter på takten, väggar, rum och
+musik som sjunker undan när någon talar (del 2, "Ljud i rymden och musik"). Låt simuleringen säga
+*vad* som hände och *var*, och låt ett enda ställe i sidan göra röster av det. Den kollisionsfråga
+spelet redan har räcker som `free` åt `behind` och `Room`. Dela upp bussarna från början: världen,
+musiken, talet och menyerna, var och en med ett reglage i inställningarna. Exemplet är `modules/ljud`.
+
 ### 7. Flera spelare: rum
 
 Ett rum är världen körd på servern. Sidorna skickar vad spelarna gör och får tillbaka hur det
@@ -3257,3 +3491,905 @@ mod tests {
     }
 }
 ```
+
+
+# Del 12: Grafikmotorn: allt en 3D-scen kan ha
+
+## Grafikmotorn: allt en 3D-scen kan ha
+
+3D-lagret är den del av klienten som ritar en värld: modeller, ljus, skuggor, väder, vatten och det
+som lyser. En sida säger i varje bild vad som finns och hur det ska se ut, och klienten ritar det med
+grafikkortet. Den här sidan är registret över delarna: vad var och en gör, värden att börja med, och ett
+exempel som har allt. Hur man gör ett helt spel av det står i `docs/3d-lager/SPEL.md` (i handboken: del 13), och hur man får in
+modeller i `docs/SDK.md` ("Matte, platser, former och figurer").
+
+**Manifestet.** En sida som använder allt det här skriver `"abi": "1.9"` och ber om mer minne än mallens 2 MB:
+`"memory_max": 128` är 8 MB, som exempelspelen har (en enhet är 64 KB). `vy-dev build` säger till om versionen är
+för låg.
+
+**Vad som är låst.** `scene` och `mesh` finns från ABI 1.1, och `look`, `light` och `glass` från 1.5.
+Resten är ABI 1.6 och 1.9. Allt är låst och ändras inte: VyberWeb har det från v0.9.0, och webbvisningen på en
+egen sajt har det.
+
+### Delarna, i den ordning de måste komma
+
+Kommer en del för sent vägras den (`DlState`), och resten av bilden uteblir. Allt utom `scene` går att
+hoppa över. Det som behöver en `look` i samma bild är `shade`, `grade`, `relief`, `toon`, `focus`, `rim`, `air`,
+`matter`, `mirror`, `sheer` och `water`; de andra klarar sig utan. "En per bild" betyder en för varje bild i paketet: delen gäller alla modeller som ritas med
+den bilden, så ge saker som ska bete sig olika var sin bild.
+
+| Del | Vad den gör | Börja med | Hur många |
+| --- | --- | --- | --- |
+| `scene` | ögat, solen, himlens och markens ljus, dimman och den skarpa skuggkartan | se exemplet; `shadow_radius` 12–13 | en, först i listan |
+| `mesh` | en modell på en plats, i sin bild och färg | himmel, mark, det en figur håller | se *Taket* nedan |
+| `look` | ljus som i verkligheten: det får gå över vitt, glöder (`bloom`) och får en filmisk kurva | `exposure: 1.0`, `bloom: 0.3` från `1.1`, `haze: 0.45` | en |
+| `light` | ett punktljus: eld, lyktor, ett slag. Kastar ingen skugga | färg 2–10, `reach` 4–8 | 16 |
+| `shade` | mörker i vrår och under fötter, mjuka skuggor, skarp mark långt bort, solstrålar | `0.6`, `0.6`, `soft: 2`, `sharp: 8`, `shafts: 0.4` | en |
+| `grade` | bildens färg sist av allt: mättnad, kontrast, värme, mörka hörn, skärpa | `1.05`, `1.04`, `0.05`, `0.25`, `0.15` | en |
+| `relief` | bildens alfa blir höjd: fogar, sprickor och bark fångar ljuset | `depth: 0.03` | 64, en per bild |
+| `toon` | tecknat: ljuset i toner, skuggan i en egen färg, tuschlinjer | `bands: 2`, `ink: 1.4`; `bands: 0`, `ink: 0.0` för målat utan linjer | en |
+| `focus` | skarpt på ett avstånd och mjukt både framför och bakom, som genom en kamera | figurerna skarpa, `blur: 0.6` | en |
+| `rim` | en ljus kant mot solen på det som är nära och viktigt | `strength: 0.4`, `width: 0.4`, bara figurer | 64, en per bild |
+| `air` | dimman ligger lågt och tunnar ut uppåt | `falloff: 14.0` | en |
+| `matter` | en andra bild som säger var ytan blänker (rött), är metall (grönt) och lyser (blått) | `glow: 5.0` för lyktglas | 64, en per bild |
+| `cut` | hål där bildens alfa är låg: blad, nät, hår, trasiga segel | `edge: 0.4` | 64, en per bild |
+| `mirror` | vattnet speglar det som står över det | `height` vattnets höjd, `ripple: 10.0` | en |
+| `far` | en större och grövre skuggkarta, för hus och träd långt bort | `radius` 45–60 | en |
+| `sheer` | solen lyser genom: löv, segel, öron | `amount: 0.8` | 64, en per bild |
+| `wind` | gräs, löv och flaggor svajar, mer ju högre de når; en figur med skelett gör det inte | gräs `x: 0.4`, löv `x: 0.02`; vrid `phase` med tiden | 64, en per bild |
+| `clouds` | molnens skuggor drar över marken: där bilden är mörk är det skugga | `scale: 44.0`, `strength: 0.4` | en |
+| `bend` | en figur med skelett, böjd av sina leder | använd `Figure::bends` | 1 024, med 65 536 leder tillsammans |
+| `many` | en modell på många platser med ett anrop | allt som det finns fler än ett av; `lined: false` för gräs och löv | 1–4 096 platser i ett anrop, 65 536 i en bild |
+| `water` | en yta med vågor som speglar himlen och glittrar i solen | fyra vågor, se exemplet | 16 |
+| `glass` | det som syns igenom, eller lägger till sitt ljus (`additive`) | rita det som är längst bort först | se *Taket* nedan |
+| `sparks` | små rutor vända mot ögat: gnistor, rök, snö, damm | `Sparks::glowing` | 1–16 384 i ett anrop, 65 536 i en bild |
+| `trail` | ett band genom punkter: spåret efter ett svärd | 8–20 punkter | 2–256 punkter i ett |
+
+**Taket** är gemensamt för allt som ritas: `mesh`, `bend`, `many`, `water`, `glass`, `sparks` och `trail` är
+tillsammans högst 4 096 anrop, en miljon trianglar och en miljon hörn i en bild.
+
+**En tom lista är ett fel.** `sparks` och `many` med noll saker, och `trail` med färre än två punkter, vägras
+(`Arg`), och då uteblir allt som skulle ha ritats efter. En eld som inte har några gnistor just nu ska inte anropa
+`sparks` alls: `if !gnistor.is_empty() { … }`.
+
+Delarna `bend` och `many` får komma om varandra, och `glass`, `sparks` och `trail` också. Efter lagret
+kommer det platta: text, bilder och knappar, som ligger ovanpå världen.
+
+### Ett exempel med allt
+
+Koden är provad: den står i `crates/vy-sdk/tests/motorn.rs`, och ett test ger den till SDK:ts låtsasvärd, som
+vägrar det klienten vägrar, och kontrollerar att den är densamma här. I en sida för klienten läggs `use alloc::vec::Vec;` till.
+
+```rust
+use vy_sdk::m3::{
+    Air, Clouds, Cut, Far, Focus, Glass, Grade, Instance, Light, Look, Many, Matter, Mesh, Mirror,
+    ModelId, Relief, Rim, Scene, Shade, Sheer, Spark, Sparks, Toon, Trail, TrailPoint, Water, Wind,
+};
+use vy_sdk::prelude::*;
+use vy_sdk::space::{look, place, V3};
+```
+
+```rust
+const MARK: ResourceId = ResourceId(1);
+const FIGUR: ResourceId = ResourceId(2);
+const LYKTA: ResourceId = ResourceId(3);
+const LYKTA_KARTA: ResourceId = ResourceId(4);
+const LOV: ResourceId = ResourceId(5);
+const MOLN: ResourceId = ResourceId(6);
+
+/// Modellerna, uppladdade en gång: `shapes::…` eller `vy-dev import`, och `m3::upload`.
+struct Modeller {
+    mark: ModelId,
+    lykta: ModelId,
+    trad: ModelId,
+    vatten: ModelId,
+    ruta: ModelId,
+}
+
+/// En kväll vid vattnet. `t` är sidans egen tid i sekunder, `(w, h)` fönstret.
+fn lager(f: &mut Frame, m: &Modeller, t: f32, (w, h): (f32, f32)) -> Result<(), VyError> {
+    let hjalte: V3 = [0.0, 0.0, 0.0];
+    let oga: V3 = [0.0, 2.6, -7.0];
+    f.scene(&Scene {
+        view: look(oga, [0.0, 1.2, 0.0]),
+        focal: 0.95 * h,
+        centre: [w / 2.0, h / 2.0],
+        near: 0.2,
+        far: 600.0,
+        sun_dir: [-0.62, 0.42, 0.66],
+        sun: [1.6, 1.3, 0.95],
+        sky: [0.42, 0.5, 0.7],
+        ground: [0.3, 0.27, 0.22],
+        fog: [0.72, 0.62, 0.6],
+        fog_start: 25.0,
+        fog_full: 220.0,
+        fog_most: 0.5,
+        shadow_centre: hjalte,
+        shadow_radius: 12.0,
+        shadow_reach: 60.0,
+        clear: [0.72, 0.62, 0.6],
+    })?;
+    // 1. Det som står stilla och är ensamt i sitt slag.
+    let mut mark = Mesh::new(place([0.0; 3], 0.0));
+    mark.image = Some(MARK);
+    f.mesh(m.mark, &mark)?;
+
+    // 2. Ljuset och bilden.
+    f.look(&Look {
+        exposure: 1.0,
+        bloom: 0.3,
+        bloom_from: 1.1,
+        haze: 0.45,
+    })?;
+    f.light(&Light {
+        at: [2.0, 2.4, 1.0],
+        color: [9.0, 5.2, 2.2],
+        reach: 7.0,
+    })?;
+    f.shade(&Shade {
+        ao_radius: 0.6,
+        ao_strength: 0.6,
+        soft: 2,
+        sharp: 8,
+        shafts: 0.4,
+    })?;
+    f.grade(&Grade {
+        saturation: 1.05,
+        contrast: 1.04,
+        warmth: 0.05,
+        vignette: 0.25,
+        sharpen: 0.15,
+    })?;
+
+    // 3. Vad bilderna är för material.
+    f.relief(&Relief {
+        image: MARK,
+        depth: 0.03,
+    })?;
+    f.toon(&Toon {
+        bands: 2,
+        soft: 0.05,
+        shadow: [0.62, 0.55, 0.85],
+        flat: 0.66,
+        ink: 1.4,
+        ink_rgb: [0.03, 0.02, 0.03],
+        edge: 0.015,
+        crease: 55.0,
+    })?;
+    f.focus(&Focus {
+        distance: 7.0,
+        sharp: 9.0,
+        range: 60.0,
+        blur: 0.6,
+        size: 2,
+    })?;
+    f.rim(&Rim {
+        image: FIGUR,
+        strength: 0.4,
+        width: 0.4,
+    })?;
+    f.air(&Air {
+        base: 1.0,
+        falloff: 14.0,
+    })?;
+    f.matter(&Matter {
+        image: LYKTA,
+        map: LYKTA_KARTA,
+        glow: 5.0,
+    })?;
+    f.cut(&Cut {
+        image: LOV,
+        edge: 0.4,
+    })?;
+    f.mirror(&Mirror {
+        height: -0.4,
+        ripple: 10.0,
+    })?;
+    f.far(&Far {
+        centre: hjalte,
+        radius: 60.0,
+        reach: 120.0,
+    })?;
+    f.sheer(&Sheer {
+        image: LOV,
+        amount: 0.8,
+    })?;
+    f.wind(&Wind {
+        image: LOV,
+        x: 0.02,
+        z: 0.01,
+        phase: (0.9 * t) % core::f32::consts::TAU,
+    })?;
+    f.clouds(&Clouds {
+        image: MOLN,
+        scale: 44.0,
+        x: (0.008 * t) % 1.0,
+        z: (0.011 * t) % 1.0,
+        strength: 0.4,
+    })?;
+
+    // 4. Figurerna (`Figure::bends`, `Crowd::draw`) och det som är många.
+    let lyktor = [-6.0, 2.0, 10.0].map(|x| Instance {
+        matrix: place([x, 0.0, 1.0], 0.0),
+        tint: [1.0; 3],
+    });
+    let tradet = [Instance {
+        matrix: place([5.0, 0.0, 6.0], 0.7),
+        tint: [1.0, 0.95, 0.85],
+    }];
+    for (modell, bild, lined, instances) in [
+        (m.lykta, LYKTA, true, &lyktor[..]),
+        (m.trad, LOV, false, &tradet[..]),
+    ] {
+        f.many(
+            modell,
+            &Many {
+                image: Some(bild),
+                gloss: 0.1,
+                unlit: false,
+                casts: true,
+                receives: true,
+                lined,
+                instances,
+            },
+        )?;
+    }
+
+    // 5. Vattnet, och sist det genomskinliga: glas, gnistor och band.
+    f.water(
+        m.vatten,
+        &Water {
+            matrix: place([0.0, -0.4, 14.0], 0.0),
+            colour: [0.05, 0.12, 0.15],
+            time: t,
+            waves: [
+                [0.3, 5.0, 0.05, 0.8],
+                [1.4, 2.6, 0.03, 1.1],
+                [2.5, 1.3, 0.015, 1.5],
+                [0.0, 1.0, 0.0, 0.0],
+            ],
+        },
+    )?;
+    let mut ruta = Glass::new(place([2.0, 2.4, 1.0], 0.0), 0.35);
+    ruta.tint = [1.0, 0.8, 0.5];
+    f.glass(m.ruta, &ruta)?;
+    let gnistor: Vec<Spark> = (0..12)
+        .map(|k| {
+            let k = k as f32;
+            let upp = (0.7 * t + 0.13 * k) % 1.0;
+            Spark {
+                at: [2.0 + 0.04 * (k - 6.0), 2.6 + upp, 1.0],
+                size: 0.05,
+                rgba: [255, 190, 90, (255.0 * (1.0 - upp)) as u8],
+                cell: 0,
+                turn: 0,
+            }
+        })
+        .collect();
+    f.sparks(&Sparks::glowing([3.0, 2.0, 1.0]), &gnistor)?;
+    f.trail(
+        &Trail {
+            image: None,
+            tint: [2.0, 2.0, 2.4],
+            additive: true,
+        },
+        &[
+            TrailPoint {
+                at: [-0.6, 1.0, 0.6],
+                width: 0.02,
+                rgba: [255, 255, 255, 0],
+            },
+            TrailPoint {
+                at: [0.7, 1.5, 0.8],
+                width: 0.3,
+                rgba: [255, 255, 255, 200],
+            },
+        ],
+    )?;
+    Ok(())
+}
+```
+
+### Bilderna
+
+En bild på en modell är kvadratisk, med en sida som är en tvåpotens och högst 1 024 pixlar. WebP är
+minst. Alfan betyder olika saker beroende på vilken del bilden används i: höjd för `relief`, hål för
+`cut`, genomskinlighet för `glass` och `sparks`. Ge därför varje sak sin egen bild när de ska bete sig olika.
+
+### Vad det kostar
+
+- **Sidans egen tid.** En bild får kosta 8 miljoner enheter bränsle, och två i rad över det stoppar sidan.
+  En triangel kostar 8 varje gång den ritas, vare sig den syns eller inte. Därför är `sight::Sight` och
+  `Things::draw_seen` nästan alltid värda sin plats, och en grövre modell långt bort också
+  (`vy-dev import … --triangles 2000`).
+- **Bildens budget i pixlar** (SPEC-9.3.3) är en egen räkning bredvid bränslet, och två bilder i rad över den
+  stoppar också sidan. Varje triangel kostar rutan den täcker, en gång till i skuggkartan om den kastar skugga, och varje ljus som når
+  den gör den dyrare. En ruta
+  över hela skärmen, som en himmel, ett hav eller en stor `glass`, kostar alltså mest: ha få sådana ovanpå
+  varandra. `vy-cli conformance --stats` och `vy-cli render` skriver vad en bild kostar.
+- **Grafikkortet.** `look`, `shade`, `toon`, `focus`, `far` och `mirror` kostar per pixel eller ritar
+  scenen en gång till. Ge spelaren ett val: utan `focus`, `mirror`, `far` och `shafts` ser scenen
+  fortfarande ut som sig själv på en svag dator.
+- **Utan grafikkort** ritas inget lager som har `look`: ytan fylls med `clear`, och klienten säger varför.
+- **Laddningen.** En modell laddas upp en gång, en del per bild (`upload_next`). En stor sida läser sina
+  modeller ur paketets filer (`res::File`) i stället för att ha dem i koden.
+
+### Titta på det
+
+`vy-cli render <modul.wasm> --out bild.png --size 1280x720 --resource <fil> …` ritar samma bild på en dator
+utan grafikkort, bara långsammare. Kör det efter varje ändring av utseendet, och läs vad sidan loggade: ett
+fel mitt i lagret ger en bild som ser hel ut men saknar allt som skulle ha kommit efter.
+
+
+# Del 13: Ett tecknat 3D-spel från början till slut
+
+## Ett tecknat 3D-spel från början till slut
+
+Så bygger du ett spel som Kullen: från en modell i en fil till en strid som går att vinna och förlora.
+Guiden är skriven för den som redan har gjort en sida med `docs/SDK.md`, människa eller maskin, och pekar
+in i Kullen (`modules/kulle`), som är ett helt spel och går att kopiera ifrån.
+
+**ABI 1.9 och 1.10** har VyberWeb från v0.9.0. Webbvisningen på en egen sajt har dem, och `vy-cli` ritar allt
+utan fönster. Vad varje
+del av lagret gör, med värden att börja med, står i `docs/3d-lager/MOTORN.md` (i handboken: del 12).
+
+**Manifestet** säger `"abi": "1.9"` och `"memory_max": 128` (8 MB; en enhet är 64 KB). Mallen har `1.0` och 2 MB,
+som är för lite för en värld med figurer.
+
+### Börja från Kullen
+
+```sh
+vy-dev new mitt-spel --game
+```
+
+Det ger ett helt litet spel, inte en tom sida: `modules/kulle` fil för fil, med ditt namn. En figur går, hoppar,
+rullar undan och slår. Vakter varnar innan de slår. Upp till fyra spelar i samma rum. Paus, ljud, sparning, telefon
+och handkontroll fungerar, och fem som spelar utan bild går igenom reglerna när du kör proven. `CLAUDE.md` i
+projektet säger var allt finns och hur de vanliga ändringarna görs. Att ändra en sak i taget i något som fungerar
+går fortare än att bygga upp det, och det som saknas syns direkt.
+
+Resten av guiden förklarar varför delarna är som de är. Kullen använder det mesta som står här och
+kräver ABI 1.10; sidan `modules/lagret` ritar de delar av lagret som Kullen inte har, i en scen på en skärm.
+
+### 1. Dela spelet i fem filer
+
+| Fil | Vad den vet | Vad den aldrig gör |
+| --- | --- | --- |
+| `rules/src/lib.rs` | reglerna, i meter och sekunder på marken `[x, z]` | ritar, läser tangenter, vet var ögat är |
+| `src/people.rs` | vilken pose varje figur har just nu | ändrar något i striden |
+| `src/world.rs` | världen: mark, hus, träd, himmel | |
+| `src/fx.rs` | varningar, gnistor, rök och ljus, räknade ur striden som den står | minns något själv |
+| `src/lib.rs` | tangenter in, ett steg, ögat, listan, texten på skärmen, ljuden | regler |
+
+Vinsten är att striden går att testa på bråkdelen av en sekund utan en enda bild. `modules/kulle/rules/src/tests.rs`
+har testspelare som gör det en spelare ska göra. Testerna kräver att den vinner, att den
+som står still förlorar och att samma steg ger samma strid. Skriv den spelaren först: hittar den inget
+sätt att vinna gör ingen annan det heller.
+
+Striden berättar vad som hänt genom en lista, `happened`, med vad, var och när. Bilden och ljuden läser
+den och reglerna behöver inte veta att de finns.
+
+### 2. Modellerna
+
+```sh
+vy-dev import svardsman.glb res                        # hela modellen
+vy-dev import skugga.glb res --triangles 2500          # grövre, för många på en gång
+vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till ur samma fil
+```
+
+- glTF 2.0 (`.glb` eller `.gltf`), y uppåt och framåt längs +z, med färgen i en PNG vars sida är en
+  2-potens på högst 1024. Skelett och klipp följer med, och klippens namn är de du ber om i sidan.
+- `import` skriver en `.vyt` och bilden. Lägg båda i manifestets `resources`: bilden med sina mått,
+  `.vyt`-filen utan. Sidan läser den med `vy_sdk::res` (SPEC bilaga L.32). Med `include_bytes!` hamnar
+  den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB var och 192 MB tillsammans med bilderna.
+- Riktvärden: huvudpersonen 6 000–14 000 trianglar, en av många 2 500, ett träd nära 2 400 och långt
+  bort omkring 1 000.
+- En figur med samma ledernas namn kan låna en annans klipp.
+
+### 3. Laddningen: så mycket en frame rymmer, plats för plats
+
+En frame får kosta 8 000 000 bränsle, också medan sidan laddar, och klienten håller högst 64 MiB modeller. Låt SDK:t hålla
+räkningen på båda:
+
+- **Kroppar ur `vy-dev import`** lägger du i ett förråd, `vy_sdk::store::Store`, med namn och vilka platser som behöver dem.
+  Förrådet läser och lämnar över så mycket varje frame rymmer, släpper det som bara andra platser behöver när det blir fullt,
+  och vet själv vad varje steg kostar. En `Figure` eller `Things` som är gjord av en kropp gäller så länge sidan lever.
+- **Det sidan bygger själv** (mark, murar, en egen fil) blir arbeten i `vy_sdk::load::Loader`. Vikterna mäter
+  `vy-cli weigh` ur en körning. Skriv dem aldrig för hand.
+
+```rust
+self.store.goes(CAVE);                       // någon går dit
+let spent = self.store.frame(0)?;            // varje frame: så mycket som ryms
+if !self.store.is_there() { return self.curtain(f, self.store.share()); }
+self.store.ahead(TOWN, spent + drawn)?;      // och medan man spelar: nästa plats i förväg
+```
+
+Ge en laddande frame inget annat att göra än ridån. Har sidan bara en plats och några få föremål räcker det gamla mönstret,
+ett arbete per frame: `loads` i `modules/kulle/src/lib.rs`.
+
+### 4. Figurerna
+
+- **`figure::Figure`** för den som har en egen pose: `clip` ger posen, `go` tar figuren dit en bit i
+  taget så att språng går över i hugg utan ryck, `meshes` och `bends` ritar.
+- **Lägg klippets träff på reglernas träff.** Reglerna säger att hugget biter efter 0,18 s, klippet att
+  svärdet är framme efter 0,56 s. `blow` i `modules/kulle/src/people.rs` spänner klippet mellan de
+  två, så att det syns när det tar.
+- **`figure::Crowd`** för många av samma: de som springer delar på fem eller sex poser, de som väntar
+  likaså, och bara den som slår, träffas eller faller får en egen. Sortera efter pose.
+- Marken är sällan platt. Låt en funktion, som `height` i `modules/kulle/rules/src/hill.rs`, svara på hur hög den
+  är, och ställ allt på den. Reglerna behöver den inte.
+
+#### Fötter som står
+
+Fötter som glider är det första ögat ser. Tre saker i `vy_sdk::gait` tar bort det, var och en för sig:
+
+1. **Mät klippet.** `vy-dev gait res/hjalte.vyt` säger för varje klipp hur långt ett varv för kroppen, när varje
+   fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out src/steg.rs` skriver samma tal som
+   konstanter. Gissa inte steglängden: svärdsmannens springklipp i `modules/kulle` är 3,6 m långt på 0,73 s.
+2. **Driv varvet med meter, inte med klockan.** `Stride::goes(meter, GÅ.round)` håller var i varvet han är, och
+   `Stride::fell(förut, GÅ.falls)` säger när en fot kom ned, för ljudet och dammet.
+3. **Håll fötterna när han står, vänder eller kliver åt sidan.** `Feet::new(Legs::usual(asset)?)` och
+   `feet.stand(...)` efter att posen är tagen: en fot ligger kvar där den är tills kroppen har kommit för långt
+   ifrån den, och tar då ett steg. I trappor sänks höften tills båda når.
+
+`vy_sdk::limb` är samma böjning för sig: `Limb::reach` för en hand till ett rep eller en fot till en sten.
+
+#### Slagets takt
+
+`vy_sdk::beat::Beat { warn, blow, open }` är ett slags tre tider. Reglerna frågar `went(förut, nu)`, som säger
+`Bites` i exakt ett steg hur långt steget än är. Posen frågar `draws`, `lands` och `rests`: slaget dras tillbaka,
+hålls, släpps och är snabbast just när det biter. `stop(hårt)` är hur länge båda står stilla vid träffen (det hör
+till reglerna), `flinch` och `shake` är ryckt i kroppen och i ögat (låt spelaren stänga av det). `Tokens` håller hur
+många som får slå samtidigt. `vy_sdk::ways` är vägen runt det som står emellan, ur några få punkter lagda för hand.
+
+#### Kameran bakom ryggen
+
+`vy_sdk::follow::Follow` vrids av spelaren och hittar sin egen plats: tillbaka från axeln så långt det är fritt, över
+den andra axeln när något är i vägen, upp när det inte finns plats alls. In går den fort och ut långsamt, och aldrig in
+i en vägg. Den ställer en enda fråga till sidan, `open(p)`: får ögat vara här? Med `Held::foe` satt hålls en hög
+motståndare i bild ända upp. `Veil` säger vilka saker som skymmer: rita dem som `Glass` med `veil.left(k)` som
+täckning, och utan sitt `Mesh`, så länge talet är under 1. En `Shape` räknas en gång per modell, vid laddningen.
+
+Tar det emot bakom honom provar ögat först sin egen axel, sedan de närmaste ställena åt sidan, och ju närmare det
+måste vara desto mindre åt sidan står det, annars är han ur bild. `Eye::jolted(beat::jolt(ålder, hur_hårt))` är ett hårt
+eget slag som känns i ögat, en decimeter in och tillbaka. Låt den som spelar stänga av det.
+
+#### Siktet
+
+Med handkontroll och på telefon finns ingen mus att sikta med. `vy_sdk::aim::Aim` hittar den närmaste framför sig, och
+först den som är på väg att slå. `strikes` låter ett slag gå till den vänster spak pekar på, inte till den ögat råkar vara
+på. Ett ryck åt sidan med höger spak eller fingret går vidare till nästa på den sidan, en gång för varje ryck, och finns
+ingen där är ögat ens eget en stund. `turns` vrider kameran mjukt, uppåt för den som flyger, och står stilla för den man
+har vid tårna. `locks` låser blicken med en tangent. `closes` är hur långt ut hörnen runt den man siktar på är.
+
+#### Gnistor och det som hände
+
+`vy_sdk::burst` är gnistor som följer av ett nummer och en ålder: reglernas lista över vad som hänt räcker, och inget
+minns mellan två bilder. `Burst::air` faller, `Burst::water` stiger. `vy_sdk::once::Once` släpper igenom samma händelse
+en gång, också när rummet rättar den, och `Takes` väljer en annan inspelning än den förra.
+
+#### Det spelaren gör
+
+`vy_sdk::acts` är en lista över vad man kan göra, var och en med en tangent, en musknapp och en knapp på
+handkontrollen: `Act::mouse("hew", button::PRIMARY).or(key::E).pad(pad::WEST)`. Sidan frågar efter handlingen och
+aldrig efter knappen: `takes` en gång för varje tryck, `holds` så länge den hålls, `way` för åt vilket håll och
+`looks` för musen eller spaken. `rests` när en meny öppnas gör att det som hölls då inte räknas förrän det släppts
+och tryckts igen. En skärm som visar mer än sextio bilder i sekunden har bilder utan ett steg i reglerna: det som
+trycktes ska vänta tills `Table::frame` har frågat efter det (`press` i Kullens `src/lib.rs`). `sign` ger knappens namn, för det spelaren använde sist, så att skärmen säger rätt. Spelaren kan
+byta knappar (`sets`), och `kept` är vad som ska sparas av det. Telefonens knappar är handkontrollens
+(`docs/SDK.md`, "Handkontroll").
+
+#### Det som sparas
+
+`vy_sdk::keep::Saves` skriver ett nummer före det som sparas, som säger vilken form det har. Nästa gång formen ändras
+får den ett nytt nummer, och en funktion läser den gamla. Det som ingen kan läsa läggs åt sidan under ett eget namn
+och skrivs aldrig över; finns ingen plats att lägga det på sparas inget nytt, och `Loaded::Stays` säger det. `takes_up` låter det gå vidare när mer var gjort i det än i det nya. `Shelf` håller samma sak under spelarens Vy-ID på sidans egen sajt, så att den som byter dator
+hittar sitt spel. Har båda ställena gått vidare var för sig frågar den vilket som ska gälla och rör inget tills den
+fått svar. Manifestet ska begära `storage`, och för Vy-ID `identity` och `net` mot den egna sajten.
+
+### 5. Listan, i ordning
+
+Lagret tar sina delar i en bestämd ordning och vägrar en som kommer för sent (`E_DL_STATE`):
+
+`scene` · `mesh` · `look` · `light` · `shade` · `grade` · `relief` · `toon` · `focus` · `rim` · `air` ·
+`matter` · `cut` · `mirror` · `far` · `sheer` · `wind` · `clouds` · `bend` och `many` · `water` ·
+`glass` · `sparks` · `trail`
+
+Allt utom `scene` går att hoppa över. En delning som brukar bli rätt: himmel, mark och det figurerna håller
+som `mesh`, figurer som `bend`, allt annat som `many`.
+
+### 6. Så blir det tecknat
+
+Måtten är prövade i flera spel och är nästan desamma i alla. Börja med dem och ändra färgerna, inte linjerna.
+
+| Del | Mått | Vad som händer annars |
+| --- | --- | --- |
+| `Toon` | `bands: 2`, `soft: 0.05`, `flat: 0.66`, `ink: 1.4`, `edge: 0.015`, `crease: 55.0` | utan `flat` ser målade ytor ut som plast |
+| `Toon::shadow` | en kall färg: `[0.62, 0.53, 0.86]` i solnedgång, `[0.62, 0.66, 0.9]` i morgonljus | grå skuggor ser smutsiga ut |
+| `Shade` | `ao_radius: 0.6`, `ao_strength: 0.6–0.75`, `soft: 2`, `sharp: 8` | figurerna svävar |
+| `Look` | `bloom: 0.3–0.4` från `1.1` | det som lyser ser ut som papper |
+| `Focus` | figurerna skarpa, `blur: 0.55–0.7` långt bort | bakgrunden stör striden |
+| `Scene` | dimma i himlens färg, `fog_most` 0,36–0,6 ute | världen tar slut i en kant |
+
+- **Solen snett mot ögat** ger långa skuggor och ljusa kanter. Då behöver huvudpersonen ett eget svagt
+  ljus över axeln, annars är ryggen svart.
+- **`Many { lined: false }`** för gräs, blad och skog långt bort. En linje runt varje strå är svart kludd.
+- **Kantljus (`rim`)** bara på figurer som är stora i bild. På små blir det vita prickar.
+- **Himlen** är en målad bild på en kupol runt ögat. Ett varv räcker sällan till: lägg bilden fyra
+  gånger, varannan spegelvänd, så är den skarp och utan skarv.
+- **Skuggan** har två kartor: `Scene::shadow_radius` 12–13 m runt striden, och `far` för hus och träd.
+
+### 7. Att det är rättvist
+
+- Varje slag varnar först, och varningen är formen på det som kommer. Kullens vakter varnar i knappt
+  en sekund; något stort behöver mer.
+- Alla får komma nära men bara en till fyra slå på samma gång. De andra håller en ring.
+- Mitt i en rullning träffar ingenting, och efter en träff får spelaren en stund i fred: 0,4 s i Kullen, mer där många slår.
+- Spara en tangent som trycks en fjärdedels sekund för tidigt. Utan det känns spelet segt.
+- Håll allt stilla i tre hundradelar när svärdet tar. Det är den billigaste kraften som finns.
+
+#### Någon som spelar utan bild
+
+`vy_rules::trial::plays` låter någon spela reglerna från början till slut, många gånger, så sent och så förstrött som en
+människa: `Human::NEW` svarar efter fyra tiondelar och tänker på annat en fjärdedel av tiden, `USUAL` och `GOOD` är
+snabbare, och `POOR` är sju tiondelar sen: det den inte kommer igenom är en vägg. `trial::Minds` låter den bestämma sig en
+gång för varje slag den ser, så ofta som du säger. Utan det kastar den tärning varje steg och kommer undan förr eller
+senare, som ingen människa gör. Den säger hur många som vann, hur lång tid det tog och hur många gånger de föll. Skriv testspelaren före
+grafiken, och kör om den varje gång en siffra ändras. `trial::corners` går in i varje hörn av en plats och säger var man
+kommer in och inte ut. Kullens `rules/src/tests.rs` har båda.
+
+#### Bilderna och texterna
+
+`vy-cli shots sida.vyp lista.txt --out bilder` tar många bilder ur ett bygge och skriver vad varje bildruta kostade. En
+rad är en bild: ett namn, ett fönster och vad som görs.
+
+```text
+# namn     fönster      vad som görs
+strid      1280x800     until:Spela tap:Spela mouse:235,0 down:W wait265 up:W press:E wait12 shot
+telefon    844x390@2    until:Spela pad:START wait2 pad:left=0.3,-1 wait150
+```
+
+`until:` väntar på en text, `tap:` trycker på en, `down:`, `up:` och `press:` är tangenter, `mouse:` är den låsta musen,
+`pad:` handkontrollen, `size:` ett annat fönster, och `again` stänger sidan och öppnar den med det den sparat. `--against <katalog>` jämför med bilderna från förra gången. Bygg
+med funktionen `shots` i `vy-sdk` så kan raden också säga `plats=grottan`, och sidan frågar med
+`vy_sdk::shots::said("plats")`.
+
+`mock::with(|m| m.crowds(fönster, 24.0))` i ett prov säger vilka texter och knappar som ligger på varandra, sticker ut
+ur fönstret eller är för små att trycka på. Gå igenom varje meny i fyra fönster: datorns, telefonens på sidan, en liten
+telefon och en som hålls upp. `Table::alters` ställer spelet i det läge menyn hör till.
+
+### 8. Vad det kostar
+
+En triangel kostar 8 bränsle, en byte i listan 8, en byte i en modell som laddas upp 4 och en byte som
+läses ur en fil 1, av 8 000 000 per frame.
+
+| Scen | Dyraste bilden | Vad som kostar mest |
+| --- | --- | --- |
+| en boss på några tusen trianglar i en sal | 47 % | figurerna och salen |
+| en trängsel | 70 % | 44 figurer på 2 500 trianglar |
+| en äng med skog | 79 % | omkring 300 tuvor gräs och 116 träd |
+
+`vy-cli conformance --stats` skriver talen för varje fall. Rita bara det ögat ser: räkna gräset
+per tuva, och de utanför bilden kommer aldrig i listan. För sakerna i en värld gör SDK:t det:
+`sight::Sight::new` en gång per frame och `Things::draw_seen` i stället för `draw`
+(`docs/SDK.md`, del 2 i handboken).
+
+### 9. Fel som är lätta att göra
+
+- **Ett fel mitt i en bild avbryter resten av den**, och bilden ser ändå ut som en bild. `vy-cli render`
+  och `vy-cli conformance` skriver vad sidan loggade. Läs det varje gång.
+- `tint` på `mesh`, `bend` och `many` ligger i 0–2. Ett träffsken på 2,5 vägras, och då försvinner allt
+  som skulle ha ritats efter. På `glass` och `sparks` går det till 64.
+- Färger i `tint` är ljus, inte en färgs byte: 0,5 är inte halvvägs till vitt för ögat.
+- En knapps nod-id ska vara negativt, annars finns knappen inte för musen.
+- Ett ljud på en sekund är för mycket för en frame. Räkna några tusen sampel åt gången.
+- En klippningsrörelse som själv går framåt flyttar figuren två gånger. Namnge höften i `clip`.
+- Bygg inte upp en modell varje frame. Ladda upp den en gång och flytta dess matris.
+
+### 10. Klart är det när
+
+1. testspelaren vinner, den nya klarar det också till slut, och den som står still förlorar,
+2. sidan har minst tre fall i `conformance/cases.toml`: starten, mitt i striden och den dyraste bilden,
+3. inget fall loggar fel och ingen frame är över budgeten,
+4. knappen går att klicka på och hela spelet går att spela med tangentbordet,
+5. `Role::Image` på hela sidan beskriver scenen för den som inte ser den.
+
+
+# Del 14: ABI 1.6: hur ljuset faller
+
+## Vy ABI 1.6 – tillägg till 1.5
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.6`; testet \
+`spec_i_1_1_abi_1_6_listing` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.5.md` gäller oförändrat; det \
+här är det 1.6 lägger till. ABI 1.6 är fryst sedan v0.9.0 (SPEC-I.1.2). Normativ \
+text står i `SPEC.md` bilaga I; detta är registret.
+
+- ABI-version: 1.6 (`abi_version()` returnerar 106; `vy_init` får `abi_minor` 6).
+
+### Importer (3)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 46 | `dl_shade(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, hur ljuset faller (SPEC-I.2.2) |
+| 47 | `dl_grade(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, bildens färg (SPEC-I.2.3) |
+| 48 | `dl_relief(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, relief i en bild (SPEC-I.2.4) |
+
+### Opkoder
+
+| Op | Namn | Fält | Byte |
+| --- | --- | --- | --- |
+| 0x0F | `SHADE` | ao_radius, ao_strength: f32; soft, sharp: u8; shafts: f32 | 15 |
+| 0x10 | `GRADE` | saturation, contrast, warmth, vignette, sharpen: f32 | 21 |
+| 0x11 | `RELIEF` | image: u16; depth: f32 | 7 |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| `RELIEF` i en lista | högst 64, en för varje bild | SPEC-I.2.1 |
+| vad `dl_shade`, `dl_grade` och `dl_relief` läser | 20, 20 och 8 byte | SPEC-I.2.2–I.2.4 |
+| `dl_shade` läser | ao_radius, ao_strength: f32; soft, sharp: i32; shafts: f32 | SPEC-I.2.2 |
+| `dl_relief` läser | image: i32; depth: f32 | SPEC-I.2.4 |
+| `ao_radius`, `ao_strength` | 2^-20–16, 0–1 | SPEC-I.2.2 |
+| `soft`, `sharp`, `shafts` | 0–4, 1–16, 0–4 | SPEC-I.2.2 |
+| `saturation`, `contrast`, `warmth`, `vignette`, `sharpen` | 0–2, 0,5–2, −1–1, 0–1, 0–1 | SPEC-I.2.3 |
+| reliefens `depth` | 2^-20–1 | SPEC-I.2.4 |
+| skuggan i vrår och strålarna | 16 punkter i 16 vridningar (0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5), 32 steg | SPEC-I.3.2, SPEC-I.3.7 |
+
+
+# Del 15: ABI 1.7: Brev
+
+## Vy ABI 1.7 – tillägg till 1.6
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.7`; testet \
+`spec_j_1_1_abi_1_7_listing` i `vy-cli` fallerar när filen avviker från \
+konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.6.md` gäller oförändrat; det \
+här är det 1.7 lägger till. ABI 1.7 är fryst sedan v0.9.0 (SPEC-J.1.2). Normativ \
+text står i `SPEC.md` bilaga J; detta är registret.
+
+- ABI-version: 1.7 (`abi_version()` returnerar 107; `vy_init` får `abi_minor` 7).
+
+### Importer (3)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 49 | `msg_device(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, enheten, capability `messaging` (SPEC-J.2.2) |
+| 50 | `msg_seal(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, försegla, capability `messaging` (SPEC-J.2.3) |
+| 51 | `msg_open(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | brev, öppna, capability `messaging` (SPEC-J.2.4) |
+
+### Event-typer
+
+| Typ | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 22 | `MSG_DONE` | begärans id | 0, eller en felkod | ptr | len |
+
+### Capability-id (`a` i `CAPABILITY`)
+
+| Id | Capability |
+| --- | --- |
+| 8 | `messaging` |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| `msg_device`: åtgärden | 1 byte: 1 publicera, 2 bevisa | SPEC-J.2.2 |
+| `msg_device`: frågan efter åtgärden | 1–1024 byte | SPEC-J.2.2 |
+| `msg_seal`: mottagaren | 1 och ett nyckelpaket med längden i 2 byte, eller 2 och en session (16 byte) | SPEC-J.2.3 |
+| `msg_seal` och `msg_open`: nyttolastens art | 1 byte: 0 text, 1 sidans data | SPEC-J.2.3 |
+| `msg_seal`: texten, och allt `msg_seal` läser | högst 32768 byte, högst 40960 byte | SPEC-J.2.3 |
+| `msg_open`: kuvertet | 1–34322 byte | SPEC-J.2.4 |
+| lägen i svaret från `msg_open` | 0 skrivit till, 1 förfrågan, 2 ny nyckel eller enhet | SPEC-J.2.4 |
+| begäranden som väntar på svar | högst 16 | SPEC-J.2.6 |
+| begäranden per minut | 600 | SPEC-J.2.6 |
+| tryckets fönster när klienten behöver fråga | 1000 ms | SPEC-J.2.2, SPEC-J.2.3 |
+
+
+# Del 16: ABI 1.8: förseglad text
+
+## Vy ABI 1.8 – tillägg till 1.7
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.8`; testet \
+`spec_k_1_2_bilaga_k_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \
+avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.7.md` gäller \
+oförändrat; det här är det 1.8 lägger till. ABI 1.8 är fryst sedan v0.9.0 (SPEC-K.1.2). \
+Normativ text står i `SPEC.md` bilaga K; detta är registret.
+
+- ABI-version: 1.8 (`abi_version()` returnerar 108; `vy_init` får `abi_minor` 8).
+- Ingen ny capability: importerna gäller en förseglad sida, en med `messaging` {sealed: true} (SPEC-K.2.1, SPEC-8.2.7).
+
+### Importer (10)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 52 | `msg_hold(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | förseglad text, ett brev som handtag (SPEC-K.2.3) |
+| 53 | `msg_measure(letter: i32, w: f32, look: i32) -> i32` | `(i32, f32, i32) -> i32` | förseglad text, höjden i en fast stil (SPEC-K.2.4) |
+| 54 | `dl_letter(letter: i32, x: f32, y: f32, w: f32, look: i32, color: i32, flags: i32) -> i32` | `(i32, f32, f32, f32, i32, i32, i32) -> i32` | förseglad text, ett brev i listan (SPEC-K.2.5) |
+| 55 | `sem_letter(node_id: i32, letter: i32) -> i32` | `(i32, i32) -> i32` | förseglad text, brevet i klientens träd (SPEC-K.2.6) |
+| 56 | `msg_talk(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | förseglad text, ett samtal (SPEC-K.2.7) |
+| 57 | `dl_compose(talk: i32, node_id: i32, x: f32, y: f32, w: f32, h: f32, look: i32, color: i32, max: i32) -> i32` | `(i32, i32, f32, f32, f32, f32, i32, i32, i32) -> i32` | förseglad text, klientens skrivruta (SPEC-K.2.8) |
+| 58 | `dl_find(node_id: i32, x: f32, y: f32, w: f32, h: f32, look: i32, color: i32) -> i32` | `(i32, f32, f32, f32, f32, i32, i32) -> i32` | förseglad text, klientens sökruta (SPEC-K.2.9) |
+| 59 | `msg_forward(letter: i32, talk: i32) -> i32` | `(i32, i32) -> i32` | förseglad text, vidarebefordra (SPEC-K.2.10) |
+| 60 | `msg_copy(letter: i32) -> i32` | `(i32) -> i32` | förseglad text, kopiera (SPEC-K.2.11) |
+| 61 | `msg_drop(handle: i32) -> i32` | `(i32) -> i32` | förseglad text, släppa ett handtag (SPEC-K.2.12) |
+
+### Event-typer
+
+| Typ | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 23 | `MSG_SIZE` | begärans id | 0, eller en felkod | höjd × 100 | bredden den mättes vid |
+| 24 | `MSG_SENT` | samtalets handtag | 0, eller en felkod | ptr | len |
+| 25 | `MSG_SHOW` | brevets handtag | y × 100 i brevet | 0 | 0 |
+
+### Opkoder
+
+| Op | Namn | Fält | Byte |
+| --- | --- | --- | --- |
+| 0x12 | `LETTER` | x, y, w, h: f32; letter: u32; look: u8; color: u32; flags: u8 | 27 |
+| 0x13 | `COMPOSE` | x, y, w, h: f32; talk: u32; node: u32; look: u8; color: u32; max: u32 | 34 |
+| 0x14 | `FIND` | x, y, w, h: f32; node: u32; look: u8; color: u32 | 26 |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| brev, samtal och text i en instans | högst 4096 brev, 64 samtal och 16 MiB | SPEC-K.2.2 |
+| `msg_hold`: kuvertet | 1–34322 byte | SPEC-K.2.3 |
+| de fasta stilarna (`look` 0–3) | rollen `ui`, vikten 400, 14, 16, 20, 24 logiska pixlar | SPEC-K.2.4 |
+| `msg_measure`: bredden | 192–16384 logiska pixlar, avrundad nedåt till 64 | SPEC-K.2.4 |
+| par av bredd och stil per brev | högst 4 | SPEC-K.2.4 |
+| `dl_letter`: flaggor | bit 0 (1): användaren får markera | SPEC-K.2.5, SPEC-K.4.3 |
+| `msg_talk`: mottagaren | högst 40960 byte, som i `msg_seal` | SPEC-K.2.7 |
+| `dl_compose` och `dl_find`: rutan | minst 16 logiska pixlar åt varje håll; `max` 1–32768 byte | SPEC-K.2.8, SPEC-K.2.9 |
+| begäranden | högst 16 som väntar och 600 i minuten, med bilaga J:s | SPEC-K.2.14 |
+
+
+# Del 17: ABI 1.9: figurer, många av dem, och handkontroll
+
+## Vy ABI 1.9 – tillägg till 1.8
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.9`; testet \
+`spec_l_1_2_bilaga_l_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \
+avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.8.md` gäller \
+oförändrat; det här är det 1.9 lägger till. ABI 1.9 är fryst sedan v0.9.0 (SPEC-L.1.2). \
+Normativ text står i `SPEC.md` bilaga L; detta är registret.
+
+- ABI-version: 1.9 (`abi_version()` returnerar 109; `vy_init` får `abi_minor` 9).
+- Ingen ny capability: hud och leder, gnistor och band, ritstil, skärpedjup, kantljus, luft, vatten, många av samma och material i 3D-lagret, paketets egna filer och handkontrollen (SPEC bilaga L).
+
+### Importer (19)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 62 | `m3_skin(ptr: i32, len: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, en modell med hud (SPEC-L.2.1) |
+| 63 | `dl_bend(model: i32, ptr: i32, joints: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell böjd av sina leder (SPEC-L.2.2) |
+| 64 | `dl_sparks(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, gnistor vända mot ögat (SPEC-L.4.1) |
+| 65 | `dl_trail(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, ett band vänt mot ögat (SPEC-L.4.2) |
+| 66 | `dl_toon(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret ritat tecknat, i toner med tuschlinjer (SPEC-L.6.2) |
+| 67 | `dl_focus(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret skarpt på ett avstånd och mjukt framför och bakom (SPEC-L.8.2) |
+| 68 | `dl_rim(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, kantljus i motljus på en bilds ytor (SPEC-L.10.2) |
+| 69 | `dl_air(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, dimman och diset tunnare med höjden (SPEC-L.12.2) |
+| 70 | `dl_water(model: i32, ptr: i32) -> i32` | `(i32, i32) -> i32` | 3D-lagret, en modell ritad som vatten med vågor (SPEC-L.14.2) |
+| 71 | `dl_many(model: i32, ptr: i32, count: i32) -> i32` | `(i32, i32, i32) -> i32` | 3D-lagret, en modell ritad många gånger (SPEC-L.16.2) |
+| 72 | `dl_matter(ptr: i32) -> i32` | `(i32) -> i32` | 3D-lagret, en bilds karta för glans och sken (SPEC-L.18.2) |
+| 73 | `dl_cut(image: i32, edge: f32) -> i32` | `(i32, f32) -> i32` | 3D-lagret, hål i en bilds ytor där alfan är under en kant (SPEC-L.20.2) |
+| 74 | `dl_mirror(height: f32, ripple: f32) -> i32` | `(f32, f32) -> i32` | 3D-lagret, vattnet speglar det som står över det (SPEC-L.22.2) |
+| 75 | `dl_far(x: f32, y: f32, z: f32, radius: f32, reach: f32) -> i32` | `(f32, f32, f32, f32, f32) -> i32` | 3D-lagret, en andra skuggkarta där den första inte når (SPEC-L.24.2) |
+| 76 | `dl_sheer(image: i32, amount: f32) -> i32` | `(i32, f32) -> i32` | 3D-lagret, solen genom en bilds ytor bakifrån (SPEC-L.26.2) |
+| 77 | `dl_wind(image: i32, x: f32, z: f32, phase: f32) -> i32` | `(i32, f32, f32, f32) -> i32` | 3D-lagret, vinden flyttar en bilds hörn efter deras höjd (SPEC-L.28.2) |
+| 78 | `dl_clouds(image: i32, scale: f32, x: f32, z: f32, strength: f32) -> i32` | `(i32, f32, f32, f32, f32) -> i32` | 3D-lagret, en bild över solens ljus, molnens skuggor (SPEC-L.30.2) |
+| 79 | `res_read(id: i32, at: i32, dst_ptr: i32, max: i32) -> i32` | `(i32, i32, i32, i32) -> i32` | paketets egna rådatafiler (SPEC-L.32.1) |
+| 80 | `dl_picture(x: f32, y: f32, w: f32, h: f32, resource_id: i32, sx: i32, sy: i32, sw: i32, sh: i32, tint: i32) -> i32` | `(f32, f32, f32, f32, i32, i32, i32, i32, i32, i32) -> i32` | display list, en del av en bild filtrerad och färgad (SPEC-L.34.1) |
+
+### Event-typer
+
+| Typ | Namn | a | b | c | d |
+| --- | --- | --- | --- | --- | --- |
+| 13 | `PAD` | knappar | vänster spak: x, y | höger spak: x, y | avtryckare: vänster, höger |
+
+#### Handkontrollens knappar (`a` i `PAD`, SPEC-L.33.1)
+
+| Bit | Knapp |
+| --- | --- |
+| 0 | nedre (A, kryss) |
+| 1 | högra (B, cirkel) |
+| 2 | vänstra (X, fyrkant) |
+| 3 | övre (Y, triangel) |
+| 4 | vänster axelknapp |
+| 5 | höger axelknapp |
+| 6 | den vänstra mittknappen (visa, välj) |
+| 7 | den högra mittknappen (meny, start) |
+| 8 | vänster spak intryckt |
+| 9 | höger spak intryckt |
+| 10 | styrkors upp |
+| 11 | styrkors ned |
+| 12 | styrkors vänster |
+| 13 | styrkors höger |
+
+En spak och paret avtryckare är två 16-bitarstal i ett: det första i de lägre bitarna. Spakarna går från −32767 till 32767, avtryckarna från 0 till 32767.
+
+### Opkoder
+
+| Op | Namn | Fält | Byte |
+| --- | --- | --- | --- |
+| 0x15 | `BEND` | model: u32; m[12]: f32; image: u16; tint[3], gloss: f32; flags: u8; joints: u16; joint[joints][12]: f32 | 74 + 48 · joints |
+| 0x16 | `SPARKS` | image: u16; tint[3]: f32; cells, flags: u8; count: u16; spark[count]: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16 | 19 + 24 · count |
+| 0x17 | `TRAIL` | image: u16; tint[3]: f32; flags: u8; count: u16; point[count]: x, y, z, width: f32; r, g, b, a: u8 | 18 + 20 · count |
+| 0x18 | `TOON` | bands: u8; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32 | 46 |
+| 0x19 | `FOCUS` | distance, sharp, range, blur: f32; size: u8 | 18 |
+| 0x1A | `RIM` | image: u16; strength, width: f32 | 11 |
+| 0x1B | `AIR` | base, falloff: f32 | 9 |
+| 0x1C | `WATER` | model: u32; m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32 | 133 |
+| 0x1D | `MANY` | model: u32; image: u16; gloss: f32; flags: u8; count: u16; instance[count]: m[12], tint[3]: f32 | 14 + 60 · count |
+| 0x1E | `MATTER` | image, map: u16; glow: f32 | 9 |
+| 0x1F | `CUT` | image: u16; edge: f32 | 7 |
+| 0x20 | `MIRROR` | height, ripple: f32 | 9 |
+| 0x21 | `FAR` | x, y, z, radius, reach: f32 | 21 |
+| 0x22 | `SHEER` | image: u16; amount: f32 | 7 |
+| 0x23 | `WIND` | image: u16; x: f32; z: f32; phase: f32 | 15 |
+| 0x24 | `CLOUDS` | image: u16; scale: f32; x: f32; z: f32; strength: f32 | 19 |
+| 0x25 | `PICTURE` | x, y, w, h: f32; resource_id: u16; sx, sy, sw, sh: u16; tint: u32 | 31 |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| `m3_skin`: ett hörn | 44 byte: x, y, z, nx, ny, nz, u, v: f32; r, g, b, 0: u8; a0, a1, a2, a3: u8; b0, b1, b2, b3: u8 | SPEC-L.2.1 |
+| `m3_skin`: `len` | 12–8883596 byte | SPEC-L.2.1 |
+| leder i en modell och en `BEND` | 1–256; ett hörns fyra vikter summerar till 255 | SPEC-L.2.1, SPEC-L.2.2 |
+| `dl_bend`: det den läser | 72 byte och 48 per led: m[12]: f32; image: i32; tint[3], gloss: f32; flags: i32; joints × J[12]: f32 | SPEC-L.2.2 |
+| `BEND` i en lista | högst 1024 med sammanlagt högst 65536 leder; var och en räknas som en `MESH` | SPEC-L.2.3 |
+| `dl_sparks`: det den läser | 24 byte (image: i32; tint[3]: f32; cells: i32; flags: i32; count × spark) och 24 per gnista: x, y, z, size: f32; r, g, b, a, cell, 0: u8; turn: u16 | SPEC-L.4.1 |
+| `dl_trail`: det den läser | 20 byte (image: i32; tint[3]: f32; flags: i32; count × point) och 20 per punkt: x, y, z, width: f32; r, g, b, a: u8 | SPEC-L.4.2 |
+| gnistor och punkter | 1–16384 gnistor i en `SPARKS`, i ett rutnät om 1–16 rutor per sida; 2–256 punkter i en `TRAIL` | SPEC-L.4.1, SPEC-L.4.2 |
+| `SPARKS` och `TRAIL` i en lista | högst 65536 gnistor; var och en räknas som en `MESH` med 2 trianglar och 4 hörn per gnista och 2 · (count − 1) trianglar och 2 · count hörn per band | SPEC-L.4.3 |
+| `dl_toon`: det den läser | 48 byte: bands: i32; soft: f32; shadow[3]: f32; flat, ink: f32; ink_rgb[3]: f32; edge, crease: f32; `bands` 0–4; högst en `TOON` i en lista, efter dess `LOOK` | SPEC-L.6.1, SPEC-L.6.2 |
+| `dl_focus`: det den läser | 20 byte: distance, sharp, range, blur: f32; size: i32; `size` 1–4; högst en `FOCUS` i en lista, efter dess `LOOK` och `TOON` | SPEC-L.8.1, SPEC-L.8.2 |
+| `dl_rim`: det den läser | 12 byte: image: i32; strength, width: f32; högst 64 `RIM` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.10.1, SPEC-L.10.2 |
+| `dl_air`: det den läser | 8 byte: base, falloff: f32; högst en `AIR` i en lista, efter dess `LOOK` | SPEC-L.12.1, SPEC-L.12.2 |
+| `dl_water`: det den läser | 128 byte: m[12]: f32; colour[3]: f32; time: f32; wave[4]: angle, length, height, speed: f32; högst 16 `WATER` i en lista, efter dess `LOOK` och `BEND`, var och en räknad som en `MESH` | SPEC-L.14.1, SPEC-L.14.2 |
+| `dl_many`: det den läser | 12 + 60 · count byte: image: i32; gloss: f32; flags: i32; count × (m[12]: f32; tint[3]: f32); count 1–4096, högst 65536 instanser i en lista, var och en räknad med modellens trianglar och hörn; `flags` som `dl_mesh`, och 8 `utan linjer` | SPEC-L.16.1, SPEC-L.16.2, SPEC-L.17.2 |
+| `dl_matter`: det den läser | 12 byte: image, map: i32; glow: f32; `glow` 0–64; högst 64 `MATTER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.18.1, SPEC-L.18.2 |
+| `dl_cut`: det den tar | bildens nummer och `edge` 0.01–1, inget minne; högst 64 `CUT` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.20.1, SPEC-L.20.2 |
+| `dl_mirror`: det den tar | planets `height`, belopp högst 1048576, och `ripple` 0–64, inget minne; högst en `MIRROR` i en lista, efter dess `LOOK` | SPEC-L.22.1, SPEC-L.22.2 |
+| `dl_far`: det den tar | kartans mitt, `radius` och `reach`, belopp högst 2^20 och `radius` och `reach` minst 2^-20, inget minne; högst en `FAR` i en lista | SPEC-L.24.1, SPEC-L.24.2 |
+| `dl_sheer`: det den tar | bildens nummer och `amount` 0–4, inget minne; högst 64 `SHEER` i en lista, en för varje bild, efter dess `LOOK` | SPEC-L.26.1, SPEC-L.26.2 |
+| `dl_wind`: det den tar | bildens nummer, `x` och `z` −1–1 och `phase` 0–6.2831855, inget minne; högst 64 `WIND` i en lista, en för varje bild, utan krav på `LOOK` | SPEC-L.28.1, SPEC-L.28.2 |
+| `dl_clouds`: det den tar | bildens nummer, `scale` 0.01–1048576, `x`, `z` och `strength` 0–1, inget minne; högst en `CLOUDS` i en lista, utan krav på `LOOK` | SPEC-L.30.1, SPEC-L.30.2 |
+| `res_read`: det den ger | högst `max` byte ur resursen `id` från byte `at`, eller hur mycket som är kvar med `max` 0; bara rådata, `application/octet-stream` | SPEC-L.32.1, SPEC-L.32.2 |
+| `dl_picture`: det den tar | det `dl_sprite` tar med en färg `0xRRGGBBAA` i stället för `flags`; filtret når högst 4 källpixlar från målpixelns mitt | SPEC-L.34.2, SPEC-L.35.2, SPEC-L.35.4 |
+
+
+# Del 18: ABI 1.10: ljud i rymden
+
+## Vy ABI 1.10 – tillägg till 1.9
+
+Genererad ur `crates/vy-abi` av `vy-cli abi-dump 1.10`; testet \
+`spec_m_1_2_bilaga_m_is_frozen_with_its_first_release` i `vy-cli` fallerar när filen \
+avviker från konstanterna. Allt i `docs/ABI-1.0.md` till `docs/ABI-1.9.md` gäller \
+oförändrat; det här är det 1.10 lägger till. ABI 1.10 är fryst sedan v0.9.0 (SPEC-M.1.2). \
+Normativ text står i `SPEC.md` bilaga M; detta är registret.
+
+- ABI-version: 1.10 (`abi_version()` returnerar 110; `vy_init` får `abi_minor` 10).
+- Ingen ny capability, händelse eller opkod: ljud ur paketet och en ljudlista med plats, slingor och eko (SPEC bilaga M).
+
+### Importer (3)
+
+| Nr | Funktion | Wasm-typ | Grupp |
+| --- | --- | --- | --- |
+| 81 | `snd_open(id: i32) -> i32` | `(i32) -> i32` | ljud ur en QOA-fil i paketet (SPEC-M.2.1) |
+| 82 | `snd_scene(ptr: i32, count: i32) -> i32` | `(i32, i32) -> i32` | ljudlistan: lyssnaren, ekot och rösterna (SPEC-M.3.1) |
+| 83 | `res_ready(id: i32) -> i32` | `(i32) -> i32` | om en av paketets filer har kommit (SPEC-M.4.1) |
+
+### Gränser
+
+| Gräns | Värde | Regel |
+| --- | --- | --- |
+| `snd_scene`: det den läser | 40 byte och 64 per röst | SPEC-M.3.1 |
+| röster i en lista | 0–256; högst 64 hörs samtidigt | SPEC-M.3.2, SPEC-M.3.7 |
+| listor mellan två frames | 8 | SPEC-M.3.2 |
+| en slinga | minst 64 prover | SPEC-M.3.1 |
+| ekots längd | 0–10000 ms | SPEC-M.3.1 |
+| platser, riktningar och avstånd | belopp högst 1048576; `near` minst 0.015625 | SPEC-M.3.1 |
+| levande ljud, med dem ur paketet | 256 | SPEC-M.2.2 |
