@@ -82,3 +82,5 @@ bilaga L fryses.
 - **Fynd 4, 6, 7:** rättade. **Fynd 5:** `README.md` rättad; `CLAUDE.md` är ägarens och är orörd.
 - **Utöver fynden:** en `vy-dev` som är byggd ur källkoden pinnar nu ett nytt projekt på den commit källkoden står på. Förut
   pekade den på taggen `v0.8.0`, som inte finns, så projektet gick inte att bygga.
+- **Också efter granskningen:** `vy-dev build` lägger själv till Rusts mål för sidor när det saknas (`wasm_is_there` i
+  `crates/vy-dev/src/build.rs`). Prövat på en Rust utan målet: `new --game` och `build` ger ett signerat spel på 12 sekunder.

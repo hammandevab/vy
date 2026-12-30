@@ -130,7 +130,7 @@ Vy medan den byggs. Båda börjar med `vy-dev new`.
 
 ### Förutsättningar
 
-- Rust via rustup, med målet för moduler: `rustup target add wasm32-unknown-unknown`. Utan Rust
+- Rust via rustup (https://rustup.rs). Målet för moduler hämtar `vy-dev build` själv första gången. Utan Rust
   bygger sajten sidan åt dig (se "Bygga utan Rust").
 - `vy-dev`, `vy-cli` och klienten i samma katalog, där också `studio.vyp` ligger: på Windows ur
   provbygget (`VyberWeb-Windows-provbygge.zip` på projektets release-sida, där klienten heter
@@ -158,11 +158,10 @@ Det här görs en gång:
    och kör:
 
    ```powershell
-   rustup target add wasm32-unknown-unknown
    [Environment]::SetEnvironmentVariable("Path", "$PWD;" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
    ```
 
-   Den andra raden lägger mappen först i `PATH`, så att `vy-dev` och `vy-cli` fungerar var du än
+   Raden lägger mappen först i `PATH`, så att `vy-dev` och `vy-cli` fungerar var du än
    står.
    Stäng PowerShell och öppna det igen.
 
@@ -200,8 +199,7 @@ git clone https://github.com/hammandevab/vy && cd vy
 tools/build_release.sh "$(rustc -vV | sed -n 's/^host: //p')" ~/vy-verktyg
 ```
 
-Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil och kör `rustup target add
-wasm32-unknown-unknown`. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
+Lägg sedan `export PATH="$HOME/vy-verktyg:$PATH"` i skalets startfil. Resten är som på Windows, med `/` i sökvägarna och `vy-shell` i stället för
 `VyberWeb.exe`.
 
 ### För hand

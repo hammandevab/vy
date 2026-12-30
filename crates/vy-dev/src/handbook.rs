@@ -313,7 +313,7 @@ mod tests {
         };
         let start = section("Kom igång på Windows");
         for said in [
-            "rustup target add wasm32-unknown-unknown",
+            "hämtar `vy-dev build` själv",
             "VyberWeb-Windows-provbygge.zip",
             "vy-dev new min-sida",
             "vy-cli check-abi",
