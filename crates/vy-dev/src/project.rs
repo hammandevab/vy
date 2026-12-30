@@ -88,7 +88,7 @@ impl Project {
     pub fn watched_files(&self) -> Vec<PathBuf> {
         let mut out = vec![self.dir.join("Cargo.toml"), self.manifest_path()];
         walk(&self.dir.join("src"), &mut out);
-        for part in ["res", "rules", "room"] {
+        for part in ["res", "rules", "room", "vy"] {
             walk(&self.dir.join(part), &mut out);
         }
         out.retain(|p| p.file_name() != Some("Cargo.lock".as_ref()));

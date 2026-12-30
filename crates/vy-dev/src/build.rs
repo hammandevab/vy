@@ -132,8 +132,8 @@ fn run(
     wasm_path: &mut Option<PathBuf>,
 ) -> Result<Package> {
     // 0. The SDK, where a copy of the project came without it.
-    if crate::kit::is_there(project)? {
-        log.line("the SDK was missing: vy/ is written, as this vy-dev has it");
+    if let Some(said) = crate::kit::is_there(project)? {
+        log.line(&said);
     }
 
     // 1. cargo.
@@ -227,7 +227,7 @@ fn wasm_is_there(project: &Project, log: &mut Log<'_>) -> Result<()> {
         .stdin(Stdio::null())
         .output();
     match added {
-        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) if o.status.success() && has_wasm(&sysroot) => Ok(()),
         Ok(o) => {
             for line in String::from_utf8_lossy(&o.stderr).lines() {
                 log.line(line);

@@ -20,9 +20,9 @@
 # jobbet `release` hoppas över: ingen tagg och ingen release skapas.
 #
 # Sist kör jobbet `smoke` releasens egen `vy-dev` som en utomstående gör: `vy-dev new` i en tom
-# katalog och `vy-dev build`. Projektet pinnar SDK:t på commiten som `vy-dev` byggdes av
-# (`VY_BUILD_COMMIT`, tools/repro_env.sh), så körningen faller om commiten inte går att hämta
-# från GitHub eller sidan inte bygger, i en repetition som i en release.
+# katalog och `vy-dev build`, utan nät. Projektet bär SDK:t från commiten som `vy-dev` byggdes av
+# (`VY_BUILD_COMMIT`, tools/repro_env.sh), så körningen faller om det är ett annat SDK, om
+# något måste hämtas eller om sidan inte bygger, i en repetition som i en release.
 #
 # Bygget är reproducerbart (SPEC-9.7.1): samma commit på samma klass av maskin ger samma
 # binärer, oavsett katalog, användare och tid (tools/repro_env.sh), och zip-filerna skrivs
@@ -506,11 +506,11 @@ jobs:
           fail_on_unmatched_files: true
 
   # The release as someone outside gets it (granskning 0012:3): a project
-  # that the released `vy-dev new` writes pins the SDK to the commit that
+  # that the released `vy-dev new` writes carries the SDK of the commit that
   # `vy-dev` was built from, this run's, which tools/build_release.sh
-  # embeds. Without `--sdk`, after the release and in a dry run alike: the
-  # run fails when the commit cannot be fetched from GitHub or the page
-  # does not build.
+  # embeds, and builds with nothing fetched. After the release and in a dry
+  # run alike: the run fails when the SDK is another commit's, when
+  # something has to be fetched or when the page does not build.
   smoke:
     needs: [version, sums, release]
     if: ${{ !cancelled() && needs.sums.result == 'success' && (inputs.dry_run || needs.release.result == 'success') }}
@@ -527,6 +527,8 @@ jobs:
           name: vy-x86_64-unknown-linux-gnu
           path: dist
       - name: A new project builds
+        env:
+          CARGO_NET_OFFLINE: "true"
         run: |
           mkdir "$RUNNER_TEMP/vy"
           unzip -q "dist/vy-$VERSION-x86_64-unknown-linux-gnu.zip" -d "$RUNNER_TEMP/vy"

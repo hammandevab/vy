@@ -106,8 +106,8 @@ version är under arbete finns provbyggen att hämta som artefakter i Actions, m
 att ABI:t inte är fryst: `vy-macos-app-ofryst-abi` (`macos-app.yml`) och
 `vy-windows-prov-ofryst-abi` (`windows-prov.yml`, klienten och några sidor med var sin `.cmd` som
 öppnar sidan och säger om grafikkortet ritade den, och verktygen för den som bygger sidor:
-`vy-dev.exe`, `vy-cli.exe`, `vy-publish.exe` och `studio.vyp`, där `vy-dev.exe` pinnar ett nytt
-projekts `vy-sdk` på provbyggets commit); annars heter de `vy-macos-app` och
+`vy-dev.exe`, `vy-cli.exe`, `vy-publish.exe` och `studio.vyp`, där `vy-dev.exe` lägger
+provbyggets SDK i ett nytt projekt); annars heter de `vy-macos-app` och
 `vy-windows-prov`. Det för macOS byggs för hand eller när paketeringen ändras, det för Windows
 vid varje ändring på main, och artefakterna finns kvar i 14 dagar: de syns för den som är inloggad
 på GitHub, eftersom repot är publikt. Windowsbygget från main läggs dessutom ut för vem som helst

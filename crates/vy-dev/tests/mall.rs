@@ -72,7 +72,10 @@ fn both(name: &str, mall: &str, game: bool) {
         scaffold.create().unwrap();
     }
     let (mut new, mut kept) = (files(&dir), files(&root().join(mall)));
-    // The SDK they carry is that of their commit, not of this one.
+    // The SDK they carry is that of their commit, not of this one, and as
+    // that commit's vy-dev wrote it.
+    let changed = vy_dev::kit::touched(&root().join(mall)).unwrap();
+    assert_eq!(changed, Some(Vec::new()), "{mall}/vy");
     for all in [&mut new, &mut kept] {
         assert!(all.contains_key("vy/vy-sdk/src/lib.rs"), "{mall}: its SDK");
         all.retain(|file, _| !file.starts_with("vy/"));

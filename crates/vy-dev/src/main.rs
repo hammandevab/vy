@@ -12,7 +12,7 @@ fn usage() -> ExitCode {
         "usage:\n  \
          vy-dev new <dir> [--game] [--name <page-name>] [--sdk <vy-checkout>]\n  \
          vy-dev build [<dir>] [--key <dev.key>] [--out <page.vyp>]\n  \
-         vy-dev upgrade [<dir>]   (the project gets this vy-dev's SDK)\n  \
+         vy-dev upgrade [<dir>] [--over]   (the project gets this vy-dev's SDK)\n  \
          vy-dev build [<dir>] --remote [--to <site>] [--size WxH]   (built by the site: no Rust here)\n  \
          vy-dev serve [<dir>] [--port {DEFAULT_PORT}] [--studio-port {DEFAULT_STUDIO_PORT}] [--key <dev.key>] [--agent-cmd <cmd>] [--studio <studio.vyp>] [--quiet]\n  \
          vy-dev publish [<dir>] [--remote] [--to <site>] [--key <publish.key>]\n  \
@@ -159,9 +159,9 @@ fn cmd_new(args: &[String]) -> Result<ExitCode> {
 
 /// `vy-dev upgrade`: the project gets the SDK of this `vy-dev`.
 fn cmd_upgrade(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &[], &[])?;
+    let a = Args::parse(args, &[], &["over"])?;
     let dir = PathBuf::from(a.positional.first().map_or(".", String::as_str));
-    for path in vy_dev::kit::upgrade(&dir)? {
+    for path in vy_dev::kit::upgrade(&dir, a.has("over"))? {
         println!("wrote {}", path.display());
     }
     println!("{}", SdkPin::this_build().describe());

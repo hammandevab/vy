@@ -11,6 +11,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - crates/vy-dev/build.rs
+      - crates/vy-dev/src/kit.rs
       - crates/vy-dev/src/scaffold.rs
       - crates/vy-dev/src/game.rs
       - crates/vy-dev/src/game_claude.md

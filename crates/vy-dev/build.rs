@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::{env, fs};
 
 const CRATES: [&str; 3] = ["vy-abi", "vy-rules", "vy-sdk"];
@@ -15,6 +16,7 @@ fn main() {
     let here = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
     let crates = here.join("..");
     println!("cargo:rerun-if-changed=build.rs");
+    source_commit(&here);
     let workspace = read(&crates.join("../Cargo.toml"));
     let mut files = BTreeMap::new();
     for name in CRATES {
@@ -33,6 +35,29 @@ fn main() {
     out.push(']');
     let to = PathBuf::from(env::var_os("OUT_DIR").expect("set by cargo")).join("kit.rs");
     fs::write(to, out).expect("writing the kit");
+}
+
+/// The commit the kit is gathered at, for a build that is not told its own
+/// (`VY_BUILD_COMMIT`): asked here and not when the tool runs, when the
+/// checkout may have moved on.
+fn source_commit(here: &Path) {
+    println!("cargo:rerun-if-env-changed=VY_BUILD_COMMIT");
+    if env::var_os("VY_BUILD_COMMIT").is_some_and(|v| !v.is_empty()) {
+        return;
+    }
+    let git = |args: &[&str]| {
+        let out = Command::new("git").arg("-C").arg(here).args(args).output();
+        let out = out.ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    if let Some(commit) = git(&["rev-parse", "HEAD"]) {
+        println!("cargo:rustc-env=VY_SOURCE_COMMIT={commit}");
+    }
+    // It grows with every commit and every change of branch.
+    let log = git(&["rev-parse", "--git-path", "logs/HEAD"]).map(|p| here.join(p));
+    if let Some(log) = log.filter(|p| p.is_file()) {
+        println!("cargo:rerun-if-changed={}", log.display());
+    }
 }
 
 /// As text with `\n`, whatever git made of it on this computer.
@@ -56,6 +81,10 @@ fn module(dir: &Path, rel: &str, krate: &str, files: &mut BTreeMap<String, Strin
             .strip_prefix("mod ")
             .and_then(|l| l.strip_suffix(';'));
         let Some(name) = name else {
+            // One that is written another way would be left out unseen.
+            let code = line.split("//").next().unwrap_or("").trim();
+            let odd = code.ends_with(';') && code.split_whitespace().any(|w| w == "mod");
+            assert!(!odd, "{krate}/{rel}: `{line}`: write it as `mod name;`");
             kept.push(line);
             continue;
         };
@@ -128,5 +157,7 @@ fn manifest(own: &str, workspace: &str) -> String {
         }
         .expect("to a string");
     }
+    // What a newer Rust has to say of this code is not the page's to hear.
+    out.push_str("\n[lints.rust]\nwarnings = \"allow\"\n");
     out
 }

@@ -59,18 +59,11 @@ impl SdkPin {
     }
 
     /// The pin of this `vy-dev`: the commit its build named, else the one
-    /// the source it was built from is at. A clone of the repository and
-    /// what `cargo install --git` fetched are both a checkout.
+    /// the source it was built from was at when it was built (`build.rs`,
+    /// which gathers the kit in the same breath). A clone of the repository
+    /// and what `cargo install --git` fetched are both a checkout.
     pub fn this_build() -> SdkPin {
-        if BUILD_COMMIT.is_some() {
-            return SdkPin::of(BUILD_COMMIT);
-        }
-        let at = std::process::Command::new("git")
-            .args(["-C", env!("CARGO_MANIFEST_DIR"), "rev-parse", "HEAD"])
-            .stderr(std::process::Stdio::null())
-            .output();
-        let said = at.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
-        SdkPin::of(said.ok().as_deref())
+        SdkPin::of(BUILD_COMMIT.or(option_env!("VY_SOURCE_COMMIT")))
     }
 
     /// What the project's `Dockerfile` fetches Vy's tools at.
@@ -338,7 +331,7 @@ impl Scaffold {
             written.push(path);
         }
         if self.sdk.is_none() {
-            crate::kit::write(&self.dir)?;
+            crate::kit::write(&self.dir, false)?;
             written.push(self.dir.join(crate::kit::DIR));
         }
         Ok(written)

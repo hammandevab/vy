@@ -10,6 +10,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 commit=$(git rev-parse --verify "${1:?the commit to pin}^{commit}")
+# vy-dev gathers the SDK from the working tree: it has to be that commit's.
+if ! git diff --quiet "$commit" -- crates/vy-sdk crates/vy-abi crates/vy-rules crates/vy-dev LICENSE; then
+  echo "the SDK or vy-dev here is not that of $commit: commit, push and run it with the new one" >&2
+  exit 1
+fi
 new=$(mktemp -d)
 trap 'rm -rf "$new"' EXIT
 VY_BUILD_COMMIT="$commit" cargo build --locked -q -p vy-dev
