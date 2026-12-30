@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use vy_manifest::Hash;
 
@@ -26,6 +27,20 @@ pub fn now_secs() -> u64 {
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_parts(path, &[bytes])
+}
+
+/// The same for a file that another thread may be writing too, the same
+/// bytes under the same name: each writes one of its own beside it, and the
+/// last to be done gives its name to it.
+pub(crate) fn write_beside(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
+    let done = fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
 }
 
 /// The same with a file in parts, which need not be put together first: a
@@ -155,23 +170,49 @@ impl BlobCache {
     /// The bytes behind `hash`, verified against it; a file that does not
     /// hash to its name is deleted and reported as a miss.
     pub fn get(&mut self, hash: &Hash) -> Option<Vec<u8>> {
-        if !self.index.contains_key(hash) {
-            return None;
-        }
-        let path = self.blob_path(hash);
-        match fs::read(&path) {
-            Ok(bytes) if Hash::of(&bytes) == *hash => {
-                self.touch(hash, bytes.len() as u64);
-                let _ = self.save_index();
-                Some(bytes)
-            }
-            _ => {
-                let _ = fs::remove_file(&path);
+        let path = self.path_of(hash)?;
+        let bytes = fs::read(path).ok().filter(|b| Hash::of(b) == *hash);
+        self.read(hash, bytes.as_ref().map(|b| b.len() as u64));
+        let _ = self.save();
+        bytes
+    }
+
+    // The same in steps, for many files at once: the file is read, hashed
+    // and written without the cache's lock held, and the list is written
+    // once for them all and not once for each.
+
+    /// Where the file of `hash` is, when the cache holds it.
+    pub(crate) fn path_of(&self, hash: &Hash) -> Option<PathBuf> {
+        self.contains(hash).then(|| self.blob_path(hash))
+    }
+
+    /// Where the file of `hash` is to be written.
+    pub(crate) fn new_path(&self, hash: &Hash) -> PathBuf {
+        self.blob_path(hash)
+    }
+
+    /// The file of `hash` was read, and had `size` bytes; `None` when it
+    /// did not hash to its name: it is deleted.
+    pub(crate) fn read(&mut self, hash: &Hash, size: Option<u64>) {
+        match size {
+            Some(size) => self.touch(hash, size),
+            None => {
+                let _ = fs::remove_file(self.blob_path(hash));
                 self.index.remove(hash);
-                let _ = self.save_index();
-                None
             }
         }
+    }
+
+    /// The file of `hash` was written, `size` bytes. The least recently
+    /// used go until the cap holds.
+    pub(crate) fn written(&mut self, hash: &Hash, size: u64) {
+        self.touch(hash, size);
+        self.evict();
+    }
+
+    /// Writes the list of what is held, and when it was last used.
+    pub(crate) fn save(&self) -> io::Result<()> {
+        self.save_index()
     }
 
     /// Store `bytes` under `hash` (which must be their SHA-256) and evict
@@ -179,8 +220,7 @@ impl BlobCache {
     pub fn put(&mut self, hash: &Hash, bytes: &[u8]) -> io::Result<()> {
         debug_assert_eq!(Hash::of(bytes), *hash);
         write_atomic(&self.blob_path(hash), bytes)?;
-        self.touch(hash, bytes.len() as u64);
-        self.evict();
+        self.written(hash, bytes.len() as u64);
         self.save_index()
     }
 

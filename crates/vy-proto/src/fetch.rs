@@ -504,13 +504,13 @@ impl From<Restriction> for Untrusted {
 }
 
 /// A plain HTTP response as the fetcher sees it.
-struct Response {
-    url: String,
-    status: u16,
-    media_type: String,
-    etag: Option<String>,
-    cache: CacheControl,
-    body: Vec<u8>,
+pub(crate) struct Response {
+    pub(crate) url: String,
+    pub(crate) status: u16,
+    pub(crate) media_type: String,
+    pub(crate) etag: Option<String>,
+    pub(crate) cache: CacheControl,
+    pub(crate) body: Vec<u8>,
 }
 
 /// Whether `url` may be fetched for a page at an address that is or is not
@@ -545,9 +545,43 @@ fn transport_error(url: &str, e: ureq::Error) -> Error {
     }
 }
 
+/// What one GET asks for.
+pub(crate) struct Ask<'a> {
+    /// The `Accept` header.
+    pub(crate) accept: &'a str,
+    /// The body cap for the media type received; 0 means the body is not
+    /// read.
+    pub(crate) limit: &'a dyn Fn(&str) -> u64,
+    /// The `ETag` of what is held already.
+    pub(crate) if_none_match: Option<&'a str>,
+    /// Time on top of [`Options::timeout`], for what is known to be big.
+    pub(crate) longer: Duration,
+}
+
+impl<'a> Ask<'a> {
+    /// A small text file, such as a key file.
+    fn text(limit: &'a dyn Fn(&str) -> u64) -> Self {
+        Ask {
+            accept: "text/plain",
+            limit,
+            if_none_match: None,
+            longer: Duration::ZERO,
+        }
+    }
+}
+
+/// The URL of a module or resource: its own, or its place by hash.
+pub(crate) fn resolve_blob(base: &str, hash: &Hash, url: Option<&str>) -> Result<String, Error> {
+    let reference = match url {
+        Some(u) => u.to_string(),
+        None => format!("{BLOB_PATH_PREFIX}{}", hash.hex()),
+    };
+    resolve(base, &reference).ok_or(Error::BadRedirect { url: reference })
+}
+
 /// Who one GET is made for (SPEC-7.1.3, SPEC-9.5.3).
 #[derive(Clone, Copy, Debug)]
-struct Reach {
+pub(crate) struct Reach {
     /// The page's own address is a loopback name: plain `http://` to
     /// loopback is allowed (SPEC-7.1.3).
     local: bool,
@@ -769,6 +803,7 @@ impl Fetcher {
             .user_agent("vy-proto/0.1")
             .accept_encoding("")
             .timeout_global(Some(options.timeout))
+            .max_idle_connections_per_host(crate::files::AT_ONCE)
             .build()
     }
 
@@ -944,25 +979,8 @@ impl Fetcher {
                 if !declared.is_empty() {
                     return Err(Error::Invalid(declared));
                 }
-                let module = self.blob(
-                    &manifest.module.hash,
-                    manifest.module.size,
-                    manifest.module.url.as_deref(),
-                    &primary.url,
-                    fetched_for,
-                    &mut requests,
-                )?;
-                let mut resources = Vec::with_capacity(manifest.resources.len());
-                for r in &manifest.resources {
-                    resources.push(self.blob(
-                        &r.hash,
-                        r.size,
-                        r.url.as_deref(),
-                        &primary.url,
-                        fetched_for,
-                        &mut requests,
-                    )?);
-                }
+                let (module, resources) =
+                    self.files(&manifest, &primary.url, fetched_for, &mut requests)?;
                 let package = Package {
                     manifest,
                     module,
@@ -1014,62 +1032,6 @@ impl Fetcher {
         blobs.put(hash, bytes).map_err(|e| Error::Io(e.to_string()))
     }
 
-    /// A module or resource by hash: from the cache, else fetched from
-    /// its URL and verified (SPEC-7.3.1, SPEC-9.4.1).
-    fn blob(
-        &self,
-        hash: &Hash,
-        size: u64,
-        url: Option<&str>,
-        base: &str,
-        reach: Reach,
-        requests: &mut u32,
-    ) -> Result<Vec<u8>, Error> {
-        // What the manifest says of its size bounds what the page takes of
-        // this process's memory (SPEC-4.1.5): a file it calls a byte long
-        // and names some hundred times is not handed out whole each time.
-        let sized = |bytes: Vec<u8>, url: String| {
-            if bytes.len() as u64 != size {
-                return Err(Error::SizeMismatch {
-                    url,
-                    declared: size,
-                    actual: bytes.len() as u64,
-                });
-            }
-            Ok(bytes)
-        };
-        if let Some(bytes) = lock(&self.blobs).get(hash) {
-            return sized(bytes, format!("{BLOB_PATH_PREFIX}{}", hash.hex()));
-        }
-        let reference = match url {
-            Some(u) => u.to_string(),
-            None => format!("{BLOB_PATH_PREFIX}{}", hash.hex()),
-        };
-        let url = resolve(base, &reference).ok_or_else(|| Error::BadRedirect {
-            url: reference.clone(),
-        })?;
-        // `size` is the manifest's claim, already bounded by
-        // `declared_size_problems`; the cap here is the last line of defence.
-        let limit = size.min(MAX_BLOB_BYTES);
-        let resp = self.get(&url, "*/*", &|_| limit, None, reach, requests)?;
-        if resp.status != 200 {
-            return Err(Error::Status {
-                url: resp.url,
-                status: resp.status,
-            });
-        }
-        if Hash::of(&resp.body) != *hash {
-            return Err(Error::HashMismatch {
-                url: resp.url,
-                expected: *hash,
-            });
-        }
-        lock(&self.blobs)
-            .put(hash, &resp.body)
-            .map_err(|e| Error::Io(e.to_string()))?;
-        sized(resp.body, resp.url)
-    }
-
     /// GET through the HTTP cache (SPEC-7.3.2): a fresh record is used
     /// without a request; a stale one is revalidated with `If-None-Match`.
     /// Records are kept per class of the page ([`http_key`]).
@@ -1100,7 +1062,17 @@ impl Fetcher {
             held => held,
         };
         let etag = cached.as_ref().and_then(|r| r.etag.clone());
-        let mut resp = self.get(url, ACCEPT, &page_limit, etag.as_deref(), reach, requests)?;
+        let mut resp = self.get(
+            url,
+            &Ask {
+                accept: ACCEPT,
+                limit: &page_limit,
+                if_none_match: etag.as_deref(),
+                longer: Duration::ZERO,
+            },
+            reach,
+            requests,
+        )?;
         if resp.status == 304 {
             if let Some(mut rec) = cached {
                 rec.fetched_at = now;
@@ -1147,14 +1119,11 @@ impl Fetcher {
     /// One GET with up to [`MAX_REDIRECTS`] hops, each checked with
     /// [`transport_allowed`] before it is connected (SPEC-7.1.3) and by
     /// the private-network rule once its host is resolved (SPEC-9.5.3), as
-    /// `reach` says. Never sends `Referer` (SPEC-7.5.1). `limit` gives the
-    /// body cap for the media type received; 0 means the body is not read.
-    fn get(
+    /// `reach` says. Never sends `Referer` (SPEC-7.5.1).
+    pub(crate) fn get(
         &self,
         url: &str,
-        accept: &str,
-        limit: &dyn Fn(&str) -> u64,
-        if_none_match: Option<&str>,
+        ask: &Ask<'_>,
         reach: Reach,
         requests: &mut u32,
     ) -> Result<Response, Error> {
@@ -1166,8 +1135,13 @@ impl Fetcher {
                 return Err(Error::TlsRequired { url });
             }
             let agent = self.net.agent(reach.rule(hop));
-            let mut req = agent.get(&url).header("Accept", accept);
-            if let Some(etag) = if_none_match {
+            let mut req = agent.get(&url).header("Accept", ask.accept);
+            if !ask.longer.is_zero() {
+                let time = agent.config().timeouts().global;
+                let time = time.map(|t| t + ask.longer);
+                req = req.config().timeout_global(time).build();
+            }
+            if let Some(etag) = ask.if_none_match {
                 req = req.header("If-None-Match", etag);
             }
             *requests += 1;
@@ -1195,7 +1169,7 @@ impl Fetcher {
             let cache = header("cache-control")
                 .map(|v| cache_control(&v))
                 .unwrap_or_default();
-            let limit = limit(&media_type);
+            let limit = (ask.limit)(&media_type);
             let body = if limit == 0 {
                 Vec::new()
             } else {
@@ -1472,9 +1446,7 @@ impl Fetcher {
         let resp = self
             .get(
                 &url,
-                "text/plain",
-                &|_| MAX_DELEGATION_FILE_BYTES,
-                None,
+                &Ask::text(&|_| MAX_DELEGATION_FILE_BYTES),
                 reach,
                 requests,
             )
@@ -1606,14 +1578,7 @@ impl Fetcher {
         let base = address.fetch_url();
         let url = resolve(&base, WELL_KNOWN_LOG_PATH).ok_or_else(|| format!("bad base {base}"))?;
         let resp = self
-            .get(
-                &url,
-                "text/plain",
-                &|_| MAX_LOG_BYTES as u64,
-                None,
-                reach,
-                requests,
-            )
+            .get(&url, &Ask::text(&|_| MAX_LOG_BYTES as u64), reach, requests)
             .map_err(|e| e.to_string())?;
         match resp.status {
             404 => Ok(None),
@@ -1634,14 +1599,7 @@ impl Fetcher {
         let base = address.fetch_url();
         let url = resolve(&base, WELL_KNOWN_KEY_PATH)
             .ok_or_else(|| Error::BadRedirect { url: base.clone() })?;
-        let resp = self.get(
-            &url,
-            "text/plain",
-            &|_| MAX_KEY_FILE_BYTES,
-            None,
-            reach,
-            requests,
-        )?;
+        let resp = self.get(&url, &Ask::text(&|_| MAX_KEY_FILE_BYTES), reach, requests)?;
         if resp.status != 200 {
             return Err(Error::Status {
                 url: resp.url,

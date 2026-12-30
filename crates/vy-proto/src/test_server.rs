@@ -85,42 +85,45 @@ impl TestServer {
             std::thread::spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
                     match listener.accept() {
-                        Ok((stream, _)) => {
-                            // The listener is non-blocking so the loop can
-                            // see `stop`; on the BSD sockets of macOS an
-                            // accepted socket inherits that flag (Linux
-                            // does not), and then a read before the request
-                            // has arrived, or a write of a body larger than
-                            // the socket buffer, fails with WouldBlock: no
-                            // response, or a cut one, and the client sees
-                            // "Peer disconnected" at random. Blocking is what
-                            // the handler below is written for.
-                            let _ = stream.set_nonblocking(false);
-                            if let Some(req) = read_request(&stream) {
-                                let resp = handler(&req);
-                                requests.lock().unwrap().push(req);
-                                write_response(&stream, &resp);
-                            }
-                            // Close the sending side first and drain whatever the
-                            // client still sends (an unread POST body): closing a
-                            // socket with unread data makes the kernel send RST,
-                            // and on macOS the client then sees "Peer disconnected"
-                            // before it has read our response.
-                            let _ = stream.shutdown(Shutdown::Write);
-                            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-                            let mut sink = [0u8; 4096];
-                            while let Ok(n) = (&stream).read(&mut sink) {
-                                if n == 0 {
-                                    break;
-                                }
-                            }
-                            let _ = stream.shutdown(Shutdown::Both);
-                        }
+                        Ok((stream, _)) => answer(&stream, &requests, &mut handler),
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                             std::thread::sleep(Duration::from_millis(2));
                         }
                         Err(_) => break,
                     }
+                }
+            })
+        };
+        TestServer {
+            port,
+            requests,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    /// As [`TestServer::start`], with a thread per connection: as many
+    /// requests at once as the client makes.
+    pub fn start_together(handler: impl Fn(&Request) -> Response + Send + Sync + 'static) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let handler = Arc::new(handler);
+        let thread = {
+            let requests = Arc::clone(&requests);
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let Ok((stream, _)) = listener.accept() else {
+                        std::thread::sleep(Duration::from_millis(1));
+                        continue;
+                    };
+                    let (requests, handler) = (Arc::clone(&requests), Arc::clone(&handler));
+                    std::thread::spawn(move || {
+                        answer(&stream, &requests, &mut |r: &Request| handler(r));
+                    });
                 }
             })
         };
@@ -155,6 +158,40 @@ impl Drop for TestServer {
             let _ = t.join();
         }
     }
+}
+
+/// One connection: its request, the answer, and a close the client sees as
+/// one.
+fn answer(
+    mut stream: &TcpStream,
+    requests: &Mutex<Vec<Request>>,
+    handler: &mut dyn FnMut(&Request) -> Response,
+) {
+    // The listener is non-blocking so the loop can see `stop`; on the BSD
+    // sockets of macOS an accepted socket inherits that flag (Linux does
+    // not), and then a read before the request has arrived, or a write of a
+    // body larger than the socket buffer, fails with WouldBlock: no
+    // response, or a cut one, and the client sees "Peer disconnected" at
+    // random. Blocking is what the handler below is written for.
+    let _ = stream.set_nonblocking(false);
+    if let Some(req) = read_request(stream) {
+        let resp = handler(&req);
+        requests.lock().unwrap().push(req);
+        write_response(stream, &resp);
+    }
+    // Close the sending side first and drain whatever the client still
+    // sends (an unread POST body): closing a socket with unread data makes
+    // the kernel send RST, and on macOS the client then sees "Peer
+    // disconnected" before it has read our response.
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let mut sink = [0u8; 4096];
+    while let Ok(n) = stream.read(&mut sink) {
+        if n == 0 {
+            break;
+        }
+    }
+    let _ = stream.shutdown(Shutdown::Both);
 }
 
 fn read_request(mut stream: &TcpStream) -> Option<Request> {

@@ -12,6 +12,7 @@ mod address;
 mod cache;
 pub mod dns;
 mod fetch;
+mod files;
 mod keys;
 mod net;
 #[cfg(any(test, feature = "test-net"))]

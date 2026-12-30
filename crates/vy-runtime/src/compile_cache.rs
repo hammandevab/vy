@@ -541,6 +541,33 @@ fn read_entry(path: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The most threads a page is compiled on. Each holds a function's memory
+/// while it works; past this many it is the biggest function that takes the
+/// time.
+const COMPILE_THREADS: usize = 8;
+/// The stack of each: what the main thread has had on Linux, whatever the
+/// system gives a thread.
+const COMPILE_STACK: usize = 8 << 20;
+
+/// `wasm` compiled, its functions spread over the machine's cores by a pool
+/// that is gone when this returns: a page's process runs on one thread, as
+/// it always has. What comes out is the same bytes however many threads
+/// there were. Where no thread can be started it is done on this one.
+fn compile(engine: &Engine, wasm: &[u8]) -> wasmtime::Result<Module> {
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let pool = |b: rayon::ThreadPoolBuilder| b.thread_name(|_| "vy-compile".into()).build();
+    let threads = rayon::ThreadPoolBuilder::new()
+        .num_threads(cores.min(COMPILE_THREADS))
+        .stack_size(COMPILE_STACK);
+    let here = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .use_current_thread();
+    match pool(threads).or_else(|_| pool(here)) {
+        Ok(pool) => pool.install(|| Module::new(engine, wasm)),
+        Err(e) => Err(wasmtime::Error::msg(e.to_string())),
+    }
+}
+
 /// The compiled module for verified `wasm`: deserialized from the code
 /// the host offered, otherwise compiled now. With [`CompileCache::Host`] a
 /// compiled module comes with its serialized form, for the host to store.
@@ -579,7 +606,7 @@ pub(crate) fn module(
             }
         }
     };
-    let module = Module::new(engine, wasm).map_err(|e| Error::Instantiate(e.to_string()))?;
+    let module = compile(engine, wasm).map_err(|e| Error::Instantiate(e.to_string()))?;
     let module_time = started.elapsed();
     let code = hosted.then(|| module.serialize().ok()).flatten();
     let stats = LoadStats {
@@ -676,5 +703,33 @@ mod tests {
             assert!(!is_tmp_name(&not), "{not}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod compile_tests {
+    use super::*;
+
+    /// The compiled module is the same bytes on one thread and on many: the
+    /// cache, and what a page does, do not depend on the machine's cores
+    /// (SPEC-2.1.5).
+    #[test]
+    fn spec_2_1_5_the_code_does_not_depend_on_the_threads() {
+        let functions: String = (0..300)
+            .map(|k| format!("(func (param i32) (result i32) local.get 0 i32.const {k} i32.add)"))
+            .collect();
+        let wasm = wat::parse_str(format!("(module {functions})")).expect("wat");
+        let engine = crate::wasm::engine();
+        let one = rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .use_current_thread()
+            .build()
+            .expect("a pool of this thread");
+        let alone = one.install(|| Module::new(engine, &wasm)).expect("module");
+        let spread = compile(engine, &wasm).expect("module");
+        assert_eq!(
+            alone.serialize().expect("bytes"),
+            spread.serialize().expect("bytes")
+        );
     }
 }

@@ -116,15 +116,53 @@ fn slow_page(tag: &str) -> Source {
     page(&format!("slow-{tag}"), &module)
 }
 
+/// A page whose module is more than a MiB has five seconds more for each
+/// whole one: with a deadline of one second it still loads when two have
+/// gone, and its reason says six.
+#[test]
+fn spec_9_3_10_a_big_module_has_longer() {
+    let mut shell = shell();
+    shell.set_load_deadline(Some(Duration::from_secs(1)));
+    let function = format!(
+        "(func {})\n",
+        "(call_indirect (type $t) (i32.const 0)) ".repeat(16)
+    );
+    let module = format!(
+        "(type $t (func)) (table 1 funcref) (elem (i32.const 0) $nop) (func $nop) (data \"{}\") {}",
+        "a".repeat(1100 << 10),
+        function.repeat(8192)
+    );
+    let big = shell.open_tab(Some(page("slow-big", &module)));
+    until(&mut shell, |s| s.tab_pid(big).is_some());
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(2) {
+        shell.poll();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!status(&shell, big).starts_with("stopped"));
+    // A release build on many cores may be done before the six.
+    until(&mut shell, |s| status(s, big) != "loading");
+    let ended = status(&shell, big);
+    assert!(
+        ended == "running" || ended.contains("load stopped after 6s"),
+        "{ended}"
+    );
+}
+
+/// The deadline of these tests: past what `hello` takes while a slow page is
+/// compiled on every core beside it, and well before the slow one is done,
+/// in either build.
+const SHORT: Duration = Duration::from_secs(if cfg!(debug_assertions) { 4 } else { 1 });
+
 /// A page that takes longer to load than the deadline ([`slow_page`]) has
-/// its tab's process ended at the deadline, one second here, in either
+/// its tab's process ended at the deadline, [`SHORT`] here, in either
 /// build (granskning 0131:4); the tab says why, and the explanation is the
 /// one for a load. Meanwhile another tab loads `hello` and keeps running:
 /// the shell waits for no load. The same tab then loads `hello`.
 #[test]
 fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
     let mut shell = shell();
-    shell.set_load_deadline(Some(Duration::from_secs(1)));
+    shell.set_load_deadline(Some(SHORT));
     let slow = shell.open_tab(Some(slow_page("deadline")));
     until(&mut shell, |s| s.tab_pid(slow).is_some());
     let started = Instant::now();
@@ -139,10 +177,10 @@ fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
 
     until(&mut shell, |s| status(s, slow).starts_with("stopped"));
     let after = started.elapsed();
-    assert!(after < Duration::from_secs(6), "{after:?}");
+    assert!(after < SHORT + Duration::from_secs(5), "{after:?}");
     let reason = status(&shell, slow);
     assert!(
-        reason.contains("load stopped after 1s") && reason.contains("SPEC-9.3.10"),
+        reason.contains(&format!("load stopped after {SHORT:?}")) && reason.contains("SPEC-9.3.10"),
         "{reason}"
     );
     // The process is gone (looked for in /proc, so on Linux) and the
@@ -173,7 +211,7 @@ fn spec_9_3_10_a_load_past_the_deadline_is_stopped_and_the_next_page_loads() {
 #[test]
 fn spec_9_3_10_a_new_address_takes_the_old_clock_with_it() {
     let mut shell = shell();
-    shell.set_load_deadline(Some(Duration::from_secs(1)));
+    shell.set_load_deadline(Some(SHORT));
     let tab = shell.open_tab(Some(slow_page("new-address")));
     until(&mut shell, |s| s.tab_pid(tab).is_some());
     let missing = std::env::temp_dir().join(format!("vy-load-missing-{}.wasm", std::process::id()));
@@ -187,7 +225,7 @@ fn spec_9_3_10_a_new_address_takes_the_old_clock_with_it() {
     );
     until(&mut shell, |s| status(s, tab).starts_with("failed"));
     let failed = status(&shell, tab);
-    let past = Instant::now() + Duration::from_millis(1500);
+    let past = Instant::now() + SHORT + Duration::from_millis(500);
     while Instant::now() < past {
         shell.poll();
         if let Ok(m) = shell.inbox().recv_timeout(Duration::from_millis(10)) {

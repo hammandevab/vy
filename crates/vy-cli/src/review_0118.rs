@@ -255,7 +255,7 @@ fn review_0118_the_rows_and_the_welcome_read_at_aa() {
     for (address, page) in [
         (&shown, PageView::Page),
         (&selected, PageView::Page),
-        (&shown, PageView::Loading),
+        (&shown, PageView::Loading { here: false }),
         (&AddressField::new(), PageView::Empty(Some(1))),
         (&typing, PageView::Empty(None)),
     ] {
