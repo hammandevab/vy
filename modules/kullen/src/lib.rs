@@ -26,10 +26,10 @@ extern crate alloc;
 mod fx;
 mod menu;
 mod people;
+mod sky;
 mod sounds;
 mod steg;
 mod words;
-mod sky;
 mod world;
 // The numbers of the light, as `smide/himmel.py` writes them.
 mod light;
