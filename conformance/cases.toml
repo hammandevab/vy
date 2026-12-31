@@ -9477,8 +9477,8 @@ events = [
   {kind = "key_up", code = 7, after_frames = 20},
 ]
 
-# kullen: Kullen på sajten (modules/kullen), samma regler som mallen nedan med figurer, stenar och murar skrivna som kod
-# och bakade till .vyt (ABI 1.10). Det ena fallet är titeln på en telefon, det andra börjar spelet och går en bit upp.
+# kullen: Kullen på sajten (modules/kullen), mallen nedan på en ö i havet, med egna regler (modules/kullen/rules) och
+# figurer, träd, stenar och murar skrivna som kod och bakade till .vyt (ABI 1.10). Det ena fallet är titeln på en telefon, det andra börjar spelet och går en bit upp.
 
 [[case]]
 name = "kullen-844x390@2-start"
@@ -9494,10 +9494,10 @@ resources = [
   {path = "modules/kullen/res/glodvakt.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/svard.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodslagga.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/gran.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/ek.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/guld.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/ronn.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/gran.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/ek.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/guld.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/ronn.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/block.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/klippa.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/mur.webp", w = 1024, h = 1024},
@@ -9505,18 +9505,18 @@ resources = [
   {path = "modules/kullen/res/gras.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/stig.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/lov.webp", w = 1024, h = 1024},
-  {path = "modules/kullen/res/stra.png", w = 8, h = 8},
+  {path = "modules/kullen/res/tuva.webp", w = 512, h = 512},
   {path = "modules/kullen/res/hjalte-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/svard-yta.webp", w = 256, h = 256},
   {path = "modules/kullen/res/glodslagga-yta.webp", w = 256, h = 256},
   {path = "modules/kullen/res/fyr-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/strand.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/hjalte.vyt"},
   {path = "modules/kullen/res/glodvakt.vyt"},
   {path = "modules/kullen/res/svard.vyt"},
   {path = "modules/kullen/res/glodslagga.vyt"},
   {path = "modules/kullen/res/gran.vyt"},
-  {path = "modules/kullen/res/gran-langt.vyt"},
   {path = "modules/kullen/res/ek.vyt"},
   {path = "modules/kullen/res/guld.vyt"},
   {path = "modules/kullen/res/ronn.vyt"},
@@ -9540,7 +9540,7 @@ module = "kullen"
 width = 1280
 height = 800
 scale = 1
-frames = 300
+frames = 330
 semantic = "kullen"
 resources = [
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
@@ -9548,10 +9548,10 @@ resources = [
   {path = "modules/kullen/res/glodvakt.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/svard.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodslagga.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/gran.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/ek.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/guld.webp", w = 512, h = 512},
-  {path = "modules/kullen/res/ronn.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/gran.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/ek.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/guld.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/ronn.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/block.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/klippa.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/mur.webp", w = 1024, h = 1024},
@@ -9559,18 +9559,18 @@ resources = [
   {path = "modules/kullen/res/gras.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/stig.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/lov.webp", w = 1024, h = 1024},
-  {path = "modules/kullen/res/stra.png", w = 8, h = 8},
+  {path = "modules/kullen/res/tuva.webp", w = 512, h = 512},
   {path = "modules/kullen/res/hjalte-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/svard-yta.webp", w = 256, h = 256},
   {path = "modules/kullen/res/glodslagga-yta.webp", w = 256, h = 256},
   {path = "modules/kullen/res/fyr-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/strand.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/hjalte.vyt"},
   {path = "modules/kullen/res/glodvakt.vyt"},
   {path = "modules/kullen/res/svard.vyt"},
   {path = "modules/kullen/res/glodslagga.vyt"},
   {path = "modules/kullen/res/gran.vyt"},
-  {path = "modules/kullen/res/gran-langt.vyt"},
   {path = "modules/kullen/res/ek.vyt"},
   {path = "modules/kullen/res/guld.vyt"},
   {path = "modules/kullen/res/ronn.vyt"},
@@ -9588,8 +9588,8 @@ resources = [
   {path = "modules/kullen/res/klippa-tva.vyt"},
 ]
 events = [
-  {kind = "pointer_down", x = 640, y = 445, after_frames = 190},
-  {kind = "pointer_up", x = 640, y = 445, after_frames = 2},
+  {kind = "pointer_down", x = 238, y = 441, after_frames = 190},
+  {kind = "pointer_up", x = 238, y = 441, after_frames = 2},
   {kind = "key_down", code = 26, after_frames = 10},
 ]
 

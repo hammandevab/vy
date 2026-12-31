@@ -10,5 +10,5 @@ description = "Kullen's room module: the rules behind the functions a room serve
 crate-type = ["cdylib"]
 
 [dependencies]
-rules = { package = "kulle-rules", path = "../../kulle/rules" }
+rules = { package = "kullen-rules", path = "../rules" }
 vy-rules = { path = "../../../crates/vy-rules" }

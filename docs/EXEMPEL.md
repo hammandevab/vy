@@ -16,7 +16,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
-| Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 413 KB, 22 bilder och 21 modeller om 15 MB, och samma regelmodul på servern |
+| Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 440 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
 | Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB, tre bilder, och en regelmodul om 84 KB på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
@@ -1116,17 +1116,22 @@ radion), vars ljudlistor står i `conformance/sound/ljud-hus.txt`.
 
 ## Kullen (`kullen`)
 
-Samma spel som mallen nedan, med samma regler (`modules/kulle/rules`), på en kulle om hösten. Den ligger på
-`vy://www.vyber.se/kullen` och går att spela i webbläsaren. Sidan kräver ABI 1.10, som klienten har från v0.9.0.
+Samma spel som mallen nedan, på en ö i kvällssol. Reglerna är mallens med ett tillägg: havet runt ön, som man kan vada
+ut i en bit (`modules/kullen/rules`, `hill::keeps`). Den ligger på `vy://www.vyber.se/kullen` och går att spela i
+webbläsaren. Sidan kräver ABI 1.10, som klienten har från v0.9.0.
 
-- **Figurerna, stenarna, murarna och fyren** är skrivna som kod och bakade till Vy:s egna modeller (`.vyt`), och
-  rörelserna är räknade: foten rullar från häl till tå, och manteln, kjolen och lyktan svänger efter. Träden och
-  markens bilder är inte det än.
+- **Allt man ser** är skrivet som kod och bakat till Vy:s egna modeller (`.vyt`) och bilder: figurerna, träden med bark
+  och kvistar, stenarna, murarna, fyren, gräset, sanden och skummet. Bara skeletten i de två figurerna är köpta.
+  Rörelserna är räknade: foten rullar från häl till tå, och manteln, kjolen och lyktan svänger efter.
+- **Havet** är sex ringar vatten (SPEC-L.14) med fyra vågor i, tätare nära och längre långt ut, och speglar det som står
+  vid stranden (SPEC-L.22). Över det ligger det grunda som ett glas med en bild på: sand, grönt och skum, som tunnas ut
+  tolv meter från land, så att bottnen inte har några trappsteg.
 - **Gräset** läggs i rutor kring kameran, och glesas när fler spelar, så att en bild håller budgeten.
+- **Titeln** står bredvid ön i ett brett fönster och över den i ett smalt.
 - **I ett rum** är man upp till fyra.
 
-Den dyraste bilden kostar mellan 7 och 7,6 miljoner av de 8 en sida får: medan skogen läggs, och med fyra spelare. Fallen:
-`kullen-1280x800@1` och `kullen-844x390@2-start`.
+En bildruta kostar mellan 2,5 och 4,9 miljoner av de 8 en sida får, det senare med fyra spelare i bild, och den dyraste,
+medan ön byggs, 5,9. Fallen: `kullen-1280x800@1` och `kullen-844x390@2-start`.
 
 ## Kullen, spelmallen (`kulle`)
 

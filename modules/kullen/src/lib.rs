@@ -1,6 +1,7 @@
-//! Kullen: a small whole game to begin one's own from.
+//! Kullen: a small whole game on an island in the evening.
 //!
-//! A hill with a path, someone who walks, leaps, rolls and strikes, guards
+//! It is the game template (`modules/kulle`) with a place, figures and a sea
+//! of its own. A hill with a path, someone who walks, leaps, rolls and strikes, guards
 //! that warn before they do, up to four in the same room, a pause, saving
 //! and sound. It is small on purpose: change one thing at a time, and it
 //! goes on working.
@@ -9,7 +10,7 @@
 //! | --- | --- |
 //! | `rules/src/lib.rs` | the world and one step of it: the game itself |
 //! | `rules/src/guards.rs` | what those who guard the beacon do |
-//! | `rules/src/hill.rs` | the place: how high it is and what stands there |
+//! | `rules/src/hill.rs` | the place: how high it is, where the sea begins and what stands there |
 //! | `rules/src/tests.rs` | one who plays it without a picture |
 //! | `room/` | the same rules on the server; nothing to change |
 //! | `src/lib.rs` | here: keys in, a step, the eye, the picture, the menus |
@@ -84,12 +85,12 @@ pub(crate) const GUARD_MATTER: ResourceId = ResourceId(19);
 pub(crate) const SWORD_MATTER: ResourceId = ResourceId(20);
 pub(crate) const MAUL_MATTER: ResourceId = ResourceId(21);
 pub(crate) const BEACON_MATTER: ResourceId = ResourceId(22);
-pub(crate) const HERO: ResourceId = ResourceId(23);
-pub(crate) const GUARD: ResourceId = ResourceId(24);
-pub(crate) const SWORD: ResourceId = ResourceId(25);
-pub(crate) const MAUL: ResourceId = ResourceId(26);
-pub(crate) const FIR_FILE: ResourceId = ResourceId(27);
-pub(crate) const FAR_FIR: ResourceId = ResourceId(28);
+pub(crate) const SHALLOWS: ResourceId = ResourceId(23);
+pub(crate) const HERO: ResourceId = ResourceId(24);
+pub(crate) const GUARD: ResourceId = ResourceId(25);
+pub(crate) const SWORD: ResourceId = ResourceId(26);
+pub(crate) const MAUL: ResourceId = ResourceId(27);
+pub(crate) const FIR_FILE: ResourceId = ResourceId(28);
 pub(crate) const OAK_FILE: ResourceId = ResourceId(29);
 pub(crate) const GOLD_FILE: ResourceId = ResourceId(30);
 pub(crate) const ROWAN_FILE: ResourceId = ResourceId(31);
@@ -107,13 +108,12 @@ pub(crate) const STONE_TWO: ResourceId = ResourceId(42);
 pub(crate) const CRAG_TWO: ResourceId = ResourceId(43);
 
 /// The bodies, and which places need them. This game has one place.
-static WARES: [Ware; 21] = [
+static WARES: [Ware; 20] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
     Ware::file("guard", GUARD, GUARD_IMAGE, ALL),
     Ware::file("svard", SWORD, SWORD_IMAGE, ALL),
     Ware::file("slagga", MAUL, MAUL_IMAGE, ALL),
     Ware::file("gran", FIR_FILE, FIR, ALL),
-    Ware::file("gran-langt", FAR_FIR, FIR, ALL),
     Ware::file("gran-mellan", MID_FIR, FIR, ALL),
     Ware::file("ek-mellan", MID_OAK, OAK, ALL),
     Ware::file("guld-mellan", MID_GOLD, GOLD, ALL),
@@ -408,11 +408,14 @@ impl Page {
         let me = self.table.me();
         let place = self.people.as_ref().and_then(|p| p.place(me));
         if self.shows == Shows::Title || place.is_none() {
-            let a = 0.06 * self.now + 3.4;
-            let at = [27.0 * sin(a), 27.0 * cos(a)];
+            // From the sea, with the whole island and the evening behind it.
+            let a = 2.62 + 0.30 * sin(0.05 * self.now);
+            let at = [52.0 * sin(a), 5.6, 52.0 * cos(a)];
+            // The island beside the title, and not behind it.
+            let left = if self.aside() { 11.0 } else { 0.0 };
             self.eye = Eye {
-                at: on(at, 6.0),
-                target: on([0.0; 2], 1.0),
+                at,
+                target: [left * cos(a), 4.6, -left * sin(a)],
                 wide: 1.0,
                 far: 9.0,
             };
@@ -480,18 +483,18 @@ impl Page {
             centre: [0.5 * w, 0.5 * h],
             near: 0.12,
             far: 700.0,
-            sun_dir: unit([0.62, 0.52, -0.42]),
-            sun: [2.0, 1.62, 1.12],
-            sky: [0.44, 0.52, 0.68],
-            ground: [0.30, 0.30, 0.20],
-            fog: [0.72, 0.82, 0.86],
-            fog_start: 24.0,
-            fog_full: 150.0,
-            fog_most: 0.34,
+            sun_dir: unit(world::SUN),
+            sun: [2.0, 1.30, 0.68],
+            sky: [0.30, 0.33, 0.48],
+            ground: [0.21, 0.175, 0.125],
+            fog: [0.80, 0.56, 0.47],
+            fog_start: 30.0,
+            fog_full: 290.0,
+            fog_most: 0.58,
             shadow_centre: middle,
             shadow_radius: 17.0,
             shadow_reach: 60.0,
-            clear: [0.66, 0.78, 0.86],
+            clear: [0.80, 0.58, 0.48],
         }
     }
 
@@ -505,7 +508,7 @@ impl Page {
         self.world.meshes(f)?;
         people.meshes(f)?;
         f.look(&Look {
-            exposure: 1.0,
+            exposure: 1.4,
             bloom: 0.3,
             bloom_from: 1.2,
             haze: 0.3,
@@ -542,6 +545,7 @@ impl Page {
             Err(VyError::DlFull) => {}
             other => other?,
         }
+        self.world.waters(f, self.now)?;
         self.fx.draws(f, rules, &self.world, self.now)
     }
 

@@ -6,7 +6,8 @@ use rules::hill::{self, height};
 use vy_sdk::figure::{Body, Things};
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::m3::{
-    self, Air, Cut, Glass, Instance, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Wind,
+    self, Air, Cut, Glass, Instance, Many, Matter, Mesh, Mirror, Model, ModelId, Relief, Sheer,
+    Water, Wind,
 };
 use vy_sdk::math::{cos, floor, sin, sqrt};
 use vy_sdk::prelude::*;
@@ -15,18 +16,38 @@ use vy_sdk::sight::Sight;
 use vy_sdk::space::{chance, place, place_sized, stretch, unit, M34, TAU, V3};
 use vy_sdk::store::Store;
 
-use crate::{BLADE, EARTH, GRASS, LEAVES};
+use crate::{BLADE, EARTH, GRASS, LEAVES, SHALLOWS};
 
 /// How far out the ground is drawn, and in how many pieces it is built.
-const WIDE: f32 = 64.0;
+const WIDE: f32 = 40.0;
 const PIECES: u32 = 16;
 const CELLS: u16 = 128;
-/// Young firs and old on the other side of the crags, where nobody comes.
-const WOOD: u32 = 170;
+/// Where the sun is: low over the sea to the left of the hill, so that the
+/// grass shines through and the shadows are long.
+pub(crate) const SUN: V3 = [-0.86, 0.34, 0.30];
+/// The sea in rings from the shore out: how far out each goes, metres, and
+/// the water's colour there.
+const SEA: [(f32, V3); 6] = [
+    (10.0, [0.0240, 0.0620, 0.0720]),
+    (20.0, [0.0215, 0.0580, 0.0690]),
+    (38.0, [0.0190, 0.0540, 0.0660]),
+    (70.0, [0.0170, 0.0505, 0.0630]),
+    (120.0, [0.0155, 0.0475, 0.0605]),
+    (270.0, [0.0140, 0.0450, 0.0580]),
+];
+/// In how many goes the beach, the far land and the sky are built: what a
+/// frame may cost is what a player's frame may cost.
+const BEACHES: u32 = 4;
+const LANDS: u32 = ISLES.len() as u32 / 2;
+const SKIES: u32 = 8;
+const SEAS: u32 = 2;
+const ROUNDS: u32 = 1 + SEAS + BEACHES + LANDS + SKIES;
+/// How far off the sky is.
+const SKY: f32 = 285.0;
 /// How far it is between two patches of grass, and how far off they are seen.
-const APART: f32 = 0.62;
+const APART: f32 = 0.5;
 const CLOSE: f32 = 7.0;
-const SEEN: f32 = 19.0;
+const SEEN: f32 = 27.0;
 
 /// A point of the rules' ground, `y` over it.
 pub(crate) fn on(p: [f32; 2], y: f32) -> V3 {
@@ -89,14 +110,19 @@ struct Thing {
 #[derive(Default)]
 pub(crate) struct World {
     ground: Vec<ModelId>,
-    sky: Option<ModelId>,
+    sky: Vec<ModelId>,
+    /// The sun's own face, the land on the other side of the water, and the
+    /// water in its rings ([`SEA`]).
+    sun: Option<ModelId>,
+    isles: Vec<ModelId>,
+    sea: Vec<ModelId>,
+    shallow: Option<ModelId>,
     path: Option<ModelId>,
+    beach: Vec<ModelId>,
     leaves: Option<ModelId>,
     /// The plain forms: a tree, a stone, and a wall a metre each way.
     forms: Vec<Shape>,
     things: Vec<Thing>,
-    /// What stands where nobody comes.
-    round: Vec<Things<'static>>,
     /// The grass, a square of the hill at a time ([`square`]).
     patches: Vec<Vec<Instance>>,
     grass: [Option<ModelId>; 2],
@@ -106,7 +132,7 @@ pub(crate) struct World {
 }
 
 /// How many frames it takes.
-pub(crate) const STEPS: u32 = PIECES + 8 + PARTS + STAND;
+pub(crate) const STEPS: u32 = PIECES + 5 + ROUNDS + PARTS + STAND;
 /// In how many goes the grass is sown.
 const PARTS: u32 = 9;
 /// How many things the rules have: one a frame, since each goes through its
@@ -122,7 +148,7 @@ fn rgb(c: V3) -> [u8; 3] {
 }
 
 /// Even noise, 0 to 1.
-fn noise(x: f32, y: f32, k: u32) -> f32 {
+pub(crate) fn noise(x: f32, y: f32, k: u32) -> f32 {
     let (i, j) = (floor(x), floor(y));
     let ease = |v: f32| v * v * (3.0 - 2.0 * v);
     let (u, v) = (ease(x - i), ease(y - j));
@@ -177,12 +203,236 @@ fn is_fir(at: [f32; 2]) -> bool {
 /// The ground's tone: greener and drier in turns, dark under the firs.
 fn tone(p: [f32; 2]) -> V3 {
     let dry = noise(0.13 * p[0], 0.13 * p[1], 3) * 0.7 + noise(0.6 * p[0], 0.6 * p[1], 4) * 0.3;
-    let k = 0.82 + 0.3 * noise(0.31 * p[0], 0.31 * p[1], 5);
+    let k = 0.84 + 0.3 * noise(0.31 * p[0], 0.31 * p[1], 5);
     [
-        (178.0 + 60.0 * dry) * k,
-        (176.0 + 24.0 * dry) * k,
-        (150.0 - 6.0 * dry) * k,
+        (186.0 + 66.0 * dry) * k,
+        (206.0 + 14.0 * dry) * k,
+        (190.0 - 20.0 * dry) * k,
     ]
+}
+
+/// The shore at the turn `a` (0 at +z, towards +x), `o` metres out of it.
+fn off_shore(a: f32, o: f32) -> [f32; 2] {
+    let d = [sin(a), cos(a)];
+    let r = hill::shore(d) + o;
+    d.map(|v| v * r)
+}
+
+/// The sand round the island: dry by the grass, wet where the sea has been.
+fn beach(part: u32) -> Model {
+    let mut m = Model::new();
+    const ROUND: u16 = 200;
+    let rows = ROUND / BEACHES as u16;
+    grid(&mut m, 10, rows, |u, v| {
+        let v = (part as f32 + v) / BEACHES as f32;
+        // Wide here and narrow there.
+        let a = TAU * v;
+        let d = [sin(a), cos(a)];
+        let wide = 3.1 + 1.5 * noise(3.0 * d[0] + 9.0, 3.0 * d[1] + 9.0, 12);
+        let o = -wide + (wide + 3.0) * u;
+        let p = off_shore(a, o);
+        let wet = ((o + 0.75) / 0.6).clamp(0.0, 1.0);
+        let k = 0.86 + 0.24 * noise(0.7 * p[0], 0.7 * p[1], 13);
+        let sand = [255.0, 232.0, 196.0].map(|v: f32| v * k * (1.0 - 0.45 * wet));
+        // One that is laid on the ground, and not in it.
+        let up = 1.2 * LAID;
+        (
+            [p[0], height(p) + up, p[1]],
+            slope(p),
+            [0.96 * u, 62.0 * v],
+            rgb(sand),
+        )
+    });
+    m
+}
+
+/// How far out the `k`th ring of the sea goes at the turn `a`: none of them
+/// is a line along the shore.
+fn reach(k: usize, a: f32) -> f32 {
+    let (d, far) = ([sin(a), cos(a)], SEA[k].0);
+    if k + 1 == SEA.len() {
+        return far;
+    }
+    let n = |f: f32, seed: u32| noise(f * d[0] + 40.0, f * d[1] + 40.0, seed);
+    far * (0.66 + 0.68 * (0.6 * n(9.0, 17 + k as u32) + 0.4 * n(26.0, 27)))
+}
+
+/// The `k`th ring of the sea ([`SEA`]), flat, about the island.
+fn ring_of_sea(k: usize) -> Model {
+    let mut m = Model::new();
+    let last = k + 1 == SEA.len();
+    grid(&mut m, 200, if last { 6 } else { 1 }, |u, v| {
+        let a = TAU * u;
+        // The first goes in under the sand.
+        let from = if k == 0 { -1.4 } else { reach(k - 1, a) };
+        let o = from + (reach(k, a) - from) * if last { v * v } else { v };
+        let p = off_shore(a, o);
+        ([p[0], 0.0, p[1]], [0.0, 1.0, 0.0], [0.0; 2], [255; 3])
+    });
+    m
+}
+
+/// How far out the bottom is seen.
+const SHALLOW: f32 = 12.0;
+
+/// The shallow water, which lies over the sea ([`SHALLOWS`]): the sand and
+/// the green over it, and the foam. The image has more of what is near.
+fn shallow() -> Model {
+    let mut m = Model::new();
+    grid(&mut m, 200, 10, |u, v| {
+        // The first row lies in under the sand; the sea's edge is a little
+        // within `shore`, where the ground is round.
+        let v = (10.0 * v - 1.0) / 9.0;
+        let p = off_shore(
+            TAU * u,
+            if v < 0.0 {
+                -1.1
+            } else {
+                SHALLOW * v * v - 0.42
+            },
+        );
+        let at = [22.0 * u, 0.004 + 0.992 * v.max(0.0)];
+        ([p[0], 0.0, p[1]], [0.0, 1.0, 0.0], at, [255; 3])
+    });
+    m
+}
+
+/// What the sky is in the direction `d`: an evening that has just begun.
+fn heaven(d: V3) -> V3 {
+    let mix = |a: V3, b: V3, u: f32| {
+        let u = u.clamp(0.0, 1.0);
+        let u = u * u * (3.0 - 2.0 * u);
+        [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * u)
+    };
+    let s = unit(SUN);
+    let near = (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]).max(0.0);
+    // Warm on the sun's side, and violet on the other.
+    let side = 0.5 + 0.5 * (d[0] * s[0] + d[2] * s[2]) / long([s[0], s[2]]);
+    let low = mix([186.0, 138.0, 158.0], [255.0, 172.0, 96.0], side);
+    let middle = mix([112.0, 112.0, 166.0], [214.0, 142.0, 128.0], side);
+    let mut c = mix(low, middle, d[1] / 0.22);
+    c = mix(c, [72.0, 98.0, 160.0], (d[1] - 0.10) / 0.42);
+    c = mix(c, [32.0, 56.0, 114.0], (d[1] - 0.40) / 0.6);
+    // Long clouds lit from below, thin towards the top.
+    let (x, z) = (d[0] / (d[1] + 0.16), d[2] / (d[1] + 0.16));
+    let n = 0.55 * noise(0.9 * x + 20.0, 2.3 * z + 20.0, 61)
+        + 0.3 * noise(2.1 * x + 50.0, 5.1 * z + 50.0, 62)
+        + 0.15 * noise(4.7 * x + 90.0, 11.0 * z + 90.0, 63);
+    let much = ((n - 0.47) / 0.22).clamp(0.0, 1.0) * ((d[1] - 0.015) / 0.09).clamp(0.0, 1.0);
+    let lit = mix(
+        [186.0, 134.0, 158.0],
+        [255.0, 184.0, 126.0],
+        0.2 + 0.8 * side,
+    );
+    c = mix(c, lit, 0.72 * much);
+    // The sun's own shine round it.
+    let k8 = near * near;
+    let k8 = k8 * k8 * k8 * k8;
+    let k64 = k8 * k8 * k8 * k8;
+    let k64 = k64 * k64;
+    [
+        c[0] + 40.0 * k8 + 90.0 * k64,
+        c[1] + 24.0 * k8 + 84.0 * k64,
+        c[2] + 2.0 * k8 + 60.0 * k64,
+    ]
+}
+
+/// The sky, a bowl over it all that goes on a little under the sea's edge.
+fn sky(part: u32) -> Model {
+    let mut m = Model::new();
+    grid(&mut m, 128 / SKIES as u16, 40, |u, v| {
+        let u = (part as f32 + u) / SKIES as f32;
+        let up = -0.10 + 1.67 * v * (0.35 + 0.65 * v);
+        let (a, up) = (TAU * u, up.min(0.25 * TAU));
+        let d = [cos(up) * sin(a), sin(up), cos(up) * cos(a)];
+        let p = d.map(|v| v * SKY);
+        (
+            p,
+            d.map(|v| -v),
+            [0.0; 2],
+            rgb(heaven([d[0], d[1].max(0.0), d[2]])),
+        )
+    });
+    m
+}
+
+/// The sun as one sees it, a little larger than it is.
+fn face() -> Model {
+    let mut m = Model::new();
+    let d = unit(SUN);
+    let side = unit([d[2], 0.0, -d[0]]);
+    let up = [
+        d[1] * side[2] - d[2] * side[1],
+        d[2] * side[0] - d[0] * side[2],
+        d[0] * side[1] - d[1] * side[0],
+    ];
+    grid(&mut m, 32, 1, |u, v| {
+        let (r, a) = (6.5 * v, TAU * u);
+        let p = [0, 1, 2].map(|k| (SKY - 4.0) * d[k] + r * (cos(a) * side[k] + sin(a) * up[k]));
+        (p, d.map(|v| -v), [0.0; 2], [255, 240, 206])
+    });
+    m
+}
+
+/// Land on the other side of the water: how far round, how far off, how
+/// wide and how high.
+const ISLES: [[f32; 4]; 8] = [
+    [0.35, 170.0, 52.0, 17.0],
+    [0.78, 205.0, 40.0, 26.0],
+    [1.75, 150.0, 30.0, 9.0],
+    [2.60, 190.0, 60.0, 20.0],
+    [3.45, 165.0, 34.0, 12.0],
+    [4.05, 215.0, 66.0, 30.0],
+    [5.62, 140.0, 24.0, 8.0],
+    [5.95, 210.0, 46.0, 22.0],
+];
+
+fn isles(part: usize) -> Model {
+    let mut m = Model::new();
+    for (n, [a, far, wide, high]) in ISLES.into_iter().enumerate().skip(2 * part).take(2) {
+        let mid = [far * sin(a), far * cos(a)];
+        let n = n as f32;
+        // Worn by the sea and the wind: a broad back with a few heights on it.
+        let up = |x: f32, z: f32, r: f32| {
+            let e = (1.0 - r * r).max(0.0);
+            let back = 0.55 * noise(2.2 * x + 7.0 * n, 2.2 * z + 3.0, 71)
+                + 0.30 * noise(5.0 * x + 3.0 * n, 5.0 * z, 74)
+                + 0.15 * noise(11.0 * x, 11.0 * z + n, 72);
+            high * sqrt(e) * (0.10 + 0.55 * e + 0.9 * (back - 0.45) * e)
+        };
+        grid(&mut m, 30, 9, |u, v| {
+            let t = TAU * u;
+            let k = 1.0 + 0.24 * sin(2.0 * t + n) + 0.13 * sin(5.0 * t + 2.0 * n);
+            let at = |r: f32, t: f32| {
+                let (x, z) = (r * sin(t), r * cos(t));
+                let y = up(x, z, r) - 0.8;
+                [mid[0] + wide * k * x, y, mid[1] + 0.7 * wide * k * z]
+            };
+            let p = at(v, t);
+            let e = 0.06;
+            let (a, b) = (at(v + e, t), at(v, t + e / v.max(0.15)));
+            let (a, b) = (
+                [a[0] - p[0], a[1] - p[1], a[2] - p[2]],
+                [b[0] - p[0], b[1] - p[1], b[2] - p[2]],
+            );
+            let nrm = [
+                b[1] * a[2] - b[2] * a[1],
+                b[2] * a[0] - b[0] * a[2],
+                b[0] * a[1] - b[1] * a[0],
+            ];
+            let nrm = unit(if nrm[1] < 0.0 { nrm.map(|v| -v) } else { nrm });
+            let fall = 1.0 - nrm[1];
+            let green = (1.0 - 2.0 * fall).clamp(0.0, 1.0)
+                * (0.4 + 0.6 * noise(8.0 * sin(t), 5.0 * v + cos(t), 73));
+            let c = [
+                122.0 - 34.0 * green,
+                112.0 + 4.0 * green,
+                108.0 - 46.0 * green,
+            ];
+            (p, nrm, [u, v], rgb(c))
+        });
+    }
+    m
 }
 
 fn ground(piece: u32) -> Model {
@@ -356,22 +606,46 @@ fn stone() -> Model {
     m
 }
 
-/// A patch of grass, `blades` of them: each stands up, leans and ends in a
-/// point. Fewer and broader far off.
-fn patch(blades: u32, wide: f32, bends: bool) -> Model {
+/// A patch of grass: `cards` small pictures of it that stand across each
+/// other, and before them `blades` that are bodies of their own, which each
+/// stand up, lean and end in a point.
+fn patch(cards: u32, blades: u32) -> Model {
     let mut m = Model::new();
+    for i in 0..cards {
+        let c = |k: u32| chance(i, k, 41 + cards);
+        let a = 0.5 * TAU * (i as f32 + 0.6 * c(1)) / cards as f32;
+        let (along, lean) = ([cos(a), sin(a)], 0.10 * (c(2) - 0.5));
+        let mid = [0.5 * APART * (c(3) - 0.5), 0.5 * APART * (c(4) - 0.5)];
+        let (half, tall) = (0.72 * APART, 0.27 + 0.05 * c(5));
+        // Lit as the ground it stands on, or it would be a fence.
+        let n = unit([-0.16 * along[1], 1.0, 0.16 * along[0]]);
+        let row = 0.5 * (i % 2) as f32;
+        let mut v = |s: f32, up: f32| {
+            let p = [
+                mid[0] + s * half * along[0] - up * lean * along[1],
+                up * tall - 0.02,
+                mid[1] + s * half * along[1] + up * lean * along[0],
+            ];
+            let shade = [255.0 * (0.80 + 0.20 * up); 3];
+            m.vertex(p, n, [0.51 + 0.47 * s, row + 0.496 - 0.47 * up], rgb(shade))
+                .unwrap_or(0)
+        };
+        let q = [v(-1.0, 0.0), v(1.0, 0.0), v(-1.0, 1.0), v(1.0, 1.0)];
+        m.triangle(q[0], q[1], q[2]);
+        m.triangle(q[2], q[1], q[3]);
+    }
     for i in 0..blades {
         let c = |k: u32| chance(i, k, 51 + blades);
         let a = TAU * c(1);
         let (out, side) = ([sin(a), cos(a)], [cos(a), -sin(a)]);
         let foot = [(c(2) - 0.5) * 1.25 * APART, (c(3) - 0.5) * 1.25 * APART];
-        let (tall, lean) = (0.13 + 0.17 * c(4) * (0.4 + 0.6 * c(8)), 0.02 + 0.12 * c(5));
-        let dry = c(6) * c(6);
+        let (tall, lean) = (0.17 + 0.17 * c(4), 0.03 + 0.14 * c(5));
+        let dry = c(6) * c(6) * c(6);
         let shade = |k: f32| {
             rgb([
-                (98.0 + 92.0 * dry) * k,
-                (110.0 + 40.0 * dry) * k,
-                (56.0 + 30.0 * dry) * k,
+                (104.0 + 96.0 * dry) * k,
+                (134.0 + 40.0 * dry) * k,
+                (48.0 + 48.0 * dry) * k,
             ])
         };
         let at = |up: f32, far: f32, w: f32| {
@@ -382,27 +656,24 @@ fn patch(blades: u32, wide: f32, bends: bool) -> Model {
             ]
         };
         let n = unit([0.45 * out[0], 1.0, 0.45 * out[1]]);
-        let w = wide * (0.7 + 0.6 * c(7));
-        let mut v = |p: V3, c: [u8; 3]| m.vertex(p, n, [0.5; 2], c).unwrap_or(0);
+        let w = 0.0056 * (0.7 + 0.6 * c(7));
+        // The white corner of the picture: a blade has its own colours.
+        let mut v = |p: V3, c: [u8; 3]| m.vertex(p, n, [0.008; 2], c).unwrap_or(0);
         let foot = [
             v(at(-0.03, 0.0, w), shade(0.42)),
             v(at(-0.03, 0.0, -w), shade(0.42)),
         ];
-        let tip = v(at(tall, lean, 0.0), shade(1.2));
-        if bends {
-            let mid = [
-                v(at(0.55 * tall, 0.3 * lean, 0.8 * w), shade(0.85)),
-                v(at(0.55 * tall, 0.3 * lean, -0.8 * w), shade(0.85)),
-            ];
-            for t in [
-                [foot[0], foot[1], mid[0]],
-                [mid[0], foot[1], mid[1]],
-                [mid[0], mid[1], tip],
-            ] {
-                m.triangle(t[0], t[1], t[2]);
-            }
-        } else {
-            m.triangle(foot[0], foot[1], tip);
+        let mid = [
+            v(at(0.55 * tall, 0.3 * lean, 0.8 * w), shade(0.92)),
+            v(at(0.55 * tall, 0.3 * lean, -0.8 * w), shade(0.92)),
+        ];
+        let tip = v(at(tall, lean, 0.0), shade(1.28));
+        for t in [
+            [foot[0], foot[1], mid[0]],
+            [mid[0], foot[1], mid[1]],
+            [mid[0], mid[1], tip],
+        ] {
+            m.triangle(t[0], t[1], t[2]);
         }
     }
     m
@@ -451,15 +722,16 @@ impl World {
                     .map(|m| Shape::of(&m.to_bytes()))
                     .collect();
             }
-            k if k < PIECES + 5 => self.surrounds(store, k - PIECES - 2)?,
-            k if k < PIECES + 5 + STAND => self.stands(store, (k - PIECES - 5) as usize)?,
-            k if k == PIECES + 5 + STAND => {
-                self.grass = [
-                    Some(upload(&patch(52, 0.0068, true))?),
-                    Some(upload(&patch(18, 0.015, false))?),
-                ];
+            k if k < PIECES + 2 + ROUNDS => self.surrounds(store, k - PIECES - 2)?,
+            k if k < PIECES + 2 + ROUNDS + STAND => {
+                self.stands(store, (k - PIECES - 2 - ROUNDS) as usize)?;
             }
-            k if k < PIECES + 6 + STAND + PARTS => self.grows(k - PIECES - 6 - STAND),
+            k if k == PIECES + 2 + ROUNDS + STAND => {
+                self.grass = [Some(upload(&patch(4, 14))?), Some(upload(&patch(3, 0))?)];
+            }
+            k if k < PIECES + 3 + ROUNDS + STAND + PARTS => {
+                self.grows(k - PIECES - 3 - ROUNDS - STAND);
+            }
             k if k < STEPS => {
                 let mut m = Model::new();
                 ring(&mut m, 0.15, -1.1, 1.1, 24, [255; 3]);
@@ -470,18 +742,7 @@ impl World {
                 let mut m = Model::new();
                 ring(&mut m, 0.9, 0.0, TAU, 40, [255; 3]);
                 self.marks[RING] = Some(upload(&m)?);
-                // The sky is a bowl over it all: light at its edge, deep above.
-                let mut m = Model::new();
-                let sky = [
-                    (-60.0, 300.0, [214, 206, 190]),
-                    (4.0, 300.0, [226, 212, 188]),
-                    (40.0, 292.0, [190, 204, 212]),
-                    (110.0, 250.0, [132, 172, 206]),
-                    (200.0, 160.0, [92, 142, 192]),
-                    (250.0, 0.0, [72, 122, 180]),
-                ];
-                lathe(&mut m, [0.0; 3], &sky, 32, 0.0);
-                self.sky = Some(upload(&m)?);
+                self.sun = Some(upload(&face())?);
             }
             _ => return Ok(true),
         }
@@ -588,62 +849,56 @@ impl World {
         Ok(())
     }
 
-    /// Crags along the edge, and a wood of firs beyond them.
+    /// The sea and what stands in it: rocks off the shore, and land far off.
     fn surrounds(&mut self, store: &Store, which: u32) -> Result<(), VyError> {
-        let c = |n: u32, k: u32| chance(n, k, 33);
-        let crags = (0..34u32)
-            .map(|n| {
-                let a = TAU * (n as f32 + 0.5 * c(n, 1)) / 34.0;
-                let r = hill::EDGE + 1.7 + 1.1 * c(n, 2);
-                let w = 2.6 + 1.6 * c(n, 3);
-                let at = place(on([r * sin(a), r * cos(a)], -0.9), a + 1.2 * c(n, 4));
-                (
-                    sized(at, [1.2 * w, (0.62 + 0.38 * c(n, 5)) * w, w]),
-                    [0.9 + 0.2 * c(n, 6); 3],
-                    w,
-                )
-            })
-            .collect();
-        let firs = |far: bool| -> Vec<(M34, V3)> {
-            (0..WOOD)
-                .filter_map(|n| {
-                    let c = |k: u32| chance(n, k, 34);
-                    let a = TAU * (n as f32 + 0.8 * c(1)) / WOOD as f32;
-                    let r = hill::EDGE + 3.4 + 24.0 * c(2) * (0.4 + 0.6 * c(3));
-                    let k = 0.75 + 0.35 * c(5);
-                    let at = place_sized(
-                        on([r * sin(a), r * cos(a)], -0.1),
-                        TAU * c(4),
-                        6.0 + 7.5 * c(6),
-                    );
-                    (far != (n % 7 == 0)).then_some((at, [k, k, k * 0.96]))
-                })
-                .collect()
-        };
-        let body = |name: &str| store.body(name).ok_or(VyError::Resource);
-        let mut things = match which {
+        match which {
             0 => {
-                let crags: Vec<(M34, V3, f32)> = crags;
-                for (k, (at, tint, wide)) in crags.into_iter().enumerate() {
-                    let name = ["klippa-ett", "klippa-tva"][k % 2];
-                    let mut drawn = Things::of(body(name)?, alloc::vec![(at, tint)]);
+                let c = |n: u32, k: u32| chance(n, k, 33);
+                for n in 0..46u32 {
+                    let a = TAU * (n as f32 + 0.7 * c(n, 1)) / 46.0;
+                    // In clusters, and none where one comes ashore.
+                    let d = [sin(a), cos(a)];
+                    let many = noise(2.2 * d[0] + 5.0, 2.2 * d[1] + 5.0, 14);
+                    if many < 0.42 || d[1] < -0.9 {
+                        continue;
+                    }
+                    let w = 1.1 + 2.7 * c(n, 3) * many;
+                    let p = off_shore(a, hill::WADE + 0.8 + 0.95 * w + 3.5 * c(n, 2) * c(n, 6));
+                    let foot = [p[0], hill::SEA - 0.45 * w, p[1]];
+                    let at = sized(
+                        place(foot, a + 1.2 * c(n, 4)),
+                        [1.2 * w, (0.75 + 0.5 * c(n, 5)) * w, w],
+                    );
+                    let name = ["klippa-ett", "klippa-tva"][n as usize % 2];
+                    let body = store.body(name).ok_or(VyError::Resource)?;
+                    let tint = [0.92 + 0.16 * c(n, 7); 3];
+                    let mut drawn = Things::of(body, alloc::vec![(at, tint)]);
                     drawn.lined = false;
                     self.things.push(Thing {
                         drawn,
                         far: None,
-                        at: [at[3], at[7], at[11]],
+                        at: foot,
                         form: None,
-                        yields: 0.62 * wide,
+                        yields: 0.62 * w,
                         joins: false,
                     });
                 }
-                return Ok(());
             }
-            1 => Things::of(body("gran-mellan")?, firs(false)),
-            _ => Things::of(body("gran-langt")?, firs(true)),
-        };
-        things.lined = false;
-        self.round.push(things);
+            1 => {
+                for k in 0..SEA.len() {
+                    self.sea.push(upload(&ring_of_sea(k))?);
+                }
+            }
+            2 => self.shallow = Some(upload(&shallow())?),
+            k if k < 1 + SEAS + BEACHES => {
+                self.beach.push(upload(&beach(k - 1 - SEAS))?);
+            }
+            k if k < 1 + SEAS + BEACHES + LANDS => {
+                self.isles
+                    .push(upload(&isles((k - 1 - SEAS - BEACHES) as usize))?);
+            }
+            k => self.sky.push(upload(&sky(k - 1 - SEAS - BEACHES - LANDS))?),
+        }
         Ok(())
     }
 
@@ -658,13 +913,14 @@ impl World {
                     APART * (j as f32 + 0.8 * (c(2) - 0.5)),
                 ];
                 let far = long(p);
-                if far > hill::EDGE + 1.5 {
+                let dry = -hill::out(p);
+                if dry < 2.6 {
                     continue;
                 }
                 let off = (from_path(p) - 1.05).min(far - 2.75)
                     + 0.5 * (noise(1.3 * p[0], 1.3 * p[1], 6) - 0.5);
                 // Where leaves lie, and under the firs, it is thin.
-                let mut room = 1.0f32;
+                let mut room = ((dry - 2.4) / 1.6).min(1.0f32);
                 for (at, size) in hill::TREES {
                     let d = long([p[0] - at[0], p[1] - at[1]]) / size;
                     room = room.min(if is_fir(at) {
@@ -684,7 +940,7 @@ impl World {
                 if high < 0.12 + 0.3 * c(3) {
                     continue;
                 }
-                let tint = tone(p).map(|v| v / 176.0);
+                let tint = tone(p).map(|v| v / 208.0);
                 let size = (0.6 + 0.5 * high) * (0.8 + 0.5 * noise(0.4 * p[0], 0.4 * p[1], 7));
                 if self.patches.is_empty() {
                     self.patches.resize(SQUARES * SQUARES, Vec::new());
@@ -711,20 +967,33 @@ impl World {
     }
 
     pub(crate) fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
-        if let Some(id) = self.sky {
-            let mut sky = Mesh::new(place([0.0; 3], 0.0));
-            (sky.unlit, sky.casts, sky.receives) = (true, false, false);
+        let mut sky = Mesh::new(place([0.0; 3], 0.0));
+        (sky.casts, sky.receives) = (false, false);
+        for id in &self.isles {
+            f.mesh(*id, &sky)?;
+        }
+        sky.unlit = true;
+        for id in &self.sky {
+            f.mesh(*id, &sky)?;
+        }
+        if let Some(id) = self.sun {
+            sky.tint = [2.0; 3];
             f.mesh(id, &sky)?;
         }
         for (id, image) in self
             .ground
             .iter()
             .map(|id| (Some(*id), GRASS))
+            .chain(self.beach.iter().map(|id| (Some(*id), EARTH)))
             .chain([(self.path, EARTH), (self.leaves, LEAVES)])
         {
             if let Some(id) = id {
                 let mut mesh = Mesh::new(place([0.0; 3], 0.0));
                 (mesh.casts, mesh.image, mesh.gloss) = (false, Some(image), 0.04);
+                if image == EARTH {
+                    // Sand, where the sun has been all day.
+                    mesh.tint = [1.36, 1.42, 1.50];
+                }
                 f.mesh(id, &mesh)?;
             }
         }
@@ -769,9 +1038,22 @@ impl World {
                 glow: if burns { 9.0 } else { 0.0 },
             })?;
         }
-        for image in [EARTH, LEAVES] {
-            f.cut(&Cut { image, edge: 0.5 })?;
+        for (image, edge) in [
+            (EARTH, 0.5),
+            (LEAVES, 0.5),
+            (BLADE, 0.4),
+            (crate::OAK, 0.45),
+            (crate::GOLD, 0.45),
+            (crate::ROWAN, 0.45),
+            (crate::FIR, 0.4),
+        ] {
+            f.cut(&Cut { image, edge })?;
         }
+        // What the sea mirrors.
+        f.mirror(&Mirror {
+            height: hill::SEA,
+            ripple: 26.0,
+        })?;
         for (image, amount) in [
             (BLADE, 0.5),
             (crate::OAK, 0.45),
@@ -795,6 +1077,52 @@ impl World {
                 z: 0.55 * x,
                 phase: (1.7 * now) % TAU,
             })?;
+        }
+        Ok(())
+    }
+
+    /// The sea, after everything but the glass. It breathes: the edge of it
+    /// goes up the sand and back.
+    pub(crate) fn waters(&self, f: &mut Frame, now: f32) -> Result<(), VyError> {
+        let breath = 0.035 * sin(0.8 * now) + 0.012 * sin(1.9 * now + 1.0);
+        for (k, (id, (_, colour))) in self.sea.iter().zip(SEA).enumerate() {
+            // Turn, length, height and speed. The small ones only near by:
+            // far off they are less than a pixel, and would sparkle. There
+            // the swell is longer, and comes from elsewhere.
+            let small = [1.0, 0.75, 0.3, 0.0, 0.0, 0.0][k];
+            let out = k.saturating_sub(1) as f32;
+            f.water(
+                *id,
+                &Water {
+                    matrix: place([0.0, hill::SEA + breath, 0.0], 0.0),
+                    colour,
+                    time: now % 1000.0,
+                    waves: [
+                        [0.5 + 0.3 * out, 21.0 + 5.0 * out, 0.062, 2.4],
+                        [1.9 - 0.35 * out, 9.0 + 2.0 * out, 0.036, 1.7],
+                        [-0.7, 3.9, 0.026 * small, 1.2],
+                        [2.7, 1.6, 0.013 * small, 0.75],
+                    ],
+                },
+            )?;
+        }
+        if let Some(shallow) = self.shallow {
+            // The foam goes a little further up than the water under it.
+            let s = 1.0 + 0.0035 * sin(0.8 * now - 0.5);
+            let glass = Glass {
+                matrix: sized(
+                    place([0.0, hill::SEA + breath + 0.012, 0.0], 0.0),
+                    [s, 1.0, s],
+                ),
+                image: Some(SHALLOWS),
+                tint: [1.0; 3],
+                gloss: 0.25,
+                opacity: 1.0,
+                unlit: false,
+                additive: false,
+                receives: true,
+            };
+            f.glass(shallow, &glass)?;
         }
         Ok(())
     }
@@ -843,10 +1171,6 @@ impl World {
         sown.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let first = sown.iter().take_while(|s| s.0 < CLOSE).count();
         self.sows(f, 0, &sown[..first])?;
-        // The wood beyond before the grass that is a way off.
-        for t in &self.round {
-            t.draw_seen(f, sight)?;
-        }
         self.sows(f, 1, &sown[first..])
     }
 
@@ -884,7 +1208,12 @@ impl World {
         let Some(id) = self.marks[which].filter(|_| much > 0.0) else {
             return Ok(());
         };
-        let m = leaned(place_sized(on(at, 0.07), yaw, wide), at);
+        // On the ground, or on the water where someone wades.
+        let m = if height(at) < hill::SEA {
+            place_sized([at[0], hill::SEA + 0.07, at[1]], yaw, wide)
+        } else {
+            leaned(place_sized(on(at, 0.07), yaw, wide), at)
+        };
         let mut glass = Glass::new(m, much.min(1.0));
         glass.tint = tint;
         f.glass(id, &glass)

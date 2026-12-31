@@ -40,7 +40,7 @@ pub(crate) const FELL: &str = "Du föll. Du är snart vid stigens början igen."
 pub(crate) const BY_FIRE: &str = "Stå kvar vid fyren tills den brinner";
 pub(crate) const TO_FIRE: &str = "Vägen är fri. Gå till fyren";
 pub(crate) const LIFE: &str = "Liv";
-pub(crate) const ALT: &str = "En gräsklädd kulle om hösten: en stig slingrar sig upp mellan granar och stenar till en murrest och en stenskål på toppen. En svärdsman med huva, röd mantel och en lykta vid höften är på väg upp, och krönta vakter i rostigt järn vaktar skålen.";
+pub(crate) const ALT: &str = "En ö i kvällssol med hav runt om: en stig slingrar sig upp för en gräsklädd kulle, mellan granar, lövträd i höstfärger och stenar, till en murrest och en stenskål på toppen. En svärdsman med huva, röd mantel och en lykta vid höften är på väg upp, och krönta vakter i rostigt järn vaktar skålen.";
 
 /// What each act is called, in the order of the page's list.
 pub(crate) const ACTS: [&str; 8] = [

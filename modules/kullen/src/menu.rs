@@ -4,6 +4,7 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use rules::{What, LIFE, SEATS};
 use vy_sdk::acts::Words;
@@ -17,6 +18,8 @@ use crate::{words, Home, Page, Shows, HEW, LEAP, LOCK, ROLL};
 const INK: Color = Color::rgb(0xF8, 0xF4, 0xEA);
 const DIM: Color = Color::rgb(0xD6, 0xDC, 0xD2);
 const VEIL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0xC4);
+/// Half the width of the title where it stands beside the island.
+const ASIDE: f32 = 238.0;
 const PANEL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0x96);
 const HEART: Color = Color::rgb(0xE2, 0x5A, 0x44);
 const EMPTY: Color = Color::rgba(0xFF, 0xFF, 0xFF, 0x30);
@@ -128,7 +131,31 @@ impl Page {
         let [name, code] = rows.two(CONTROL_H);
         let alone = rows.next(CONTROL_H + 6.0);
         let together = rows.next(CONTROL_H);
-        (name, code, [alone, together])
+        let there = |r: Rect| {
+            Rect::new(
+                r.x + self.across().0 - 0.5 * self.window.width,
+                r.y,
+                r.w,
+                r.h,
+            )
+        };
+        (there(name), there(code), [there(alone), there(together)])
+    }
+
+    /// Whether the title stands to the left of the picture, and the island
+    /// to the right of the title: where the window is wide enough.
+    pub(crate) fn aside(&self) -> bool {
+        self.shows == Shows::Title && self.window.width >= 1000.0 && self.window.height >= 520.0
+    }
+
+    /// Where the middle of the title is across, and how wide its text may be.
+    fn across(&self) -> (f32, f32) {
+        let w = self.window.width;
+        if self.aside() {
+            (ASIDE, 2.0 * ASIDE - 24.0)
+        } else {
+            (0.5 * w, (w - 32.0).clamp(80.0, 720.0))
+        }
     }
 
     /// The two to choose between.
@@ -253,9 +280,20 @@ impl Page {
         role: Role,
     ) -> Result<f32, VyError> {
         let w = self.window.width;
-        let most = (w - 32.0).clamp(80.0, 720.0);
+        let across = (0.5 * w, (w - 32.0).clamp(80.0, 720.0));
+        self.line(f, across, y, (style, text, role))
+    }
+
+    /// Text about `mid`, at most so wide; how high it is.
+    fn line(
+        &self,
+        f: &mut Frame,
+        (mid, most): (f32, f32),
+        y: f32,
+        (style, text, role): (StyleId, &str, Role),
+    ) -> Result<f32, VyError> {
         let size = text_measure(style, most, text)?;
-        let r = Rect::new(0.5 * (w - size.w), y, size.w, size.h);
+        let r = Rect::new(mid - 0.5 * size.w, y, size.w, size.h);
         f.text(r.x, r.y, most, style, text)?;
         f.sem.node(role, r, text)?;
         Ok(size.h)
@@ -288,23 +326,25 @@ impl Page {
     fn title(&mut self, f: &mut Frame) -> Result<(), VyError> {
         let (w, h) = (self.window.width, self.window.height);
         let low = h < 520.0;
-        f.rect(
-            Rect::new(0.0, 0.0, w, h),
-            0.0,
-            Color::rgba(0x10, 0x1C, 0x1A, 0x50),
-        )?;
+        if self.aside() {
+            f.rect(Rect::new(0.0, 0.0, 2.0 * ASIDE, h), 0.0, PANEL)?;
+        } else {
+            let veil = Color::rgba(0x10, 0x1C, 0x1A, 0x50);
+            f.rect(Rect::new(0.0, 0.0, w, h), 0.0, veil)?;
+        }
+        let across = self.across();
         let y = if low { 0.06 * h } else { 0.17 * h };
         // A long name is written smaller.
         let wide = text_measure(self.menu.big, 0.0, words::TITLE)?.w;
-        let style = if wide > w - 32.0 {
+        let style = if wide > across.1 {
             self.menu.middle
         } else {
             self.menu.big
         };
-        let big = self.middle(f, y, style, words::TITLE, Role::Heading)?;
+        let big = self.line(f, across, y, (style, words::TITLE, Role::Heading))?;
         let mut y = y + big + 6.0;
         for line in words::LEAD {
-            y += self.middle(f, y, self.menu.small, line, Role::Text)?;
+            y += self.line(f, across, y, (self.menu.small, line, Role::Text))?;
         }
         let (name, code, [alone, together]) = self.title_rows();
         let said = words::seat(self.table.seat());
@@ -318,25 +358,26 @@ impl Page {
         m.alone.draw(f, alone, &theme, words::ALONE)?;
         m.together.draw(f, together, &theme, words::TOGETHER)?;
         let mut y = together.y + together.h + 12.0;
-        y += self.told_of_keeping(f, y)?;
+        y += self.told_of_keeping(f, across, y)?;
         if !said.is_empty() {
-            y += self.middle(f, y, small, said, Role::Text)? + 6.0;
+            y += self.line(f, across, y, (small, said, Role::Text))? + 6.0;
         }
         if self.home.best > 0 {
             let best = self.home.best / 60;
             let line = format!("Bästa tid {}:{:02}", best / 60, best % 60);
-            y += self.middle(f, y, small, &line, Role::Text)? + 6.0;
+            y += self.line(f, across, y, (small, &line, Role::Text))? + 6.0;
         }
         if !low {
-            for line in self.how() {
-                y += self.middle(f, y, small, &line, Role::Text)?;
+            for line in self.how(self.aside()) {
+                y += self.line(f, across, y, (small, &line, Role::Text))?;
             }
         }
         Ok(())
     }
 
-    /// How one plays, with the names of what the player has, in two lines.
-    fn how(&self) -> [String; 2] {
+    /// How one plays, with the names of what the player has: two lines, or
+    /// three `narrow` ones.
+    fn how(&self, narrow: bool) -> Vec<String> {
         let sign = |k: usize| {
             self.acts
                 .sign(k)
@@ -353,16 +394,21 @@ impl Page {
             )
         };
         let act = |k: usize| format!("{}: {}", words::ACTS[k], sign(k));
-        [way, format!("{}. {}. {}.", act(HEW), act(ROLL), act(LEAP))]
+        let (hew, leap) = (format!("{}. {}.", act(HEW), act(ROLL)), act(LEAP) + ".");
+        if narrow {
+            alloc::vec![way, hew, leap]
+        } else {
+            alloc::vec![way, hew + " " + &leap]
+        }
     }
 
     /// What there is to say of what is kept, for a while; how high it is.
-    fn told_of_keeping(&self, f: &mut Frame, y: f32) -> Result<f32, VyError> {
+    fn told_of_keeping(&self, f: &mut Frame, across: (f32, f32), y: f32) -> Result<f32, VyError> {
         let (what, until) = self.said;
         if what.is_empty() || self.now > until {
             return Ok(0.0);
         }
-        Ok(self.middle(f, y, self.menu.small, what, Role::Text)? + 4.0)
+        Ok(self.line(f, across, y, (self.menu.small, what, Role::Text))? + 4.0)
     }
 
     /// Both have gone on: which one is it to be.
@@ -424,7 +470,7 @@ impl Page {
             m.shelve.draw(f, shelve, &theme, words::SHELVE)?;
         }
         let mut y = leave.y + leave.h + 12.0;
-        let told = self.told_of_keeping(f, y)?;
+        let told = self.told_of_keeping(f, self.across(), y)?;
         y += told;
         if self.table.seat() != Seat::Alone {
             if told == 0.0 {
@@ -434,7 +480,7 @@ impl Page {
             y += self.middle(f, y, self.menu.middle, &code, Role::Text)? + 4.0;
         }
         if h > 520.0 {
-            for line in self.how() {
+            for line in self.how(false) {
                 y += self.middle(f, y, small, &line, Role::Text)?;
             }
         }
@@ -543,7 +589,7 @@ impl Page {
         // To one who has not come far yet: how one plays.
         if rules.time() < 14.0 && self.home.lit == 0 {
             // A phone's own buttons say what they do.
-            let lines = self.how();
+            let lines = self.how(false);
             // From below and up: in a narrow window a line is two.
             let mut y = h - 20.0;
             for line in lines.iter().rev().filter(|_| h >= 520.0) {

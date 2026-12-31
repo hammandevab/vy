@@ -3,17 +3,10 @@
 version = 4
 
 [[package]]
-name = "kulle-rules"
-version = "0.1.0"
-dependencies = [
- "vy-rules",
-]
-
-[[package]]
 name = "kullen"
 version = "0.1.0"
 dependencies = [
- "kulle-rules",
+ "kullen-rules",
  "vy-sdk",
 ]
 
@@ -21,7 +14,14 @@ dependencies = [
 name = "kullen-room"
 version = "0.1.0"
 dependencies = [
- "kulle-rules",
+ "kullen-rules",
+ "vy-rules",
+]
+
+[[package]]
+name = "kullen-rules"
+version = "0.1.0"
+dependencies = [
  "vy-rules",
 ]
 
