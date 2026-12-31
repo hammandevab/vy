@@ -10,9 +10,12 @@
 
 use alloc::vec::Vec;
 
+mod meadow;
 pub mod sky;
+pub mod thrift;
 mod whole;
 
+pub use meadow::{Bed, Meadow, SQUARE};
 pub use vy_rules::place::Ground;
 pub use whole::{Place, FILES};
 
@@ -23,6 +26,9 @@ use crate::space::{add, cross, dot, scale, sub, unit, TAU, V3};
 
 /// The ball round a model: its middle, and how far from it any corner is.
 pub type Ball = (V3, f32);
+/// A model at the client, and the fuel its triangles cost each time it is
+/// drawn ([`thrift`]).
+pub type Form = (ModelId, f32);
 
 fn word(b: &[u8], at: usize) -> u32 {
     b.get(at..at + 4)
@@ -114,7 +120,7 @@ pub struct Opening {
 impl Opening {
     /// Some more of the model `b`, as much as a frame has room for; the model
     /// and the ball round it when all of it is over.
-    pub fn goes_on(&mut self, b: &[u8]) -> Result<Option<(ModelId, Ball)>, VyError> {
+    pub fn goes_on(&mut self, b: &[u8]) -> Result<Option<(Form, Ball)>, VyError> {
         const HEAD: usize = 48;
         const TIGHT: usize = 16;
         let (n, turns) = (word(b, 0) as usize, word(b, 4) as usize);
@@ -161,10 +167,15 @@ impl Opening {
             return Ok(None);
         }
         self.out.extend_from_slice(order);
-        let id = m3::upload(&self.out)?;
+        let form = (m3::upload(&self.out)?, fuel(turns / 3));
         *self = Opening::default();
-        Ok(Some((id, boxed([h[0], h[1], h[2]], [h[3], h[4], h[5]]))))
+        Ok(Some((form, boxed([h[0], h[1], h[2]], [h[3], h[4], h[5]]))))
     }
+}
+
+/// What so many triangles cost.
+fn fuel(triangles: usize) -> f32 {
+    thrift::TRIANGLE * triangles as f32
 }
 
 /// The ball round a box from `low`, so wide each way.
@@ -445,9 +456,9 @@ impl<'a> Grown<'a> {
 /// far off, and the twigs once more a part at a time, for between the two.
 #[derive(Clone, Debug, Default)]
 pub struct Forms {
-    wood: [Option<ModelId>; 2],
-    leaves: [Option<ModelId>; 2],
-    parts: [Vec<ModelId>; 2],
+    wood: [Option<Form>; 2],
+    leaves: [Option<Form>; 2],
+    parts: [Vec<Form>; 2],
     ball: Ball,
     /// How many of its models are made, and the one that is being made, with
     /// how many of its twigs are in it.
@@ -461,7 +472,7 @@ const TWIGS: usize = 1_300;
 
 impl Forms {
     /// One that is a model near and another far off, and no tree.
-    pub fn two(near: ModelId, far: ModelId, ball: Ball) -> Self {
+    pub fn two(near: Form, far: Form, ball: Ball) -> Self {
         Forms {
             wood: [Some(near), Some(far)],
             ball,
@@ -499,7 +510,7 @@ impl Forms {
             }
             // A bush has no limb that is seen far off.
             let id = if m.triangles() > 0 {
-                Some(m3::upload(&m.to_bytes())?)
+                Some((m3::upload(&m.to_bytes())?, fuel(m.triangles())))
             } else {
                 None
             };
@@ -530,7 +541,7 @@ impl Forms {
         &self,
         off: f32,
         (from, to): (f32, f32),
-        draw: &mut dyn FnMut(ModelId) -> Result<(), VyError>,
+        draw: &mut dyn FnMut(Form) -> Result<(), VyError>,
     ) -> Result<(), VyError> {
         let over = ((off - from) / (to - from).max(1.0e-3)).clamp(0.0, 1.0);
         if let Some(id) = self.wood[usize::from(over > 0.5)] {

@@ -45,6 +45,20 @@ pub struct Body<'a> {
 }
 
 impl<'a> Body<'a> {
+    /// About how much fuel it costs to draw it once: its triangles and its
+    /// joints, as [`crate::place::thrift`] counts them.
+    pub fn fuel(&self) -> f32 {
+        use crate::place::thrift::{JOINT, THING, TRIANGLE};
+        let part = |p: &Part<'_>| {
+            let turns = p.model.get(4..8).and_then(|b| b.first_chunk::<4>());
+            let turns = turns.map_or(0, |b| u32::from_le_bytes(*b));
+            let skin = p.skin.and_then(|k| self.asset.skins.get(usize::from(k)));
+            let joints = skin.map_or(0, |s| s.joints.len());
+            THING + TRIANGLE * (turns / 3) as f32 + JOINT * joints as f32
+        };
+        self.asset.parts.iter().map(part).sum()
+    }
+
     /// Reads an asset `vy-dev import` made, whose painted image is `image`:
     /// `Arg` when the bytes are not one. For a large one a frame of its own.
     pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
@@ -158,6 +172,11 @@ pub struct Figure<'a> {
 }
 
 impl<'a> Figure<'a> {
+    /// About how much fuel it costs to pose it and draw it, once.
+    pub fn fuel(&self) -> f32 {
+        crate::place::thrift::POSE + self.body.fuel()
+    }
+
     /// Reads an asset `vy-dev import` made, whose painted image is `image`:
     /// `Arg` when the bytes are not one. For a large one a frame of its own.
     pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
@@ -422,8 +441,16 @@ impl<'a> Crowd<'a> {
     pub fn pose(&mut self, pose: &Pose) -> usize {
         let a = &self.body.asset;
         let world = a.world(pose);
-        self.poses
-            .push((0..a.skins.len()).map(|s| a.joints(s, &world)).collect());
+        // Not of a skin that no part hangs on.
+        let hangs = |s: usize| a.parts.iter().any(|p| p.skin == Some(s as u16));
+        let joints = |s: usize| {
+            if hangs(s) {
+                a.joints(s, &world)
+            } else {
+                Vec::new()
+            }
+        };
+        self.poses.push((0..a.skins.len()).map(joints).collect());
         self.poses.len() - 1
     }
 
@@ -482,6 +509,11 @@ struct Laid {
 }
 
 impl<'a> Things<'a> {
+    /// About how much fuel it costs to draw them.
+    pub fn fuel(&self) -> f32 {
+        self.body.fuel() * self.at.len() as f32
+    }
+
     /// Reads an asset, as [`Figure::new`], to stand at each of `at`, with
     /// a tint each.
     pub fn new(bytes: &'a [u8], image: ResourceId, at: Vec<(M34, V3)>) -> Result<Self, VyError> {

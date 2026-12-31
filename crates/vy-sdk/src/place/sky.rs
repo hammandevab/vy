@@ -289,7 +289,7 @@ impl Sky {
         } else if self.sun.is_none() {
             self.sun = Some(up(face(self.light.sun_at))?);
         } else if let Some((_, b)) = self.pack.get(1 + self.hills.len()) {
-            if let Some((id, _)) = self.opening.goes_on(b)? {
+            if let Some(((id, _), _)) = self.opening.goes_on(b)? {
                 self.hills.push(id);
             }
         } else {
