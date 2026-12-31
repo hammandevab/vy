@@ -464,7 +464,8 @@ spelas.
   0144, fynd 2). Webbläsaren visar dessutom sin egen rad om Escape.
 - **Att lämna sidan under låset.** Ctrl+W, Ctrl+T och Ctrl+N är webbläsarens, utom i helskärm i Chrome
   och Edge, dit visningen går själv när en av sajtens egna sidor låser musen (SPEC-7.2.15, granskning
-  0223): en sida under ett konto får det aldrig, för en främmande sida ska inte kunna fylla skärmen utan
+  0223): en sida under ett konto får det bara när
+  användaren redan har gått till helskärm med F11, för en främmande sida ska inte kunna fylla skärmen utan
   att användaren har bett om det, och raden överst säger sajtens värd och hur man lämnar. Medan musen är låst,
   och medan en Ctrl är nere på en sida som har haft musen låst, avbryter visningen `beforeunload`, så att
   webbläsaren frågar innan fliken stängs eller sidan lämnas (SPEC-7.2.4). Utan låset frågas

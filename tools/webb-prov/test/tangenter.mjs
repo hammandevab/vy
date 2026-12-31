@@ -54,4 +54,5 @@ await run('F11, free, a click', [F11, ['klick:600:500', 'vanta:1500']]);
 await run('F11, locked', [F11, LOCK]);
 await run('locked, F11 out of it', [LOCK, F11], ['asks', 'stays']);
 await run('F11, locked, Escape', [F11, LOCK, ESC]);
-chrome.kill(); x.kill(); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch {} process.exit(failed ? 1 : 0);
+await run('left once, then in F11', [`localStorage.setItem('vy-window:las', '1')`, F11, `location.reload()`, ['vanta:3000', 'klick:600:500', 'vanta:1500']]);
+chrome.kill(); x.kill(); await serve.close(); site.close(); try { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch {} process.exit(failed ? 1 : 0);

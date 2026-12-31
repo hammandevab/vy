@@ -160,8 +160,8 @@ som ska motiveras var för sig.
 
 - **Ctrl-tangenter i ett spel.** I ett fönster stänger Ctrl+W fliken, vad sidan än vill. Chrome och
   Edge lämnar ut tangenten i helskärm, så där går webbvisningen till helskärm när ett av sajtens spel
-  låser musen (SPEC-7.2.15), och Ctrl+W är spelets. I helskärm stänger Ctrl+W aldrig fliken, inte heller i
-  spelets meny eller när helskärmen kom med F11. Den som lämnar helskärmen, med knappen eller genom
+  låser musen (SPEC-7.2.15), och Ctrl+W är spelets. I helskärm stänger Ctrl+W inte fliken, inte heller i
+  spelets meny. Kom helskärmen med F11 gäller det från det första trycket på sidan. Den som lämnar helskärmen, med knappen eller genom
   att hålla Escape, får vara i fönstret, också nästa gång; då frågar webbläsaren innan fliken stängs.
   Firefox och Safari lämnar inte ut tangenten alls: där är frågan det enda skyddet.
 - **iPhone och iPad.** Safari där har ingen låst mus, så Arena går inte att spela. Sidor utan 3D

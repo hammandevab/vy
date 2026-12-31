@@ -654,11 +654,18 @@ export async function servedViewer({ send, evaluate }) {
       `leaving is asked about first: before the lock ${leaveUnlocked}, under it ${leaveLocked}, after Escape ${leaveFree}`);
     // The next Escape is the page's: a key that is held is not held for ever.
     await key('Escape', 'Escape', 27, 'rawKeyDown');
-    await sleep(200);
-    const nextDown = (await lockBars())[7];
+    // Until the page has drawn it: a slow machine takes more than a moment.
+    const lastKey = async (want) => {
+      let got = null;
+      for (let i = 0; i < 25 && got !== want; i += 1) {
+        await sleep(200);
+        got = (await lockBars())[7];
+      }
+      return got;
+    };
+    const nextDown = await lastKey(41);
     await key('Escape', 'Escape', 27, 'keyUp');
-    await sleep(200);
-    const nextUp = (await lockBars())[7];
+    const nextUp = await lastKey(341);
     check(nextDown === 41 && nextUp === 341, `the next Escape reached the page: ${nextDown} and its release ${nextUp} (41 and 341)`);
     // The mark goes 1.5 s after the last sound ends (two seconds each).
     let gone = await lockState();

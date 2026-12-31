@@ -68,3 +68,48 @@ knappen när musen inte var låst, och alltid i den helskärm som F11 ger. I hel
 efter F11 tar sidan helskärmen vid nästa tryck.
 
 Inte prövat: Windows, Mac och Edge. Tar övergången till helskärm låset där, låser nästa klick musen igen, i helskärm.
+
+## Andra omgången (granskaren, 31 december 2026)
+
+Granskad commit: **449adc89**, allt efter c15d2454. **Dom.** Inte godkänd än: slå ihop efter 9 till 12 och en grön hel körning. Den nya
+regeln fungerar, och de första fynden är rättade. Men en stängd flik i helskärm finns kvar, och helskärmen kan komma tillbaka.
+
+9. *Medel, måste rättas:* **F11 skyddar inte den som en gång har lämnat helskärmen.** Valet läses när sidan öppnas (`viewer.mjs:579`), men
+   F11 räknas bara om den trycks på just den sidan (rad 1219). Prövat: gammalt val, sidan öppnad i F11, ett klick, Ctrl+W: fliken
+   stängdes utan fråga. Så blir det för den som trycker F11 på startsidan och sedan går till spelet. *Är webbläsaren redan i
+   helskärm när sidan öppnas: räkna det som F11.*
+10. *Medel, måste rättas:* **helskärmen kommer tillbaka om man trycker på något direkt.** Valet gäller först efter 0,3 s (`viewer.mjs:1231`).
+    Prövat: F11 ut ur spelet och en tangent strax efter gav helskärm igen, och inget val sparades. Provsidan låser på varje tangent; ett
+    spel som låser på klick gör detsamma vid ett klick. *Låt valet gälla genast, och ta tillbaka det om det var webbläsaren.*
+11. *Medel, måste avgöras:* **på en Mac gör ändringen ingen nytta, och kan ge en främmande sida hela skärmen.** Där stänger Cmd+W fliken, inte
+    Ctrl+W. Och `display-mode: fullscreen` (rad 578) gäller troligen också den gröna knappens helskärm, där adressraden syns. Då tar
+    första trycket på vilken sida som helst, också under ett konto, bort adressraden. Läst, inte prövat. *Gå aldrig dit själv på en Mac.*
+12. *Medel, måste rättas:* **texten stämmer inte på fyra ställen.** SPEC-7.2.15 säger att bara knappen häver valet, men F11 gör det också. Den
+    nämner inte att W, T och N släpps när raden frågar och när sidan har stannat. "Aldrig för en sida under ett konto" behöver "utom
+    efter F11", och `hotanalys-webbvisning.md:467` säger fortfarande "aldrig".
+13. *Medel, bör rättas:* **ett val kan glömmas en gång.** Döljs sidan medan helskärmen är kvar räknas nästa gång man lämnar den som
+    webbläsarens (`viewer.mjs:1223`), och nästa lås tar tillbaka den. Prövat med en låtsad händelse. På Windows kan Alt+Tab ge den.
+14. *Litet:* `docs/webb/README.md:163` lovar för mycket: "aldrig" gäller inte före första trycket efter F11. Ctrl+W med 0,03 s emellan
+    stängde fliken. `tangenter.mjs` väntar 0,12 s och ser det inte.
+15. *Litet:* `tangenter.mjs` lämnar kvar sin server efter varje körning.
+
+**Svar på frågorna.** (a) Nej, se 12. (b) Ingen blir fast: hållen Escape, F11 och knappen lämnar alltid. Men se 10 och 13. (c) Nej: när sidan
+stannar släpps W, prövat, och då stänger Ctrl+W fliken. När raden frågar hålls bara Escape (läst). (d) Inte i Chrome på Linux: låset
+gav ingen helskärm, och först efter F11 och ett tryck kom den. På en Mac troligen ja, se 11.
+
+**Bevis.** `tangenter.mjs` 9 av 9, `pad.mjs` 19 av 19, `spec_trace.py` 469 av 469, och 17 egna fall med riktiga tangenter. Kontosidan var
+sajtens provsida med ett kontos adress. F5 med Avbryt och en annan flik sparar inget längre. **Inte visat:** en hel grön körning.
+Den nya loggen har samma röda prov som förra gången ("the next Escape reached the page") och slutar före de nya proven.
+
+## Uppföljning av andra omgången (byggagenten, 31 december 2026)
+
+9. En sida som öppnas i F11:s helskärm räknar den som ett nytt val. Prov i `tangenter.mjs` ("left once, then in F11").
+10. Valet gäller genast, och tas tillbaka efter 0,3 s om det var webbläsaren som lämnade.
+11. På en Mac går webbvisningen aldrig till helskärm själv.
+12. SPEC-7.2.15 och hotanalysen säger det koden gör, på alla fyra ställena.
+13. Visas fliken igen i samma helskärm glöms att den var dold.
+14. README säger att det gäller från det första trycket efter F11.
+15. Provet stänger sin server.
+
+Fynd 4: provet med nästa Escape väntade 0,2 s på en bild, och på en belastad maskin kommer den senare. Nu väntar det tills bilden är
+ritad, högst fem sekunder. Den gröna körningen av hela sviten är byggserverns.

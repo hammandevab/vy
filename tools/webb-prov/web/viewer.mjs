@@ -576,7 +576,8 @@ async function main() {
   const WINDOW_KEPT = `vy-window:${name}`;
   /** The browser's own whole screen (F11), or a page's: it says no more than that. */
   const browsersWhole = matchMedia('(display-mode: fullscreen)');
-  try { leftWhole = localStorage.getItem(WINDOW_KEPT) === '1'; } catch {}
+  // A page opened on the browser's own whole screen (F11) is opened by one who went there.
+  try { leftWhole = localStorage.getItem(WINDOW_KEPT) === '1' && !browsersWhole.matches; } catch {}
   const inWindow = (yes) => {
     leftWhole = yes;
     try { if (yes) localStorage.setItem(WINDOW_KEPT, '1'); else localStorage.removeItem(WINDOW_KEPT); } catch {}
@@ -585,7 +586,9 @@ async function main() {
   const wholeForKeys = () => {
     const takes = wholeWithLock({
       may: document.fullscreenEnabled === true,
-      lends: typeof navigator.keyboard?.lock === 'function',
+      // On a Mac Cmd+W closes the tab and Ctrl+W does not, and the browser
+      // keeps Cmd+W: it would change nothing there either.
+      lends: typeof navigator.keyboard?.lock === 'function' && !mac,
       whole: document.fullscreenElement !== null,
       own: USERS === null,
       left: leftWhole,
@@ -1220,16 +1223,25 @@ async function main() {
   for (const press of ['pointerdown', 'keydown']) {
     window.addEventListener(press, (e) => { if (e.isTrusted && e.code !== 'Escape' && e.code !== 'F11') wholeForKeys(); }, { capture: true, passive: true });
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) browserLeaves = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) browserLeaves = true;
+    // Shown again, and on the whole screen still: it left nothing. It is
+    // told of what it did leave only a moment after it is shown.
+    else setTimeout(() => { if (document.fullscreenElement) browserLeaves = false; }, 500);
+  });
   document.addEventListener('fullscreenchange', () => {
     wholeSeen();
     if (document.fullscreenElement) {
       browserLeaves = false;
       return;
     }
+    // From now on, so that a key pressed at once takes nothing back.
     // Whether the tab was left with it is known only a moment after.
+    leftWhole = true;
     setTimeout(() => {
-      if (!document.fullscreenElement && !browserLeaves && !document.hidden) inWindow(true);
+      if (document.fullscreenElement) return;
+      if (browserLeaves || document.hidden) leftWhole = false;
+      else inWindow(true);
     }, 300);
   });
   browsersWhole.addEventListener?.('change', wholeSeen);
