@@ -236,6 +236,12 @@ impl<'a> Figure<'a> {
         self.at = at;
     }
 
+    /// Moves it whole to `at`, in the pose it has: for one so far off that a
+    /// pose every other frame is as good as one in each.
+    pub fn moves_to(&mut self, at: M34) {
+        self.at = at;
+    }
+
     /// Forgets the pose it had: the next [`Figure::go`] goes all the way.
     pub fn forget(&mut self) {
         self.pose = None;
@@ -289,6 +295,31 @@ impl<'a> Figure<'a> {
     /// layer's settings and before its glass (SPEC-L.2.3).
     pub fn bends(&self, f: &mut Frame, tint: V3) -> Result<(), VyError> {
         self.bends_by(f, |_, _| tint)
+    }
+
+    /// Draws `other` in its place, bent as this one is: a simpler shape of
+    /// the same figure for when it is far off. Both files are to have the
+    /// same nodes in the same order, as two made from one skeleton have; one
+    /// that has not is not drawn and is `Arg`.
+    pub fn bends_as(&self, f: &mut Frame, other: &Body<'_>, tint: V3) -> Result<(), VyError> {
+        let (mine, its) = (&self.body.asset.nodes, &other.asset.nodes);
+        if self.world.is_empty() {
+            return Ok(());
+        }
+        let joints = other.asset.skins.iter().flat_map(|s| &s.joints);
+        let same = |&n: &u16| {
+            let n = usize::from(n);
+            matches!((mine.get(n), its.get(n)), (Some(a), Some(b)) if a.name == b.name)
+        };
+        if !joints.into_iter().all(same) {
+            return Err(VyError::Arg);
+        }
+        let ids = other.ids.borrow();
+        other
+            .asset
+            .bends(f, &ids, &self.at, &self.world, |_, part, m| {
+                other.mesh(part, m, tint)
+            })
     }
 
     /// The same with a tint for each part the skin has: a figure whose

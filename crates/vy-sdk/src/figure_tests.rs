@@ -6,7 +6,7 @@ use std::panic;
 use std::vec::Vec;
 
 use crate::error::VyError;
-use crate::figure::{Crowd, Figure, Things};
+use crate::figure::{Body, Crowd, Figure, Things};
 use crate::frame::Frame;
 use crate::m3::{Mesh, Model, Scene};
 use crate::mock::Op;
@@ -496,4 +496,41 @@ fn things_are_sent_once_a_part() {
     for k in 0..5 {
         assert!((high[5 + k] - high[k] - 7.0).abs() < 1e-4);
     }
+}
+
+/// One far off is drawn in a simpler shape, bent just as the near one would
+/// be, for less than half the triangles; and a file that is another figure's is
+/// refused and not drawn askew.
+#[test]
+fn one_far_off_is_drawn_in_the_near_ones_pose() {
+    crate::mock::reset();
+    let read = |name: &str| {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let bytes = std::fs::read(root.join("modules/kullen/res").join(name)).unwrap();
+        &*Vec::leak(bytes)
+    };
+    let mut near = Figure::new(read("glodvakt.vyt"), ResourceId(1)).unwrap();
+    let far = Body::new(read("glodvakt-mellan.vyt"), ResourceId(1)).unwrap();
+    let other = Body::new(read("hjalte.vyt"), ResourceId(1)).unwrap();
+    while near.upload_next().unwrap() {}
+    while far.upload_next().unwrap() {}
+    let many = |b: &crate::asset::Asset<'_>| b.parts.iter().map(|p| p.triangles()).sum::<usize>();
+    assert!(2 * many(far.asset()) < many(near.asset()));
+
+    let at = space::place([3.0, 0.5, -2.0], 0.7);
+    let pose = near.clip("Hugg", 1.1, Some("Hips")).unwrap();
+    near.go(pose, 1.0, at);
+    let mut f = Frame::begin();
+    f.scene(&scene()).unwrap();
+    near.bends(&mut f, [1.0; 3]).unwrap();
+    near.bends_as(&mut f, &far, [1.0; 3]).unwrap();
+    assert_eq!(near.bends_as(&mut f, &other, [1.0; 3]), Err(VyError::Arg));
+    f.end().unwrap();
+    let ops = crate::mock::with(|h| h.ops.clone());
+    let all = bends(&ops);
+    assert_eq!(
+        all.len(),
+        near.asset().parts.len() + far.asset().parts.len()
+    );
+    assert!(all.iter().all(|b| b == &all[0]), "one place, and one pose");
 }

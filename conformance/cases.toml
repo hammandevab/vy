@@ -9532,6 +9532,7 @@ resources = [
   {path = "modules/kullen/res/mur-bruten.vyt"},
   {path = "modules/kullen/res/block-tva.vyt"},
   {path = "modules/kullen/res/klippa-tva.vyt"},
+  {path = "modules/kullen/res/glodvakt-mellan.vyt"},
 ]
 
 [[case]]
@@ -9586,6 +9587,7 @@ resources = [
   {path = "modules/kullen/res/mur-bruten.vyt"},
   {path = "modules/kullen/res/block-tva.vyt"},
   {path = "modules/kullen/res/klippa-tva.vyt"},
+  {path = "modules/kullen/res/glodvakt-mellan.vyt"},
 ]
 events = [
   {kind = "pointer_down", x = 238, y = 441, after_frames = 190},
