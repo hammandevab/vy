@@ -4,8 +4,8 @@
     {"id": 2, "parent_id": 0, "role": 22, "role_name": "progress", "x": 16, "y": 14, "w": 260, "h": 13, "text": "Liv: 100 procent"},
     {"id": 3, "parent_id": 0, "role": 22, "role_name": "progress", "x": 16, "y": 31, "w": 260, "h": 7, "text": "Andning: 100 procent"},
     {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 587.75, "y": 12, "w": 104.5, "h": 18.75, "text": "Vakter: 3 av 3"},
-    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 430.64, "y": 761.25, "w": 418.72, "h": 18.75, "text": "Rulla undan: Skift. Hoppa: Mellanslag. Rusa: håll in den."},
-    {"id": 6, "parent_id": 0, "role": 1, "role_name": "text", "x": 390.44, "y": 728.5, "w": 499.12, "h": 18.75, "text": "Slå: vänster musknapp. Tungt hugg: höger musknapp. Skydd: Ctrl."},
+    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 428.13, "y": 761.25, "w": 423.74, "h": 18.75, "text": "Rulla undan: Skift. Hoppa: Mellanslag. Rusa: håll in Skift."},
+    {"id": 6, "parent_id": 0, "role": 1, "role_name": "text", "x": 400.675, "y": 728.5, "w": 478.65, "h": 18.75, "text": "Slå: vänster musknapp. Tungt hugg: höger musknapp. Skydd: F."},
     {"id": 7, "parent_id": 0, "role": 1, "role_name": "text", "x": 469.825, "y": 695.75, "w": 340.35, "h": 18.75, "text": "Gå: WASD. Se dig om: musen. Lås blicken: Q."}
   ]
 }
