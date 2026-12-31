@@ -41,12 +41,15 @@ const STREWS: u32 = 1;
 const PORTION: usize = 110_000;
 /// The ground's coats in the order `mark.bin` has them: the picture of each,
 /// its colour and how it shines.
-const COATS: [(ResourceId, f32, f32); 5] = [
+/// The coats that are bodies and throw shadows: the ground, and the cliffs.
+const BODIES: [usize; 2] = [0, 5];
+const COATS: [(ResourceId, f32, f32); 6] = [
     (GRASS, 1.0, 0.04),
     (CLIFF, 1.15, 0.10),
     (EARTH, 1.3, 0.05),
     (EARTH, 1.3, 0.05),
     (SAND, 1.3, 0.08),
+    (CLIFF, 1.15, 0.10),
 ];
 /// A point of the rules' ground, `y` over it.
 pub(crate) fn on(p: [f32; 2], y: f32) -> V3 {
@@ -748,9 +751,10 @@ impl World {
 
     /// Some more of what grows, out of `vaxter.bin`: how many each square
     /// has, and for each its sort, its turn, where, how large and its colour,
-    /// in ten bytes. True when all of it is there.
+    /// in eleven bytes, the last for how high over the ground it
+    /// stands, on a ledge of the cliff. True when all of it is there.
     fn grows(&mut self) -> Result<bool, VyError> {
-        const EACH: usize = 10;
+        const EACH: usize = 11;
         const HEAD: usize = 2 * SQUARES * SQUARES;
         let Some((bytes, done)) = &mut self.sown else {
             let bytes = res::read(PLANTS_FILE)?;
@@ -792,7 +796,11 @@ impl World {
             let round = TAU * f32::from(b[1]) / 256.0;
             self.plants.push((
                 Instance {
-                    matrix: leaned(place_sized(on(p, 0.0), round, size), p),
+                    matrix: if b[10] > 0 {
+                        place_sized(on(p, 0.005 * f32::from(b[10])), round, size)
+                    } else {
+                        leaned(place_sized(on(p, 0.0), round, size), p)
+                    },
                     tint: [b[7], b[8], b[9]].map(|v| f32::from(v) / 110.0),
                 },
                 b[0].min(LOW.len() as u8 - 1),
@@ -822,14 +830,14 @@ impl World {
         self.sky.meshes(f, &SKY_IMAGES)?;
         for (coat, id, (mid, r)) in &self.ground {
             let (image, tint, gloss) = COATS[*coat % COATS.len()];
-            let shade = *coat == 0 && sight.sees_shadow(*mid, *r);
+            let shade = BODIES.contains(coat) && sight.sees_shadow(*mid, *r);
             if !(shade || sight.sees(*mid, *r)) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
             (mesh.image, mesh.gloss, mesh.tint) = (Some(image), gloss, [tint; 3]);
             // What lies on the ground throws no shadow of its own.
-            mesh.casts = *coat == 0;
+            mesh.casts = BODIES.contains(coat);
             f.mesh(*id, &mesh)?;
         }
         Ok(())
@@ -839,7 +847,7 @@ impl World {
     pub(crate) fn matters(&self, f: &mut Frame, now: f32) -> Result<(), VyError> {
         vy_sdk::span!("matters, and then the figures");
         for (image, depth) in [
-            (GRASS, 0.05),
+            (GRASS, 0.022),
             (EARTH, 0.05),
             (CLIFF, 0.06),
             (crate::OAK, 0.012),
@@ -898,11 +906,11 @@ impl World {
         })?;
         for (image, amount) in [
             (PLANTS, 0.26),
-            (crate::OAK, 0.34),
-            (crate::GOLD, 0.42),
-            (crate::ROWAN, 0.38),
-            (crate::FIR, 0.12),
-            (crate::PINE, 0.18),
+            (crate::OAK, 0.80),
+            (crate::GOLD, 0.95),
+            (crate::ROWAN, 0.85),
+            (crate::FIR, 0.20),
+            (crate::PINE, 0.28),
         ] {
             f.sheer(&Sheer { image, amount })?;
         }
@@ -1171,7 +1179,7 @@ impl World {
                     *id,
                     &Many {
                         image,
-                        gloss: 0.10,
+                        gloss: 0.0,
                         unlit: false,
                         casts: false,
                         receives: true,
@@ -1245,7 +1253,7 @@ mod tests {
     fn what_grows_stands_in_its_square() {
         let bytes = include_bytes!("../res/vaxter.bin");
         let (head, rest) = bytes.split_at(2 * SQUARES * SQUARES);
-        let mut plants = rest.chunks_exact(10);
+        let mut plants = rest.chunks_exact(11);
         for (k, n) in head.chunks_exact(2).enumerate() {
             for _ in 0..u16::from_le_bytes([n[0], n[1]]) {
                 let b = plants.next().expect("as many as it says");
