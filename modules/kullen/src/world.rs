@@ -847,7 +847,7 @@ impl World {
     pub(crate) fn matters(&self, f: &mut Frame, now: f32) -> Result<(), VyError> {
         vy_sdk::span!("matters, and then the figures");
         for (image, depth) in [
-            (GRASS, 0.022),
+            (GRASS, 0.012),
             (EARTH, 0.05),
             (CLIFF, 0.06),
             (crate::OAK, 0.012),
