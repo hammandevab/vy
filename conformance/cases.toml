@@ -9486,7 +9486,7 @@ module = "kullen"
 width = 844
 height = 390
 scale = 2
-frames = 200
+frames = 250
 semantic = "kullen-start"
 resources = [
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},

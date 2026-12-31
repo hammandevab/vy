@@ -849,7 +849,10 @@ use vy_sdk::hud::{self, Caps, Gauge, Side};
 self.life.goes(hero.life / 100.0, dt);
 self.life.draw(f, Rect::new(62.0, 26.0, 280.0, 10.0), RED, "Liv")?;
 
-// En skugga nedifrån, och tangenterna ovanpå den. `Caps` är två stilar: bokstaven på tangenten och vad den gör.
+// En gång, när sidan börjar: två stilar, bokstaven på tangenten och vad den gör, och om raderna står i mitten.
+self.caps = Caps { key: bold, does: plain, centred: true };
+
+// En skugga nedifrån, och tangenterna ovanpå den.
 hud::shade(f, Rect::new(0.0, h - 120.0, w, 120.0), Side::Bottom, DARK, self.window.scale)?;
 let all = [(String::from("WASD"), "Gå"), (String::from("F"), "Skydd")];
 let room = Rect::new(24.0, h - 50.0, w - 48.0, 0.0);
@@ -858,8 +861,9 @@ hud::keys(f, room, &self.caps, &all, true)?;
 
 `hud::keys` bryter raden själv när fönstret är smalt och säger hur högt det blev; med `false` sist mäter den bara. `hud::band` är en rad text
 på ett mörker som tonar ut åt sidorna, och `hud::corners` är fyra hörn runt den man siktar på. Vilken tangent som gör vad säger
-`acts::Acts::sign`, så att raderna stämmer när spelaren har bytt tangent eller tagit upp en handkontroll. Allt säger också vad det är för den
-som inte ser det (SPEC-10.1.1). Kullens `menu.rs` använder alltihop.
+`acts::Acts::sign`, så att raderna stämmer när spelaren har bytt tangent eller tagit upp en handkontroll. Mätarna, tangenterna och raden
+säger också vad de är för den som inte ser dem (SPEC-10.1.1); hörnen och skuggan säger ingenting, så säg med egna ord vem som är siktad på.
+En skugga är en rektangel för varje femte punkt, högst omkring 200. Kullens `menu.rs` använder alltihop.
 
 ### Ensam eller flera vid samma bord: `Rules` och `Table`
 
