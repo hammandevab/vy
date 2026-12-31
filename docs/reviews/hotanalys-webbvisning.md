@@ -450,7 +450,7 @@ spelas.
 
 - **Inget lås utan tryck.** Kärnans regel (SPEC-E.2.1) ger `E_GESTURE` utan ett tryck inom 1 s och
   efter det senaste släppet med `b` 1 eller 2. Huvudtråden prövar samma sak med de tryck den själv
-  har lämnat, och att fliken visas och dokumentet har fokus, innan den ber webbläsaren (SPEC-E.2.7).
+  har lämnat (ett tryck räknas tills sidan har svarat på det och på ett släpp inom samma sekund), och att fliken visas och dokumentet har fokus, innan den ber webbläsaren (SPEC-E.2.7).
   Webbläsaren kräver dessutom sin egen gest. Allt som vägras ger `b = 3`.
 - **Användaren kommer alltid ut.** Escape är webbläsarens och släpper låset; tangenten, dess
   upprepningar och dess släpp når aldrig sidan: `viewer.mjs` håller dem som `vy-shell` håller dem
@@ -462,8 +462,12 @@ spelas.
   låset raden för sig medan musen är låst: märket, namnet, vägen ut ur canvasen och länken döljs, och
   orden bryts hellre på två rader än kapas. Namnet ger annars alltid plats först, med "…" (granskning
   0144, fynd 2). Webbläsaren visar dessutom sin egen rad om Escape.
-- **Att lämna sidan under låset.** Ctrl+W, Ctrl+T och Ctrl+N är webbläsarens. Medan musen är låst,
-  och medan en Ctrl som hölls när låset släpptes är nere, avbryter visningen `beforeunload`, så att
+- **Att lämna sidan under låset.** Ctrl+W, Ctrl+T och Ctrl+N är webbläsarens, utom i helskärm i Chrome
+  och Edge, dit visningen går själv när en av sajtens egna sidor låser musen (SPEC-7.2.15, granskning
+  0223): en sida under ett konto får det bara när
+  användaren redan har gått till helskärm med F11, för en främmande sida ska inte kunna fylla skärmen utan
+  att användaren har bett om det, och raden överst säger sajtens värd och hur man lämnar. Medan musen är låst,
+  och medan en Ctrl är nere på en sida som har haft musen låst, avbryter visningen `beforeunload`, så att
   webbläsaren frågar innan fliken stängs eller sidan lämnas (SPEC-7.2.4). Utan låset frågas
   ingenting.
 - **Tangenter under låset** är sidans som i klienten (SPEC-F.3.1, SPEC-11.3.7), utom Ctrl+M, som

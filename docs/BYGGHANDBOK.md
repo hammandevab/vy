@@ -991,7 +991,8 @@ ABI 1.3 finns i klienten från v0.6.0, och manifestet ska ange `"abi": "1.3"`. S
 sidan tangenterna med Ctrl medan musen är låst (SPEC-F.3.1): ett spel kan ha duck på Ctrl utan att
 Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft musen låst med Ctrl+W först
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
-spelaren märkte det inte stängs under fingrarna.
+spelaren märkte det inte stängs under fingrarna. I webbvisningen går ett av sajtens egna spel till
+helskärm när det låser musen, där webbläsaren lämnar ut Ctrl+W (Chrome och Edge, SPEC-7.2.15).
 
 #### Ljud i rymden och musik (ABI 1.10)
 
@@ -1374,6 +1375,33 @@ I varje frame säger sidan först vad den redan har tagit på sig, `loader.begin
 det är slut. En frame kommer alltid ett steg på vägen, hur mycket sidan än ritar, och aldrig två i rad över budgeten. Ett arbete som ingen har vägt får en egen frame, så en gammal tabell gör laddningen längre men stoppar aldrig sidan. Lägg ett
 prov som säger att `loader.unweighed()` och `loader.too_heavy()` är tomma innan du ger ut. Talen bakom står i
 `docs/notes/laddaren.md`.
+
+#### Det som ligger över spelet: `vy_sdk::hud`
+
+Mätare, tangentrader och mjuka skuggor, så att texten syns mot vilken bild som helst och ingen får rita dem själv.
+
+```rust
+use vy_sdk::hud::{self, Caps, Gauge, Side};
+
+// En gång per bild: mätaren faller genast, och det som gick bort står kvar en stund som en blek svans.
+self.life.goes(hero.life / 100.0, dt);
+self.life.draw(f, Rect::new(62.0, 26.0, 280.0, 10.0), RED, "Liv")?;
+
+// En gång, när sidan börjar: två stilar, bokstaven på tangenten och vad den gör, och om raderna står i mitten.
+self.caps = Caps { key: bold, does: plain, centred: true };
+
+// En skugga nedifrån, och tangenterna ovanpå den.
+hud::shade(f, Rect::new(0.0, h - 120.0, w, 120.0), Side::Bottom, DARK, self.window.scale)?;
+let all = [(String::from("WASD"), "Gå"), (String::from("F"), "Skydd")];
+let room = Rect::new(24.0, h - 50.0, w - 48.0, 0.0);
+hud::keys(f, room, &self.caps, &all, true)?;
+```
+
+`hud::keys` bryter raden själv när fönstret är smalt och säger hur högt det blev; med `false` sist mäter den bara. `hud::band` är en rad text
+på ett mörker som tonar ut åt sidorna, och `hud::corners` är fyra hörn runt den man siktar på. Vilken tangent som gör vad säger
+`acts::Acts::sign`, så att raderna stämmer när spelaren har bytt tangent eller tagit upp en handkontroll. Mätarna, tangenterna och raden
+säger också vad de är för den som inte ser dem (SPEC-10.1.1); hörnen och skuggan säger ingenting, så säg med egna ord vem som är siktad på.
+En skugga är en rektangel för varje femte punkt, högst omkring 200. Kullens `menu.rs` använder alltihop.
 
 #### Ensam eller flera vid samma bord: `Rules` och `Table`
 

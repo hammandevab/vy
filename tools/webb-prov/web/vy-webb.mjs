@@ -1147,6 +1147,18 @@ export function lockRules() {
       given.then(there, there);
     },
     /**
+     * The press was let go at `ms`: a button does what it says as it is let
+     * go, and a click is one press. Within GESTURE_MS of the press it is not
+     * answered until the page has answered this too, however long that takes
+     * a slow machine; held longer than that it is as if it had never been.
+     */
+    lifted(ms, given) {
+      if (s.pressMs === null || ms < s.pressMs || ms - s.pressMs > GESTURE_MS) return;
+      s.onTheWay += 1;
+      const there = () => { s.onTheWay -= 1; };
+      given.then(there, there);
+    },
+    /**
      * The page asks for the lock at `ms`: 'ask' when the browser may be
      * asked now, or `b` of the POINTER_LOCK the page gets instead: 4 where
      * the browser has no Pointer Lock, 3 when this check refuses it (no
@@ -1389,14 +1401,29 @@ const CHORDS = ['KeyW', 'KeyT', 'KeyN'];
 
 /**
  * Which keys the web view asks the browser for (its Keyboard Lock), or null
- * for none: Escape on the whole screen the user asked it for, so that it
- * lets go of the mouse and does not leave the screen too, and the chords
- * that close a tab while the mouse is locked. Never Tab or Meta: with them
- * the browser would take the system's own way to another window.
+ * for none: on the whole screen Escape, so that it lets go of the mouse and
+ * does not leave the screen too, and the chords that close a tab or open
+ * another, whether the mouse is locked or not: a player presses them in the
+ * game's own menu too. Held down Escape leaves the screen all the same.
+ * Never Tab or Meta: with them the browser would take the system's own way
+ * to another window. While the row asks something the chords are the browser's.
  */
-export function keysToKeep({ whole, locked }) {
+export function keysToKeep({ whole, asking = false }) {
   if (!whole) return null;
-  return locked ? ['Escape', ...CHORDS] : ['Escape'];
+  return asking ? ['Escape'] : ['Escape', ...CHORDS];
+}
+
+/**
+ * Whether the web view goes to the whole screen by itself, on a press of
+ * the user's (SPEC-7.2.15): there, and nowhere else, a browser that lends
+ * its keys gives Ctrl+W to the game instead of closing it. As the mouse is
+ * locked by a page of the site's, not of somebody's account; and for any
+ * page on the browser's own whole screen (F11), which the user went to and
+ * which lends no keys. Not for one who has left the whole screen, nor
+ * where the browser keeps its keys: then it would change nothing.
+ */
+export function wholeWithLock({ may, lends, whole, own, left, locked, f11 }) {
+  return may && lends && !whole && !left && (f11 || (locked && own));
 }
 
 /** How far a finger goes from where it was laid to the end of the drawn stick, in CSS pixels. */

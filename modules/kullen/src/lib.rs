@@ -784,6 +784,10 @@ impl App for Page {
             }
             self.menu.start = start;
         }
+        if !self.whole {
+            // The curtain has nothing to press.
+            return false;
+        }
         if self.shows != Shows::Plays || self.done() {
             self.acts.event(&event);
             return self.chooses(event);

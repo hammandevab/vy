@@ -49,7 +49,7 @@ Mittenkolumnen är webbläsarens namn på samma sak.
 | 3D-lagret (ABI 1.1) | WebGL 2 | Litet: ritprogrammen för grafikkortet är redan skrivna i den form WebGL 2 tar |
 | Låst mus (ABI 1.2) | Pointer Lock | Inget på dator. Finns inte på iPhone och iPad |
 | Ljud (ABI 1.3) | Web Audio | Inget: samma regel om ett första tryck |
-| Tangenter med Ctrl medan musen är låst (SPEC-F.3.1) | Går inte | Ctrl+W, Ctrl+T och Ctrl+N är alltid webbläsarens. I helskärm kan Chrome och Edge låsa fler tangenter |
+| Tangenter med Ctrl medan musen är låst (SPEC-F.3.1) | Går i helskärm i Chrome och Edge | I ett fönster är Ctrl+W, Ctrl+T och Ctrl+N webbläsarens. I helskärm lämnar Chrome och Edge ut dem, och dit går webbvisningen själv när ett av sajtens spel låser musen (SPEC-7.2.15) |
 | Urklipp | Finns, men frågar användaren och svarar senare | Klientens anrop svarar direkt; det går inte ihop utan vidare |
 | Sidan når sin egen server (`net`) | `fetch` | Inget mot sidans egen server. Andra servrar måste själva tillåta det, och klientens regler om vilka adresser som får nås (SPEC-9.5.3) och om att aldrig säga varifrån man kommer (SPEC-7.5.1) kan en webbsida inte hålla |
 | Sparar lite (`storage`) | IndexedDB | Safari tar bort det en sajt sparat efter sju dagar utan besök |
@@ -158,8 +158,12 @@ som ska motiveras var för sig.
 
 ## Det som inte går, eller blir sämre
 
-- **Ctrl-tangenter i ett spel.** Ctrl+W stänger fliken, vad sidan än vill. Duck på Ctrl får en
-  annan tangent i webbläsaren, eller helskärm i Chrome och Edge.
+- **Ctrl-tangenter i ett spel.** I ett fönster stänger Ctrl+W fliken, vad sidan än vill. Chrome och
+  Edge lämnar ut tangenten i helskärm, så där går webbvisningen till helskärm när ett av sajtens spel
+  låser musen (SPEC-7.2.15), och Ctrl+W är spelets. I helskärm stänger Ctrl+W inte fliken, inte heller i
+  spelets meny. Kom helskärmen med F11 gäller det från det första trycket på sidan. Den som lämnar helskärmen, med knappen eller genom
+  att hålla Escape, får vara i fönstret, också nästa gång; då frågar webbläsaren innan fliken stängs.
+  Firefox och Safari lämnar inte ut tangenten alls: där är frågan det enda skyddet.
 - **iPhone och iPad.** Safari där har ingen låst mus, så Arena går inte att spela. Sidor utan 3D
   och låst mus går. Sedan W6 ritar webbvisningen en handkontroll på en pekskärm, för sidor med
   ABI 1.9 eller senare; det är inte prövat på en riktig iPhone.

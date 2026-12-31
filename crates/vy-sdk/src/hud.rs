@@ -1,7 +1,7 @@
 //! What lies over a game's picture while one plays: gauges for life and
 //! breath, the keys and what they do, and a soft dark behind words that are
 //! to be read against anything. All of it is drawn with rectangles and text,
-//! so it costs a few operations and looks the same everywhere.
+//! so it looks the same everywhere: a gauge is a handful of operations, a shade one for every five pixels.
 //!
 //! ```
 //! use vy_sdk::hud::Gauge;
@@ -49,7 +49,11 @@ impl Gauge {
         } else {
             0.0
         };
-        let dt = dt.clamp(0.0, 0.25);
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.25)
+        } else {
+            0.0
+        };
         if !self.begun {
             (self.is, self.trail, self.begun) = (to, to, true);
             return;
@@ -106,9 +110,19 @@ impl Gauge {
                 f.rect(top, 0.5 * top.h, Color::rgba(0xFF, 0xFF, 0xFF, 0x3C))?;
             }
         }
-        let said = alloc::format!("{name}: {} procent", (100.0 * self.is + 0.5) as i32);
+        let said = alloc::format!("{name}: {} procent", percent(self.is));
         f.sem.node(Role::Progress, r, &said)?;
         Ok(())
+    }
+}
+
+/// Whole hundredths: what there is a little of is never said to be nothing.
+fn percent(share: f32) -> i32 {
+    let whole = (100.0 * share + 0.5) as i32;
+    if share > 0.0 {
+        whole.max(1)
+    } else {
+        0
     }
 }
 
@@ -137,6 +151,7 @@ pub fn shade(f: &mut Frame, r: Rect, from: Side, ink: Color, dpr: f32) -> Result
     let step = crate::math::floor(STEP.max(long / 200.0) * dpr + 0.5).max(1.0) / dpr;
     let mut at = 0.0;
     while at < long {
+        let step = step.min(long - at);
         // Gone softly: it is thinnest long before it ends.
         let u = 1.0 - (at + 0.5 * step) / long;
         let much = most * u * u * (1.5 - 0.5 * u);

@@ -296,7 +296,7 @@ impl Page {
         let share = self.share().clamp(0.02, 1.0);
         f.rect(Rect::new(bar.x, bar.y, share * wide, bar.h), 1.5, GOLD)?;
         self.middle(f, bar.bottom() + 16.0, m.small, words::LOADS, Role::Text)?;
-        let said = format!("{}: {} procent", words::LOADS, (100.0 * share) as i32);
+        let said = format!("{} procent", (100.0 * share) as i32);
         f.sem.node(Role::Progress, bar, &said)?;
         Ok(())
     }
@@ -429,7 +429,7 @@ impl Page {
             let line = format!("Bästa tid {}:{:02}", best / 60, best % 60);
             y += self.says_at(f, left, across.1, y, &line)? + 6.0;
         }
-        if !low {
+        if self.tells_keys() {
             let caps = Caps {
                 centred: !aside,
                 ..self.menu.caps
@@ -457,6 +457,12 @@ impl Page {
         Ok(size.h)
     }
 
+    /// Whether there is room for how one plays: a window that is narrow or
+    /// low is a telephone's, whose own buttons say what they do.
+    fn tells_keys(&self) -> bool {
+        self.window.width >= 720.0 && self.window.height >= 520.0
+    }
+
     /// How one plays: what the player has, and what each does.
     fn how(&self) -> Vec<(String, &'static str)> {
         let sign = |k: usize| self.acts.sign(k).map_or(String::new(), |s| s.name(&KEYS));
@@ -472,7 +478,10 @@ impl Page {
             ]
         };
         all.extend([HEW, HEAVY, BLOCK, ROLL].map(|k| (sign(k), words::ACTS[k])));
-        all.push((format!("Håll {}", sign(ROLL)), words::RUSH));
+        let roll = sign(ROLL);
+        if !roll.is_empty() {
+            all.push((format!("Håll {roll}"), words::RUSH));
+        }
         all.extend([LEAP, LOCK].map(|k| (sign(k), words::ACTS[k])));
         all.retain(|(key, _)| !key.is_empty());
         all
@@ -555,7 +564,7 @@ impl Page {
             let code = format!("Rummets kod: {}", self.table.code());
             y += self.middle(f, y, self.menu.middle, &code, Role::Text)? + 4.0;
         }
-        if h > 520.0 {
+        if self.tells_keys() {
             let (mid, most) = self.across();
             let room = Rect::new(mid - 0.5 * most, y + 14.0, most, 0.0);
             hud::keys(f, room, &self.menu.caps, &self.how(), true)?;
@@ -617,8 +626,14 @@ impl Page {
             };
             let wide = (900.0 / far.max(4.0)).clamp(64.0, 150.0);
             let r = Rect::new(x - 0.5 * wide, y.max(56.0), wide, 6.0);
-            gauge.draw(f, r, HEART, words::GUARD)?;
             let open = g.does == Does::Reels || g.poise.shaken > 0.0;
+            let name = match (on_it, open) {
+                (true, true) => words::GUARD_AIMED_OPEN,
+                (true, false) => words::GUARD_AIMED,
+                (false, true) => words::GUARD_OPEN,
+                (false, false) => words::GUARD,
+            };
+            gauge.draw(f, r, HEART, name)?;
             let share = if open {
                 1.0
             } else {
@@ -677,7 +692,7 @@ impl Page {
             )?;
         }
         // One's life and breath, above to the left: a phone's stick lies below.
-        let small = w < 560.0;
+        let small = w < 720.0;
         let (x, y) = if small { (46.0, 20.0) } else { (62.0, 26.0) };
         let all = (0.25 * w).clamp(130.0, 290.0);
         let sign = if small { 13.0 } else { 18.0 };
@@ -686,9 +701,13 @@ impl Page {
         let [life, breath] = &self.menu.bars;
         life.draw(f, Rect::new(x, y, all, 10.0), HEART, words::LIFE)?;
         // Spent it is dull until it comes back.
-        let air = if own.winded > 0.0 { SPENT } else { AIR };
+        let (air, name) = if own.winded > 0.0 {
+            (SPENT, words::WINDED)
+        } else {
+            (AIR, words::BREATH)
+        };
         let r = Rect::new(x, y + 16.0, 0.74 * all, 5.0);
-        breath.draw(f, r, air, words::BREATH)?;
+        breath.draw(f, r, air, name)?;
         // Those who are left, above in the middle.
         let line = if self.lies() {
             words::FELL.into()
@@ -702,19 +721,20 @@ impl Page {
             words::TO_FIRE.into()
         };
         let mid = 0.5 * w;
-        // Beside the life where the window is narrow.
-        let mut y = if small { 52.0 } else { 16.0 };
+        // Under what a client writes over the page on the whole screen
+        // (SPEC-7.2.15), and under the life where the window is narrow.
+        let mut y = if small { 74.0 } else { 34.0 };
         if rules.lit == 0 && rules.left() > 0 && !self.lies() {
-            // One sign for each: those who are left burn.
-            let first = mid - 13.0 * (GUARDS as f32 - 1.0);
+            // Those who are left, under one's own life: a sign for each, and
+            // those who still stand burn.
+            let (x, y) = (r.x + 6.0, r.bottom() + 17.0);
             for k in 0..GUARDS {
-                let at = (first + 26.0 * k as f32, y + 11.0);
                 let left = k < rules.left();
-                lozenge(f, at, 7.0, if left { GOLD } else { EMPTY }, left)?;
+                let ink = if left { GOLD } else { EMPTY };
+                lozenge(f, (x + 20.0 * k as f32, y), 5.5, ink, left)?;
             }
-            let all = Rect::new(first - 9.0, y, 26.0 * GUARDS as f32, 22.0);
+            let all = Rect::new(r.x, y - 8.0, 20.0 * GUARDS as f32, 16.0);
             f.sem.node(Role::Text, all, &line)?;
-            y += 28.0;
         } else if !line.is_empty() {
             y += hud::band(f, (mid, self.plate_wide()), y, self.menu.small, &line)? + 6.0;
         }
@@ -724,7 +744,7 @@ impl Page {
         }
         // To one who has not come far yet: how one plays. A phone's own
         // buttons say what they do.
-        if rules.time() < TELLS && self.home.lit == 0 && h >= 520.0 {
+        if rules.time() < TELLS && self.home.lit == 0 && self.tells_keys() {
             let most = (w - 48.0).clamp(80.0, 980.0);
             let (caps, how) = (&self.menu.caps, self.how());
             let mut room = Rect::new(mid - 0.5 * most, 0.0, most, 0.0);

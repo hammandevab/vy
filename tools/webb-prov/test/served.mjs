@@ -507,6 +507,9 @@ export async function servedViewer({ send, evaluate }) {
     // The page's name is 80 wide letters, the most a manifest has (SPEC-8.1.1),
     // so that the row's words about the lock are tried against it.
     await open('/webb/las');
+    // These look at the row above a page in its window (SPEC-7.2.15 has its own test below).
+    await evaluate("localStorage.setItem('vy-window:las', '1')");
+    await open('/webb/las');
     const lockState = () => evaluate(`(() => {
       const c = document.getElementById('vy');
       const b = document.getElementById('vy-sound');
@@ -651,11 +654,18 @@ export async function servedViewer({ send, evaluate }) {
       `leaving is asked about first: before the lock ${leaveUnlocked}, under it ${leaveLocked}, after Escape ${leaveFree}`);
     // The next Escape is the page's: a key that is held is not held for ever.
     await key('Escape', 'Escape', 27, 'rawKeyDown');
-    await sleep(200);
-    const nextDown = (await lockBars())[7];
+    // Until the page has drawn it: a slow machine takes more than a moment.
+    const lastKey = async (want) => {
+      let got = null;
+      for (let i = 0; i < 25 && got !== want; i += 1) {
+        await sleep(200);
+        got = (await lockBars())[7];
+      }
+      return got;
+    };
+    const nextDown = await lastKey(41);
     await key('Escape', 'Escape', 27, 'keyUp');
-    await sleep(200);
-    const nextUp = (await lockBars())[7];
+    const nextUp = await lastKey(341);
     check(nextDown === 41 && nextUp === 341, `the next Escape reached the page: ${nextDown} and its release ${nextUp} (41 and 341)`);
     // The mark goes 1.5 s after the last sound ends (two seconds each).
     let gone = await lockState();
@@ -730,7 +740,7 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(600);
     const wide3 = await screenNow();
     check(wide3.locked && wide3.bar === 'flex' && !wide3.corner && wide3.whole && wide3.page
-      && wide3.words === `${new URL(here).host}: Musen är låst. Escape släpper den.` && ['vy-status', 'vy-status,vy-sound'].includes(wide3.seen),
+      && wide3.words === `${new URL(here).host}: Musen är låst. Escape släpper den. Håll den nere för att lämna helskärmen.` && ['vy-status', 'vy-status,vy-sound'].includes(wide3.seen),
       `the lock there: "${wide3.words}", whole ${wide3.whole}, and beside it only the sound's mark: ${wide3.seen}`);
     await key('Escape', 'Escape', 27, 'rawKeyDown');
     await key('Escape', 'Escape', 27, 'keyUp');
@@ -742,6 +752,45 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(500);
     const wide5 = await screenNow();
     check(!wide5.full && wide5.said === '' && wide5.bar === 'flex' && !wide5.corner, `and back: the row ${wide5.bar}, the corner ${wide5.corner}`);
+
+    // A game of the site's goes there by itself with the mouse, so that
+    // Ctrl+W is the game's (SPEC-7.2.15), and not once the user has left it.
+    const locksIn = async () => {
+      // Not from under the lock: the browser would ask first, and wait.
+      await evaluate('document.exitPointerLock()');
+      await sleep(300);
+      await open('/webb/las');
+      await key('KeyA', 'a', 65, 'rawKeyDown');
+      await key('KeyA', 'a', 65, 'keyUp');
+      await sleep(900);
+      return screenNow();
+    };
+    const stays = await locksIn();
+    check(stays.locked && !stays.full, `a user who has left the whole screen plays in the window: locked ${stays.locked}, whole ${stays.full}`);
+    await evaluate("localStorage.removeItem('vy-window:las')");
+    const goes = await locksIn();
+    check(goes.locked && goes.full, `and else the game takes it with the mouse: locked ${goes.locked}, whole ${goes.full}`);
+    // The browser leaves it for its own question: no wish of the user's.
+    const asked = await asksToLeave();
+    await evaluate('document.exitFullscreen()');
+    await sleep(700);
+    check(asked && await evaluate("localStorage.getItem('vy-window:las')") === null, 'the browser leaving it for its question is not remembered');
+    await locksIn();
+    await evaluate('document.fullscreenElement && document.exitFullscreen()');
+    await sleep(700);
+    check(await evaluate("localStorage.getItem('vy-window:las')") === '1', 'the user leaving it is remembered');
+    // A Ctrl in a page that has had the mouse is a player's, though the page
+    // has let go of it: asked about first, and not once it is up (SPEC-7.2.4).
+    await locksIn();
+    await key('Escape', 'Escape', 27, 'rawKeyDown');
+    await key('Escape', 'Escape', 27, 'keyUp');
+    await sleep(300);
+    const without = await asksToLeave();
+    await key('ControlLeft', 'Control', 17, 'rawKeyDown');
+    const withCtrl = await asksToLeave();
+    await key('ControlLeft', 'Control', 17, 'keyUp');
+    const upAgain = await asksToLeave();
+    check(!without && withCtrl && !upAgain, `a Ctrl after the lock: leaving asks ${withCtrl}, and without it ${without} and ${upAgain}`);
 
     // ---- W3: the 3D layer with WebGL 2 ------------------------------------------------
     const w3 = Date.now();
@@ -943,8 +992,12 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(300);
     const mouseRow = (await state()).status;
     c6 = await canvas();
-    check(t6.pad === '' && t6.lock && t6.bar === 'flex' && mouseRow.startsWith('Musen är låst') && eventBars(c6.px, c6.w)[6] === 11,
-      `and its next press: the pad "${t6.pad}", the browser's lock ${t6.lock}, the row ${t6.bar}: "${mouseRow}"`);
+    // With the browser's lock it is a computer's, on the whole screen (SPEC-7.2.15).
+    const mouseWhole = await evaluate('document.fullscreenElement !== null');
+    check(t6.pad === '' && t6.lock && mouseWhole && t6.bar === 'flex' && mouseRow.includes('Musen är låst') && eventBars(c6.px, c6.w)[6] === 11,
+      `and its next press: the pad "${t6.pad}", the browser's lock ${t6.lock}, whole ${mouseWhole}, the row ${t6.bar}: "${mouseRow}"`);
+    await evaluate('document.exitFullscreen()');
+    await sleep(500);
     await evaluate('document.exitPointerLock()');
     await sleep(300);
     // A page that asked for it is told where the finger was (SPEC-7.2.10),

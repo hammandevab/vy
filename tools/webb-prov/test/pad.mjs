@@ -7,7 +7,7 @@
 
 import {
   PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, padParts, signSize, touchPad, finePixels, ARMED_MS, STICK_REACH,
-  idRules, FINGER_AWAY, YES_AFTER_MS, chordOf, keysToKeep,
+  idRules, FINGER_AWAY, YES_AFTER_MS, chordOf, keysToKeep, wholeWithLock,
 } from '../web/vy-webb.mjs';
 
 const tests = [];
@@ -370,12 +370,25 @@ test('SPEC-A.2.2: a second mouse button is pressed and let go though the browser
   same([chordOf({ button: -1, buttons: 3 }), chordOf({ button: 9, buttons: 3 })], [null, null], 'a move, and a button no page is given');
 });
 
-test('SPEC-7.2.15: Escape is the web view\'s on the whole screen alone, and never the way to another window', () => {
-  same(keysToKeep({ whole: false, locked: true }), null, 'in a window');
-  same(keysToKeep({ whole: true, locked: false }), ['Escape'], 'without the lock Ctrl+W closes the tab');
-  const all = keysToKeep({ whole: true, locked: true });
-  assert(all.includes('Escape') && all.includes('KeyW'), `under the lock: ${all}`);
+test('SPEC-7.2.15: on the whole screen Escape and Ctrl+W are the web view\'s, and never the way to another window', () => {
+  same(keysToKeep({ whole: false }), null, 'in a window');
+  same(keysToKeep({ whole: true, asking: true }), ['Escape'], 'while the row asks, the chords are the browser\'s');
+  const all = keysToKeep({ whole: true });
+  assert(all.includes('Escape') && all.includes('KeyW'), `with the mouse locked or not: ${all}`);
   assert(!all.some((k) => /Tab|Meta|OS|Alt|F\d/.test(k)), `the system's own ways stay: ${all}`);
+});
+
+test('SPEC-7.2.15: a page takes the whole screen on a press, where that gives it Ctrl+W', () => {
+  const chrome = { may: true, lends: true, whole: false, own: true, left: false, locked: true, f11: false };
+  same(wholeWithLock(chrome), true, 'a game of the site\'s with the mouse, in a browser that lends its keys');
+  same(wholeWithLock({ ...chrome, locked: false }), false, 'without the mouse');
+  same(wholeWithLock({ ...chrome, whole: true }), false, 'there already');
+  same(wholeWithLock({ ...chrome, left: true }), false, 'the user has left it');
+  same(wholeWithLock({ ...chrome, lends: false }), false, 'a browser that keeps its keys');
+  same(wholeWithLock({ ...chrome, may: false }), false, 'a browser with no whole screen for a page');
+  same(wholeWithLock({ ...chrome, own: false }), false, 'a page of somebody\'s account');
+  same(wholeWithLock({ ...chrome, own: false, locked: false, f11: true }), true, 'any page, where the user is on the whole screen by F11');
+  same(wholeWithLock({ ...chrome, f11: true, left: true }), false, 'and has left it there');
 });
 
 for (const { title, fn } of tests) {

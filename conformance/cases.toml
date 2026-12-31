@@ -9486,7 +9486,7 @@ module = "kullen"
 width = 844
 height = 390
 scale = 2
-frames = 200
+frames = 250
 semantic = "kullen-start"
 resources = [
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
@@ -9551,7 +9551,7 @@ module = "kullen"
 width = 1280
 height = 800
 scale = 1
-frames = 330
+frames = 380
 semantic = "kullen"
 resources = [
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
@@ -9610,8 +9610,8 @@ resources = [
   {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
 ]
 events = [
-  {kind = "pointer_down", x = 238, y = 441, after_frames = 190},
-  {kind = "pointer_up", x = 238, y = 441, after_frames = 2},
+  {kind = "pointer_down", x = 238, y = 424, after_frames = 240},
+  {kind = "pointer_up", x = 238, y = 424, after_frames = 2},
   {kind = "key_down", code = 26, after_frames = 10},
 ]
 
