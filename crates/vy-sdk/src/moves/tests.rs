@@ -8,9 +8,9 @@ use vy_rules::fight::{Ask, Blow, GUARDS, HEAVY, HEWS, LEAPS as LEAP, ROLLS, RUSH
 
 const DT: f32 = 1.0 / 60.0;
 const STEPS: Steps = Steps {
-    walk: [1.371, 1.2],
-    run: [3.817, 0.733],
-    rush: [4.318, 0.6],
+    walk: [1.483, 1.2],
+    run: [4.152, 0.733],
+    rush: [4.529, 0.6],
 };
 
 fn hero() -> &'static [u8] {
@@ -214,4 +214,38 @@ fn one_who_is_hit_goes_the_way_of_the_blow_and_comes_back() {
     }
     let back = sub(p.at("Head"), stood);
     assert!((back[2] - p.b.at[1]).abs() < 0.05, "{back:?}");
+}
+
+/// Now and then he blinks, quickly, and sees the rest of the time; and the
+/// eyes of one who lies are shut.
+#[test]
+fn he_blinks_now_and_then() {
+    let shut: Vec<f32> = (0..60 * 60).map(|k| blink(k as f32 * DT)).collect();
+    let part = shut.iter().filter(|v| **v > 0.0).count() as f32 / shut.len() as f32;
+    assert!(
+        (0.02..0.12).contains(&part),
+        "his eyes are shut {part} of the time"
+    );
+    assert!(shut.iter().any(|v| *v > 0.95), "he shuts them all the way");
+
+    let lids = |p: &Play| {
+        let n = p.fig.asset().node("lock").expect("a joint for the lids");
+        let z = p.fig.asset().nodes[n].name;
+        let (o, a) = (p.fig.point(z, [0.0; 3]), p.fig.point(z, [0.0, 0.0, 1.0]));
+        let head = |v: V3| p.fig.point("Head", v);
+        let up = sub(head([0.0, 1.0, 0.0]), head([0.0; 3]));
+        crate::space::dot(sub(a, o), up)
+    };
+    let mut p = Play::new();
+    p.step(&Ask::default());
+    let sees = lids(&p);
+    for _ in 0..80 {
+        p.step(&Ask::default());
+        assert!(lids(&p) < sees + 0.02, "they never turn up into his brow");
+    }
+    let least = (0..20).fold(1.0f32, |m, _| {
+        p.step(&Ask::default());
+        m.min(lids(&p))
+    });
+    assert!(least < sees - 0.3, "they come down: {least} from {sees}");
 }

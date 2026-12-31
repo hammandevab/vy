@@ -12,7 +12,7 @@ use rules::hill::height;
 use rules::{far, Does, World, GUARDS, GUARD_HEW, HURTS, SEATS, SWORD};
 use vy_sdk::beat::Beat;
 use vy_sdk::fight::Does as Fights;
-use vy_sdk::figure::{Figure, Things};
+use vy_sdk::figure::{Body, Figure, Things};
 use vy_sdk::gait::{Feet, Legs, Measure, On, Stride};
 use vy_sdk::math::{exp, sin, sqrt};
 use vy_sdk::moves::{turn as bend, Clips, Moves, Stands};
@@ -27,6 +27,11 @@ use crate::world::on;
 /// The first is over its head, and may be parried; the other goes all round.
 const GUARD_BLOWS: [(&str, [f32; 3]); 2] =
     [("Hugg", [0.0, 1.12, 2.1]), ("Hugg2", [0.0, 0.74, 1.7])];
+
+/// How far from the eye a guard is drawn in its simpler shape, and how far
+/// from the one who plays it is posed every other frame.
+const FAR: f32 = 11.0;
+const REMOTE: f32 = 15.0;
 
 /// A foot that came down in this frame: whose, and where.
 pub(crate) struct Fell {
@@ -47,6 +52,8 @@ struct One {
     moves: Option<Moves>,
     /// What is in its hand cuts through the air.
     cuts: bool,
+    /// The time it has not been posed for.
+    owed: f32,
 }
 
 /// The heroes first, then the guards.
@@ -55,6 +62,9 @@ pub(crate) struct People {
     fell: Vec<Fell>,
     /// What a hero and a guard hold.
     held: [Things<'static>; 2],
+    /// A guard far off.
+    far: Body<'static>,
+    frame: usize,
 }
 
 /// What one of them does, as the rules have it.
@@ -116,12 +126,15 @@ impl People {
                 },
                 figure,
                 cuts: false,
+                owed: 0.0,
             });
         }
         Some(People {
             all,
             fell: Vec::new(),
             held: [held("svard")?, held("slagga")?],
+            far: store.body("guard-far")?,
+            frame: 0,
         })
     }
 
@@ -129,6 +142,8 @@ impl People {
     #[inline(never)]
     pub(crate) fn pose(&mut self, w: &World, me: usize, dt: f32) -> Result<(), VyError> {
         self.fell.clear();
+        self.frame += 1;
+        let here = w.heroes[me].body.at;
         for (k, one) in self.all.iter_mut().enumerate() {
             if k < SEATS {
                 let h = &w.heroes[k];
@@ -145,6 +160,12 @@ impl People {
                 continue;
             }
             let doing = guard(&w.guards[k - SEATS]);
+            one.owed += dt;
+            if one.seen && far(here, doing.at) > REMOTE && (self.frame + k).is_multiple_of(2) {
+                one.figure.moves_to(place(on(one.at, doing.up), one.yaw));
+                continue;
+            }
+            let dt = core::mem::take(&mut one.owed);
             one.goes(&doing, dt)?;
             if let Some(foot) = one.steps(&doing, dt) {
                 self.fell.push(foot_of(k, one.at, foot));
@@ -242,7 +263,11 @@ impl People {
             if stop > 0.0 && hurt {
                 tint = tint.map(|v| (1.9 * v).min(2.0));
             }
-            one.figure.bends(f, tint)?;
+            if k >= SEATS && far(one.at, [eye[0], eye[2]]) > FAR {
+                one.figure.bends_as(f, &self.far, tint)?;
+            } else {
+                one.figure.bends(f, tint)?;
+            }
         }
         Ok(())
     }

@@ -45,6 +45,8 @@ const BORNE: f32 = 0.5;
 /// How quickly it comes round to where a blow goes, radians a second: the
 /// rules turn it at once.
 const ROUND: f32 = 30.0;
+/// How far its upper lids turn to shut its eyes, radians.
+const LID: f32 = 0.61;
 
 fn mix(a: f32, b: f32, u: f32) -> f32 {
     a + (b - a) * u
@@ -53,6 +55,22 @@ fn mix(a: f32, b: f32, u: f32) -> f32 {
 fn ease(u: f32) -> f32 {
     let u = u.clamp(0.0, 1.0);
     u * u * (3.0 - 2.0 * u)
+}
+
+/// How far shut its eyes are, 0 to 1: a blink now and then, and at times two
+/// in a row. For a figure that has a joint `lock` between its eyes, which
+/// both its upper lids hang on.
+fn blink(time: f32) -> f32 {
+    let t = time % 7.9;
+    let at = |begins: f32| {
+        let u = (t - begins) / 0.18;
+        if (0.0..1.0).contains(&u) {
+            sin(PI * u)
+        } else {
+            0.0
+        }
+    };
+    at(1.3).max(at(4.6)).max(at(4.95))
 }
 
 /// The turn `a` less whole rounds, −π to π.
@@ -534,6 +552,14 @@ impl Moves {
             if f.met[0] < 0.3 || f.met[1] < 0.2 {
                 to.rate = 90.0;
             }
+        }
+        let shut = if f.does == Does::Lies {
+            1.0
+        } else {
+            blink(time)
+        };
+        if shut > 0.0 {
+            turn(&mut to.pose, asset, "lock", LID * shut, 0.0, 0.0);
         }
         // It goes over to what it does, and is then all in it: one that was
         // always on the way there would slip with its feet and strike short.

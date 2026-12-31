@@ -107,9 +107,10 @@ pub(crate) const MID_ROWAN: ResourceId = ResourceId(40);
 pub(crate) const BROKEN_FILE: ResourceId = ResourceId(41);
 pub(crate) const STONE_TWO: ResourceId = ResourceId(42);
 pub(crate) const CRAG_TWO: ResourceId = ResourceId(43);
+pub(crate) const GUARD_FAR: ResourceId = ResourceId(44);
 
 /// The bodies, and which places need them. This game has one place.
-static WARES: [Ware; 20] = [
+static WARES: [Ware; 21] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
     Ware::file("guard", GUARD, GUARD_IMAGE, ALL),
     Ware::file("svard", SWORD, SWORD_IMAGE, ALL),
@@ -130,6 +131,7 @@ static WARES: [Ware; 20] = [
     Ware::file("mur-glugg", GAP_FILE, WALL, ALL),
     Ware::file("mur-bruten", BROKEN_FILE, WALL, ALL),
     Ware::file("fyr", BEACON_FILE, BEACON, ALL),
+    Ware::file("guard-far", GUARD_FAR, GUARD_IMAGE, ALL),
 ];
 
 /// What the player can do, and with what from the start.

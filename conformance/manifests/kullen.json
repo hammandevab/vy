@@ -50,7 +50,8 @@
     {"path": "../../modules/kullen/res/ronn-mellan.vyt", "mime": "application/octet-stream"},
     {"path": "../../modules/kullen/res/mur-bruten.vyt", "mime": "application/octet-stream"},
     {"path": "../../modules/kullen/res/block-tva.vyt", "mime": "application/octet-stream"},
-    {"path": "../../modules/kullen/res/klippa-tva.vyt", "mime": "application/octet-stream"}
+    {"path": "../../modules/kullen/res/klippa-tva.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/kullen/res/glodvakt-mellan.vyt", "mime": "application/octet-stream"}
   ],
   "fallback": "# Kullen\n\nFyren på toppen av ön har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, hugg med vänster musknapp eller E och tungt med höger eller R, skydda dig med F, rulla undan med skift, rusa med skift nere och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10. Världen ritas av grafikkortet.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/kullen"
