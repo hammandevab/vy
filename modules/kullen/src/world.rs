@@ -63,15 +63,30 @@ const SORTS: [&str; 1] = ["fyr"];
 const SQUARE: f32 = 2.6;
 const SQUARES: usize = 26;
 /// How much there is of each sort so far off, how wide and high each is then,
-/// and its form: `FADES` steps to a metre, worked out once.
-type Fade = [(f32, f32, f32, usize); LOW.len()];
+/// its form, and how much of it still has the form before: a bed goes over from
+/// one form to the next plant by plant, and not all of it in one step.
+/// `FADES` steps to a metre, worked out once.
+type Fade = [(f32, f32, f32, usize, f32); LOW.len()];
 const FADES: f32 = 5.0;
 fn fade(d: f32) -> Fade {
     LOW.map(|(first, second, gone)| {
         let left = ((gone - d) / (gone - first)).clamp(0.0, 1.0);
         let share = left * (0.06 + 0.94 * left * left);
-        let form = usize::from(d > first) + usize::from(d > second);
-        (share, 1.35 - 0.35 * share, 1.15 - 0.15 * share, form)
+        // Over from a sixth before the bound to a sixth after it.
+        let gone_over = |at: f32| ((d / at - 0.84) / 0.32).clamp(0.0, 1.0);
+        let (one, two) = (gone_over(first), gone_over(second));
+        let (form, still) = if two > 0.0 {
+            (2, 1.0 - two)
+        } else {
+            (1, 1.0 - one)
+        };
+        (
+            share,
+            1.35 - 0.35 * share,
+            1.15 - 0.15 * share,
+            form,
+            still * share,
+        )
     })
 }
 
@@ -1149,7 +1164,7 @@ impl World {
             let to = to.min(from + (share * (to - from) as f32) as usize + 1);
             for (plant, sort, turn) in self.plants.get(from..to).unwrap_or_default() {
                 let sort = usize::from(*sort) % LOW.len();
-                let (share, wide, high, form) = as_seen[sort];
+                let (share, wide, high, form, still) = as_seen[sort];
                 let up = 7.0 * (share - turn);
                 if up <= 0.0 {
                     continue;
@@ -1163,6 +1178,7 @@ impl World {
                     d * wide, e * high, g * wide, y,
                     h * wide, i * high, j * wide, z,
                 ];
+                let form = form - usize::from(*turn < still);
                 beds[FORMS * sort + form].push(Instance {
                     matrix,
                     tint: plant.tint,
