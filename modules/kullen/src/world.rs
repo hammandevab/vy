@@ -4,6 +4,7 @@
 use alloc::vec::Vec;
 use rules::hill::{self, height};
 use vy_sdk::figure::{Body, Things};
+use vy_sdk::res;
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::m3::{
     self, Air, Cut, Glass, Instance, Many, Matter, Mesh, Mirror, Model, ModelId, Relief, Sheer,
@@ -12,19 +13,16 @@ use vy_sdk::m3::{
 use vy_sdk::math::{cos, floor, sin, sqrt};
 use vy_sdk::prelude::*;
 use vy_sdk::shapes::{cuboid, grid, lathe, ring};
-use vy_sdk::sight::Sight;
-use vy_sdk::space::{chance, place, place_sized, stretch, unit, M34, TAU, V3};
+use vy_sdk::sight::{self, Sight};
+use vy_sdk::space::{chance, place, place_sized, stretch, M34, TAU, V3};
 use vy_sdk::store::Store;
 
-use crate::{BLADE, EARTH, GRASS, LEAVES, SHALLOWS};
+use crate::sky::{self, Sky};
+use crate::{
+    CLIFF, EARTH, GRASS, LOW_FILE, MARK_FILE, PLANTS, PLANTS_FILE, ROCKS_FILE, SAND, SHALLOWS, SKY_IMAGES,
+    WOOD_FILE,
+};
 
-/// How far out the ground is drawn, and in how many pieces it is built.
-const WIDE: f32 = 40.0;
-const PIECES: u32 = 16;
-const CELLS: u16 = 128;
-/// Where the sun is: low over the sea to the left of the hill, so that the
-/// grass shines through and the shadows are long.
-pub(crate) const SUN: V3 = [-0.86, 0.34, 0.30];
 /// The sea in rings from the shore out: how far out each goes, metres, and
 /// the water's colour there.
 const SEA: [(f32, V3); 6] = [
@@ -33,33 +31,28 @@ const SEA: [(f32, V3); 6] = [
     (38.0, [0.0190, 0.0540, 0.0660]),
     (70.0, [0.0170, 0.0505, 0.0630]),
     (120.0, [0.0155, 0.0475, 0.0605]),
-    (270.0, [0.0140, 0.0450, 0.0580]),
+    (600.0, [0.0140, 0.0450, 0.0580]),
 ];
-/// In how many goes the beach, the far land and the sky are built: what a
-/// frame may cost is what a player's frame may cost.
-const BEACHES: u32 = 4;
-const LANDS: u32 = ISLES.len() as u32 / 2;
-const SKIES: u32 = 8;
-const SEAS: u32 = 2;
-const ROUNDS: u32 = 1 + SEAS + BEACHES + LANDS + SKIES;
-/// How far off the sky is.
-const SKY: f32 = 285.0;
-/// How far it is between two patches of grass, and how far off they are seen.
-const APART: f32 = 0.5;
-const CLOSE: f32 = 7.0;
-const SEEN: f32 = 27.0;
-
+/// In how many goes the sea and what stands in it are built.
+const ROUNDS: u32 = 3;
+/// How much of the files of the place is handed to the client in a frame, bytes.
+const PORTION: usize = 110_000;
+/// The ground's coats in the order `mark.bin` has them: the picture of each,
+/// its colour and how it shines.
+const COATS: [(ResourceId, f32, f32); 5] = [
+    (GRASS, 1.0, 0.04),
+    (CLIFF, 1.15, 0.10),
+    (EARTH, 1.3, 0.05),
+    (EARTH, 1.3, 0.05),
+    (SAND, 1.3, 0.08),
+];
 /// A point of the rules' ground, `y` over it.
 pub(crate) fn on(p: [f32; 2], y: f32) -> V3 {
     [p[0], height(p) + y, p[1]]
 }
 
 /// The sorts of things there are a model for, by the store's names.
-const SORTS: [&str; 10] = [
-    "ek",
-    "guld",
-    "ronn",
-    "gran",
+const SORTS: [&str; 6] = [
     "block-ett",
     "block-tva",
     "mur-hel",
@@ -67,15 +60,29 @@ const SORTS: [&str; 10] = [
     "mur-bruten",
     "fyr",
 ];
-/// The grass is drawn and left out by squares, this wide and so many each way.
+/// What grows is drawn and left out by squares, this wide and so many each
+/// way: `skriv` in `smide/kullen.py` has the same numbers.
 const SQUARE: f32 = 2.6;
 const SQUARES: usize = 26;
-
-/// Which square a place is in.
-fn square(p: [f32; 2]) -> usize {
-    let along = |v: f32| (v / SQUARE + 0.5 * SQUARES as f32).clamp(0.0, SQUARES as f32 - 1.0);
-    along(p[1]) as usize * SQUARES + along(p[0]) as usize
-}
+/// What is low and grows or lies on the ground, in the order of `orter.bin`:
+/// to how far off it has its first form and its second, and where the last
+/// of it is gone, metres; and whether it is in the picture that sways.
+const LOW: [(f32, f32, f32); 11] = [
+    (6.5, 16.0, 44.0),
+    (7.5, 18.0, 50.0),
+    (6.0, 15.0, 46.0),
+    (8.0, 20.0, 50.0),
+    (8.0, 20.0, 42.0),
+    (6.0, 16.0, 42.0),
+    (6.0, 14.0, 34.0),
+    (6.0, 13.0, 26.0),
+    (5.0, 11.0, 24.0),
+    (5.0, 9.0, 15.0),
+    (6.0, 12.0, 22.0),
+];
+const FORMS: usize = 3;
+/// How many of one sort go in one part of the list.
+const BED: usize = 1000;
 
 /// The marks on the ground, [`World::mark`].
 pub(crate) const FAN: usize = 0;
@@ -85,18 +92,43 @@ pub(crate) const RING: usize = 2;
 /// A piece of wall: how long it is, how high, and which stand in each wall,
 /// from the end that stands to the one that has fallen.
 const PIECE: V3 = [1.8, 2.92, 0.7];
-const PIECED: [&[usize]; 3] = [&[6, 7, 6, 8], &[7, 8], &[6, 8]];
+const PIECED: [&[usize]; 3] = [&[2, 3, 2, 4], &[3, 4], &[2, 4]];
 
-/// The trees' coarser ones, and from how far off they do.
-const FAR: [&str; 4] = ["ek-mellan", "guld-mellan", "ronn-mellan", "gran-mellan"];
-const COARSE: f32 = 10.0;
+/// The plain forms of the first of them.
+const PLAIN: [&str; 2] = ["block-ett-liten", "block-tva-liten"];
+
+/// The sorts of trees in the order of `trad.bin`, and which the rules' trees
+/// are of.
+const OAK: usize = 0;
+const BIRCH: usize = 1;
+const ROWAN: usize = 2;
+const PINE: usize = 3;
+const FIR: usize = 4;
+const WOODS: [ResourceId; 5] = [
+    crate::OAK,
+    crate::GOLD,
+    crate::ROWAN,
+    crate::PINE,
+    crate::FIR,
+];
+const TREES: [usize; hill::TREES.len()] = [
+    OAK, ROWAN, BIRCH, BIRCH, BIRCH, PINE, PINE, OAK, ROWAN, PINE, FIR, FIR, FIR, OAK, BIRCH, BIRCH,
+];
+/// From how far off a tree has its plain form.
+const COARSE: f32 = 30.0;
+
+/// What a thing is drawn with: a body of the store, or a tree of the wood by
+/// its place there, and its colour.
+enum Drawn {
+    /// The whole body, its plain form, and from how far off it has that.
+    Body(Things<'static>, Option<Things<'static>>, f32),
+    Tree(usize, M34, V3),
+}
 
 /// Something that stands on the hill, and that may stand in the way: what it
 /// is drawn with, and the plain form the eye's way is tried against.
 struct Thing {
-    drawn: Things<'static>,
-    /// A coarser one for when it is a way off.
-    far: Option<Things<'static>>,
+    drawn: Drawn,
     at: V3,
     /// Which plain form, and where.
     form: Option<(usize, M34)>,
@@ -109,42 +141,149 @@ struct Thing {
 
 #[derive(Default)]
 pub(crate) struct World {
-    ground: Vec<ModelId>,
-    sky: Vec<ModelId>,
-    /// The sun's own face, the land on the other side of the water, and the
-    /// water in its rings ([`SEA`]).
-    sun: Option<ModelId>,
-    isles: Vec<ModelId>,
+    /// What is still to be handed over of the file that is open: its bytes,
+    /// and where each model lies in it; and how many files are done.
+    open: Option<(Vec<u8>, Vec<(usize, usize, usize)>)>,
+    opened: usize,
+    opening: Opening,
+    /// The ground, a square of a coat at a time, and the ball round each.
+    ground: Vec<(usize, ModelId, (V3, f32))>,
+    sky: Sky,
+    /// The water in its rings ([`SEA`]).
     sea: Vec<ModelId>,
     shallow: Option<ModelId>,
-    path: Option<ModelId>,
-    beach: Vec<ModelId>,
-    leaves: Option<ModelId>,
     /// The plain forms: a tree, a stone, and a wall a metre each way.
     forms: Vec<Shape>,
     things: Vec<Thing>,
-    /// The grass, a square of the hill at a time ([`square`]).
-    patches: Vec<Vec<Instance>>,
-    grass: [Option<ModelId>; 2],
+    /// Stones that only are seen: small ones, and those in the steep places.
+    rocks: Vec<Things<'static>>,
+    /// What grows, a square of the hill after the other, with its sort and
+    /// its turn when only a share of them is seen; where each square begins.
+    plants: Vec<(Instance, u8, f32)>,
+    squares: Vec<usize>,
+    /// The file it is read from, and how many of it are read.
+    sown: Option<(Vec<u8>, usize)>,
+    /// Its forms, three of each sort.
+    low: Vec<ModelId>,
+    /// The trees' forms: for each sort two trees, each near and far off.
+    wood: Vec<(ModelId, (V3, f32))>,
     /// On the ground: a fan as wide as a guard's blow, its edge, and a ring.
     marks: [Option<ModelId>; 3],
     built: u32,
 }
 
 /// How many frames it takes.
-pub(crate) const STEPS: u32 = PIECES + 5 + ROUNDS + PARTS + STAND;
-/// In how many goes the grass is sown.
-const PARTS: u32 = 9;
+pub(crate) const STEPS: u32 = 4 + ROUNDS + STAND + sky::STEPS as u32;
+/// How much of what grows is read in a frame.
+const SOWS: usize = 2400;
 /// How many things the rules have: one a frame, since each goes through its
 /// model to find how far it reaches.
 const STAND: u32 = (hill::TREES.len() + hill::STONES.len() + hill::WALLS.len()) as u32 + 1;
 
-fn upload(m: &Model) -> Result<ModelId, VyError> {
-    m3::upload(&m.to_bytes())
+/// Where each model lies in a file of many (`packa` in `smide/plats.py`): a
+/// number for how many coats or sorts, one for how many models each has, one
+/// for how long each is, and then the models. Which coat, from, and to.
+fn packed(bytes: &[u8]) -> Vec<(usize, usize, usize)> {
+    let word = |k: usize| {
+        let b = bytes.get(4 * k..4 * k + 4).and_then(|b| b.first_chunk::<4>());
+        b.map_or(0, |b| u32::from_le_bytes(*b) as usize)
+    };
+    let coats = word(0).min(64);
+    let all: usize = (1..=coats).map(word).sum();
+    let (mut at, mut k) = (4 * (1 + coats + all), 1 + coats);
+    let mut found = Vec::with_capacity(all);
+    for coat in 0..coats {
+        for _ in 0..word(1 + coat) {
+            found.push((coat, at, at + word(k)));
+            (at, k) = (at + word(k), k + 1);
+        }
+    }
+    found
 }
 
-fn rgb(c: V3) -> [u8; 3] {
-    c.map(|v| v.clamp(0.0, 255.0) as u8)
+/// How many corners are opened in a frame.
+const CORNERS: usize = 9_000;
+
+/// A model out of such a file on its way to the client. In the file a corner
+/// is sixteen bytes (`modell` in `smide/plats.py`): where it is and its place
+/// in the picture as shares of a box, its normal folded into two bytes, and
+/// its colour. The client takes thirty-six (SPEC-D.5.1).
+#[derive(Default)]
+struct Opening {
+    out: Vec<u8>,
+    done: usize,
+}
+
+impl Opening {
+    /// Some more of the model `b`; the model and the ball round it when all
+    /// of it is over.
+    fn goes_on(&mut self, b: &[u8]) -> Result<Option<(ModelId, (V3, f32))>, VyError> {
+        const HEAD: usize = 48;
+        const TIGHT: usize = 16;
+        let (Some(counts), Some(head)) = (b.get(..8), b.get(8..HEAD)) else {
+            return Err(VyError::Resource);
+        };
+        let n = u32::from_le_bytes([counts[0], counts[1], counts[2], counts[3]]) as usize;
+        let turns = u32::from_le_bytes([counts[4], counts[5], counts[6], counts[7]]) as usize;
+        let mut h = [0.0f32; 10];
+        for (v, w) in h.iter_mut().zip(head.chunks_exact(4)) {
+            *v = f32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        }
+        let end = HEAD + TIGHT * n;
+        let (Some(corners), Some(order)) = (b.get(HEAD..end), b.get(end..end + 2 * turns)) else {
+            return Err(VyError::Resource);
+        };
+        if self.done == 0 {
+            self.out = Vec::with_capacity(8 + 36 * n + 2 * turns);
+            self.out.extend_from_slice(counts);
+        }
+        let k = 1.0 / 65_535.0;
+        let (wide, high) = (
+            [k * h[3], k * h[4], k * h[5]],
+            [k * h[8], k * h[9]],
+        );
+        let to = (self.done + CORNERS).min(n);
+        for c in corners[TIGHT * self.done..TIGHT * to].chunks_exact(TIGHT) {
+            let word = |a: u8, b: u8| f32::from(u16::from_le_bytes([a, b]));
+            let (x, z) = (f32::from(c[10] as i8), f32::from(c[11] as i8));
+            let y = 127.0 - x.abs() - z.abs();
+            let under = (-y).max(0.0);
+            let back = |v: f32| if v >= 0.0 { v - under } else { v + under };
+            let (x, z) = (back(x), back(z));
+            let l = 1.0 / sqrt(x * x + y * y + z * z).max(1.0e-6);
+            let v = [
+                h[0] + wide[0] * word(c[0], c[1]),
+                h[1] + wide[1] * word(c[2], c[3]),
+                h[2] + wide[2] * word(c[4], c[5]),
+                x * l,
+                y * l,
+                z * l,
+                h[6] + high[0] * word(c[6], c[7]),
+                h[7] + high[1] * word(c[8], c[9]),
+            ];
+            let mut corner = [[0u8; 4]; 9];
+            for (to, v) in corner.iter_mut().zip(v) {
+                *to = v.to_le_bytes();
+            }
+            corner[8] = [c[12], c[13], c[14], 0];
+            self.out.extend_from_slice(corner.as_flattened());
+        }
+        self.done = to;
+        if to < n {
+            return Ok(None);
+        }
+        self.out.extend_from_slice(order);
+        let id = m3::upload(&self.out)?;
+        *self = Opening::default();
+        let half = [0.5 * h[3], 0.5 * h[4], 0.5 * h[5]];
+        let mid = [h[0] + half[0], h[1] + half[1], h[2] + half[2]];
+        let r = sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
+        Ok(Some((id, (mid, r))))
+    }
+}
+
+fn upload(m: &Model) -> Result<ModelId, VyError> {
+    m3::upload(&m.to_bytes())
 }
 
 /// Even noise, 0 to 1.
@@ -166,49 +305,8 @@ fn beside(p: V3, a: V3, b: V3) -> f32 {
     long([a[0] + u * dx - p[0], a[2] + u * dz - p[2]])
 }
 
-/// How far `p` is from the path.
-fn from_path(p: [f32; 2]) -> f32 {
-    let mut best = f32::MAX;
-    for w in hill::PATH.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-        let u = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz);
-        let u = u.clamp(0.0, 1.0);
-        let (x, z) = (a[0] + u * dx - p[0], a[1] + u * dz - p[1]);
-        best = best.min(x * x + z * z);
-    }
-    sqrt(best)
-}
-
 fn long(p: [f32; 2]) -> f32 {
     sqrt(p[0] * p[0] + p[1] * p[1])
-}
-
-/// Which way is up from the ground at `p`.
-fn slope(p: [f32; 2]) -> V3 {
-    let e = 0.35;
-    let y = |x: f32, z: f32| height([p[0] + x, p[1] + z]);
-    unit([
-        (y(-e, 0.0) - y(e, 0.0)) / (2.0 * e),
-        1.0,
-        (y(0.0, -e) - y(0.0, e)) / (2.0 * e),
-    ])
-}
-
-/// Whether a tree of the rules is a fir: those by the edge are.
-fn is_fir(at: [f32; 2]) -> bool {
-    long(at) > 20.5
-}
-
-/// The ground's tone: greener and drier in turns, dark under the firs.
-fn tone(p: [f32; 2]) -> V3 {
-    let dry = noise(0.13 * p[0], 0.13 * p[1], 3) * 0.7 + noise(0.6 * p[0], 0.6 * p[1], 4) * 0.3;
-    let k = 0.84 + 0.3 * noise(0.31 * p[0], 0.31 * p[1], 5);
-    [
-        (186.0 + 66.0 * dry) * k,
-        (206.0 + 14.0 * dry) * k,
-        (190.0 - 20.0 * dry) * k,
-    ]
 }
 
 /// The shore at the turn `a` (0 at +z, towards +x), `o` metres out of it.
@@ -216,34 +314,6 @@ fn off_shore(a: f32, o: f32) -> [f32; 2] {
     let d = [sin(a), cos(a)];
     let r = hill::shore(d) + o;
     d.map(|v| v * r)
-}
-
-/// The sand round the island: dry by the grass, wet where the sea has been.
-fn beach(part: u32) -> Model {
-    let mut m = Model::new();
-    const ROUND: u16 = 200;
-    let rows = ROUND / BEACHES as u16;
-    grid(&mut m, 10, rows, |u, v| {
-        let v = (part as f32 + v) / BEACHES as f32;
-        // Wide here and narrow there.
-        let a = TAU * v;
-        let d = [sin(a), cos(a)];
-        let wide = 3.1 + 1.5 * noise(3.0 * d[0] + 9.0, 3.0 * d[1] + 9.0, 12);
-        let o = -wide + (wide + 3.0) * u;
-        let p = off_shore(a, o);
-        let wet = ((o + 0.75) / 0.6).clamp(0.0, 1.0);
-        let k = 0.86 + 0.24 * noise(0.7 * p[0], 0.7 * p[1], 13);
-        let sand = [255.0, 232.0, 196.0].map(|v: f32| v * k * (1.0 - 0.45 * wet));
-        // One that is laid on the ground, and not in it.
-        let up = 1.2 * LAID;
-        (
-            [p[0], height(p) + up, p[1]],
-            slope(p),
-            [0.96 * u, 62.0 * v],
-            rgb(sand),
-        )
-    });
-    m
 }
 
 /// How far out the `k`th ring of the sea goes at the turn `a`: none of them
@@ -297,283 +367,6 @@ fn shallow() -> Model {
     m
 }
 
-/// What the sky is in the direction `d`: an evening that has just begun.
-fn heaven(d: V3) -> V3 {
-    let mix = |a: V3, b: V3, u: f32| {
-        let u = u.clamp(0.0, 1.0);
-        let u = u * u * (3.0 - 2.0 * u);
-        [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * u)
-    };
-    let s = unit(SUN);
-    let near = (d[0] * s[0] + d[1] * s[1] + d[2] * s[2]).max(0.0);
-    // Warm on the sun's side, and violet on the other.
-    let side = 0.5 + 0.5 * (d[0] * s[0] + d[2] * s[2]) / long([s[0], s[2]]);
-    let low = mix([186.0, 138.0, 158.0], [255.0, 172.0, 96.0], side);
-    let middle = mix([112.0, 112.0, 166.0], [214.0, 142.0, 128.0], side);
-    let mut c = mix(low, middle, d[1] / 0.22);
-    c = mix(c, [72.0, 98.0, 160.0], (d[1] - 0.10) / 0.42);
-    c = mix(c, [32.0, 56.0, 114.0], (d[1] - 0.40) / 0.6);
-    // Long clouds lit from below, thin towards the top.
-    let (x, z) = (d[0] / (d[1] + 0.16), d[2] / (d[1] + 0.16));
-    let n = 0.55 * noise(0.9 * x + 20.0, 2.3 * z + 20.0, 61)
-        + 0.3 * noise(2.1 * x + 50.0, 5.1 * z + 50.0, 62)
-        + 0.15 * noise(4.7 * x + 90.0, 11.0 * z + 90.0, 63);
-    let much = ((n - 0.47) / 0.22).clamp(0.0, 1.0) * ((d[1] - 0.015) / 0.09).clamp(0.0, 1.0);
-    let lit = mix(
-        [186.0, 134.0, 158.0],
-        [255.0, 184.0, 126.0],
-        0.2 + 0.8 * side,
-    );
-    c = mix(c, lit, 0.72 * much);
-    // The sun's own shine round it.
-    let k8 = near * near;
-    let k8 = k8 * k8 * k8 * k8;
-    let k64 = k8 * k8 * k8 * k8;
-    let k64 = k64 * k64;
-    [
-        c[0] + 40.0 * k8 + 90.0 * k64,
-        c[1] + 24.0 * k8 + 84.0 * k64,
-        c[2] + 2.0 * k8 + 60.0 * k64,
-    ]
-}
-
-/// The sky, a bowl over it all that goes on a little under the sea's edge.
-fn sky(part: u32) -> Model {
-    let mut m = Model::new();
-    grid(&mut m, 128 / SKIES as u16, 40, |u, v| {
-        let u = (part as f32 + u) / SKIES as f32;
-        let up = -0.10 + 1.67 * v * (0.35 + 0.65 * v);
-        let (a, up) = (TAU * u, up.min(0.25 * TAU));
-        let d = [cos(up) * sin(a), sin(up), cos(up) * cos(a)];
-        let p = d.map(|v| v * SKY);
-        (
-            p,
-            d.map(|v| -v),
-            [0.0; 2],
-            rgb(heaven([d[0], d[1].max(0.0), d[2]])),
-        )
-    });
-    m
-}
-
-/// The sun as one sees it, a little larger than it is.
-fn face() -> Model {
-    let mut m = Model::new();
-    let d = unit(SUN);
-    let side = unit([d[2], 0.0, -d[0]]);
-    let up = [
-        d[1] * side[2] - d[2] * side[1],
-        d[2] * side[0] - d[0] * side[2],
-        d[0] * side[1] - d[1] * side[0],
-    ];
-    grid(&mut m, 32, 1, |u, v| {
-        let (r, a) = (6.5 * v, TAU * u);
-        let p = [0, 1, 2].map(|k| (SKY - 4.0) * d[k] + r * (cos(a) * side[k] + sin(a) * up[k]));
-        (p, d.map(|v| -v), [0.0; 2], [255, 240, 206])
-    });
-    m
-}
-
-/// Land on the other side of the water: how far round, how far off, how
-/// wide and how high.
-const ISLES: [[f32; 4]; 8] = [
-    [0.35, 170.0, 52.0, 17.0],
-    [0.78, 205.0, 40.0, 26.0],
-    [1.75, 150.0, 30.0, 9.0],
-    [2.60, 190.0, 60.0, 20.0],
-    [3.45, 165.0, 34.0, 12.0],
-    [4.05, 215.0, 66.0, 30.0],
-    [5.62, 140.0, 24.0, 8.0],
-    [5.95, 210.0, 46.0, 22.0],
-];
-
-fn isles(part: usize) -> Model {
-    let mut m = Model::new();
-    for (n, [a, far, wide, high]) in ISLES.into_iter().enumerate().skip(2 * part).take(2) {
-        let mid = [far * sin(a), far * cos(a)];
-        let n = n as f32;
-        // Worn by the sea and the wind: a broad back with a few heights on it.
-        let up = |x: f32, z: f32, r: f32| {
-            let e = (1.0 - r * r).max(0.0);
-            let back = 0.55 * noise(2.2 * x + 7.0 * n, 2.2 * z + 3.0, 71)
-                + 0.30 * noise(5.0 * x + 3.0 * n, 5.0 * z, 74)
-                + 0.15 * noise(11.0 * x, 11.0 * z + n, 72);
-            high * sqrt(e) * (0.10 + 0.55 * e + 0.9 * (back - 0.45) * e)
-        };
-        grid(&mut m, 30, 9, |u, v| {
-            let t = TAU * u;
-            let k = 1.0 + 0.24 * sin(2.0 * t + n) + 0.13 * sin(5.0 * t + 2.0 * n);
-            let at = |r: f32, t: f32| {
-                let (x, z) = (r * sin(t), r * cos(t));
-                let y = up(x, z, r) - 0.8;
-                [mid[0] + wide * k * x, y, mid[1] + 0.7 * wide * k * z]
-            };
-            let p = at(v, t);
-            let e = 0.06;
-            let (a, b) = (at(v + e, t), at(v, t + e / v.max(0.15)));
-            let (a, b) = (
-                [a[0] - p[0], a[1] - p[1], a[2] - p[2]],
-                [b[0] - p[0], b[1] - p[1], b[2] - p[2]],
-            );
-            let nrm = [
-                b[1] * a[2] - b[2] * a[1],
-                b[2] * a[0] - b[0] * a[2],
-                b[0] * a[1] - b[1] * a[0],
-            ];
-            let nrm = unit(if nrm[1] < 0.0 { nrm.map(|v| -v) } else { nrm });
-            let fall = 1.0 - nrm[1];
-            let green = (1.0 - 2.0 * fall).clamp(0.0, 1.0)
-                * (0.4 + 0.6 * noise(8.0 * sin(t), 5.0 * v + cos(t), 73));
-            let c = [
-                122.0 - 34.0 * green,
-                112.0 + 4.0 * green,
-                108.0 - 46.0 * green,
-            ];
-            (p, nrm, [u, v], rgb(c))
-        });
-    }
-    m
-}
-
-fn ground(piece: u32) -> Model {
-    let mut m = Model::new();
-    let rows = CELLS / PIECES as u16;
-    let wide = 2.0 * WIDE;
-    grid(&mut m, CELLS, rows, |u, v| {
-        let v = (piece as f32 + v) / PIECES as f32;
-        // Closer together where one walks.
-        let even = |v: f32| {
-            let v = 2.0 * v - 1.0;
-            WIDE * v * (0.55 + 0.45 * v * v)
-        };
-        let _ = wide;
-        let p = [even(u), even(v)];
-        (
-            [p[0], height(p), p[1]],
-            slope(p),
-            [p[0] / 2.4, p[1] / 2.4],
-            rgb(tone(p)),
-        )
-    });
-    m
-}
-
-/// How much over the ground the path and the leaves lie.
-const LAID: f32 = 0.022;
-
-/// The path as a band along the rules' way, and round the beacon.
-fn path() -> Model {
-    let mut m = Model::new();
-    const HALF: f32 = 1.55;
-    let mut along = 0.0;
-    let mut last: Option<[u16; 9]> = None;
-    let mut before: Option<[f32; 2]> = None;
-    let legs: Vec<[f32; 2]> = {
-        // The bends made round: each point is the mean of the way round it.
-        let mut points = Vec::new();
-        for w in hill::PATH.windows(2) {
-            for k in 0..12 {
-                let u = k as f32 / 12.0;
-                points.push([
-                    w[0][0] + (w[1][0] - w[0][0]) * u,
-                    w[0][1] + (w[1][1] - w[0][1]) * u,
-                ]);
-            }
-        }
-        points.push(hill::PATH[hill::PATH.len() - 1]);
-        (0..points.len())
-            .map(|i| {
-                let (a, b) = (i.saturating_sub(4), (i + 4).min(points.len() - 1));
-                let n = (b - a + 1) as f32;
-                let sum = points[a..=b]
-                    .iter()
-                    .fold([0.0; 2], |s, p| [s[0] + p[0], s[1] + p[1]]);
-                [sum[0] / n, sum[1] / n]
-            })
-            .collect()
-    };
-    let row = |m: &mut Model,
-               mid: [f32; 2],
-               side: [f32; 2],
-               v: f32,
-               half: f32,
-               from: f32,
-               last: &mut Option<[u16; 9]>| {
-        let mut now = [0u16; 9];
-        for (k, id) in now.iter_mut().enumerate() {
-            let u = from + (1.0 - from) * k as f32 / 8.0;
-            let far = (2.0 * u - 1.0) * half;
-            let p = [mid[0] + side[0] * far, mid[1] + side[1] * far];
-            let k = 0.8 + 0.3 * noise(0.5 * p[0], 0.5 * p[1], 9);
-            let up = slope(p);
-            *id = m
-                .vertex(
-                    [p[0], height(p) + LAID, p[1]],
-                    up,
-                    [u, v],
-                    rgb([232.0 * k, 222.0 * k, 206.0 * k]),
-                )
-                .unwrap_or(0);
-        }
-        if let Some(was) = last {
-            for k in 0..8 {
-                m.triangle(was[k], now[k], was[k + 1]);
-                m.triangle(was[k + 1], now[k], now[k + 1]);
-            }
-        }
-        *last = Some(now);
-    };
-    for i in 0..legs.len() {
-        let (a, b) = (legs[i.saturating_sub(1)], legs[(i + 1).min(legs.len() - 1)]);
-        let d = [b[0] - a[0], b[1] - a[1]];
-        let l = long(d).max(1e-4);
-        if let Some(p) = before {
-            along += long([legs[i][0] - p[0], legs[i][1] - p[1]]);
-        }
-        before = Some(legs[i]);
-        row(
-            &mut m,
-            legs[i],
-            [d[1] / l, -d[0] / l],
-            along / 3.1,
-            HALF,
-            0.0,
-            &mut last,
-        );
-    }
-    // Trodden all round the beacon: out from the middle, half the band.
-    last = None;
-    for i in 0..=36 {
-        let a = TAU * i as f32 / 36.0;
-        row(
-            &mut m,
-            [0.0; 2],
-            [sin(a), cos(a)],
-            6.0 * i as f32 / 36.0,
-            3.6,
-            0.5,
-            &mut last,
-        );
-    }
-    m
-}
-
-/// What has fallen from the trees with leaves, round their feet.
-fn fallen() -> Model {
-    let mut m = Model::new();
-    for (n, (at, size)) in hill::TREES.iter().enumerate().filter(|(_, t)| !is_fir(t.0)) {
-        let (r, a) = (3.4 * size, n as f32 * 1.3);
-        let (s, c) = (sin(a), cos(a));
-        let tint = [[210, 200, 150], [255, 226, 150], [255, 170, 128]][n % 3];
-        grid(&mut m, 10, 10, |u, v| {
-            let (x, z) = ((2.0 * u - 1.0) * r, (2.0 * v - 1.0) * r);
-            let p = [at[0] + c * x + s * z, at[1] - s * x + c * z];
-            ([p[0], height(p) + 1.4 * LAID, p[1]], slope(p), [u, v], tint)
-        });
-    }
-    m
-}
-
 /// The plain form of a tree of size 1: its trunk and its crown.
 fn tree() -> Model {
     let mut m = Model::new();
@@ -581,14 +374,14 @@ fn tree() -> Model {
     lathe(
         &mut m,
         [0.0; 3],
-        &[(-0.4, r, [0; 3]), (2.2, 0.6 * r, [0; 3])],
+        &[(-0.4, r, [0; 3]), (3.4, 0.7 * r, [0; 3])],
         6,
         0.0,
     );
     lathe(
         &mut m,
         [0.0; 3],
-        &[(2.4, 0.4, [0; 3]), (3.6, 1.9, [0; 3]), (6.4, 0.0, [0; 3])],
+        &[(3.6, 0.6, [0; 3]), (5.2, 2.2, [0; 3]), (8.6, 0.0, [0; 3])],
         7,
         0.0,
     );
@@ -603,79 +396,6 @@ fn stone() -> Model {
         let n = [sin(up) * cos(round), cos(up), sin(up) * sin(round)];
         ([n[0], 0.72 * n[1] + 0.25, n[2]], n, [u, v], [0; 3])
     });
-    m
-}
-
-/// A patch of grass: `cards` small pictures of it that stand across each
-/// other, and before them `blades` that are bodies of their own, which each
-/// stand up, lean and end in a point.
-fn patch(cards: u32, blades: u32) -> Model {
-    let mut m = Model::new();
-    for i in 0..cards {
-        let c = |k: u32| chance(i, k, 41 + cards);
-        let a = 0.5 * TAU * (i as f32 + 0.6 * c(1)) / cards as f32;
-        let (along, lean) = ([cos(a), sin(a)], 0.10 * (c(2) - 0.5));
-        let mid = [0.5 * APART * (c(3) - 0.5), 0.5 * APART * (c(4) - 0.5)];
-        let (half, tall) = (0.72 * APART, 0.27 + 0.05 * c(5));
-        // Lit as the ground it stands on, or it would be a fence.
-        let n = unit([-0.16 * along[1], 1.0, 0.16 * along[0]]);
-        let row = 0.5 * (i % 2) as f32;
-        let mut v = |s: f32, up: f32| {
-            let p = [
-                mid[0] + s * half * along[0] - up * lean * along[1],
-                up * tall - 0.02,
-                mid[1] + s * half * along[1] + up * lean * along[0],
-            ];
-            let shade = [255.0 * (0.80 + 0.20 * up); 3];
-            m.vertex(p, n, [0.51 + 0.47 * s, row + 0.496 - 0.47 * up], rgb(shade))
-                .unwrap_or(0)
-        };
-        let q = [v(-1.0, 0.0), v(1.0, 0.0), v(-1.0, 1.0), v(1.0, 1.0)];
-        m.triangle(q[0], q[1], q[2]);
-        m.triangle(q[2], q[1], q[3]);
-    }
-    for i in 0..blades {
-        let c = |k: u32| chance(i, k, 51 + blades);
-        let a = TAU * c(1);
-        let (out, side) = ([sin(a), cos(a)], [cos(a), -sin(a)]);
-        let foot = [(c(2) - 0.5) * 1.25 * APART, (c(3) - 0.5) * 1.25 * APART];
-        let (tall, lean) = (0.17 + 0.17 * c(4), 0.03 + 0.14 * c(5));
-        let dry = c(6) * c(6) * c(6);
-        let shade = |k: f32| {
-            rgb([
-                (104.0 + 96.0 * dry) * k,
-                (134.0 + 40.0 * dry) * k,
-                (48.0 + 48.0 * dry) * k,
-            ])
-        };
-        let at = |up: f32, far: f32, w: f32| {
-            [
-                foot[0] + out[0] * far + side[0] * w,
-                up,
-                foot[1] + out[1] * far + side[1] * w,
-            ]
-        };
-        let n = unit([0.45 * out[0], 1.0, 0.45 * out[1]]);
-        let w = 0.0056 * (0.7 + 0.6 * c(7));
-        // The white corner of the picture: a blade has its own colours.
-        let mut v = |p: V3, c: [u8; 3]| m.vertex(p, n, [0.008; 2], c).unwrap_or(0);
-        let foot = [
-            v(at(-0.03, 0.0, w), shade(0.42)),
-            v(at(-0.03, 0.0, -w), shade(0.42)),
-        ];
-        let mid = [
-            v(at(0.55 * tall, 0.3 * lean, 0.8 * w), shade(0.92)),
-            v(at(0.55 * tall, 0.3 * lean, -0.8 * w), shade(0.92)),
-        ];
-        let tip = v(at(tall, lean, 0.0), shade(1.28));
-        for t in [
-            [foot[0], foot[1], mid[0]],
-            [mid[0], foot[1], mid[1]],
-            [mid[0], mid[1], tip],
-        ] {
-            m.triangle(t[0], t[1], t[2]);
-        }
-    }
     m
 }
 
@@ -705,44 +425,43 @@ impl World {
     /// The next piece of it; true when there is no more to build.
     #[inline(never)]
     pub(crate) fn builds(&mut self, store: &Store) -> Result<bool, VyError> {
+        const FORMS: u32 = 2;
+        const AROUND: u32 = FORMS + ROUNDS;
+        const STANDS: u32 = AROUND + STAND;
+        const HEAVEN: u32 = STANDS + sky::STEPS as u32;
+        const SOWN: u32 = HEAVEN + 1;
         match self.built {
-            k if k < PIECES => self.ground.push(upload(&ground(k))?),
-            k if k == PIECES => {
+            0 => {
+                if !self.lies()? {
+                    return Ok(false);
+                }
+            }
+            1 => {
                 // The guards' map of the hill is made here, and not in the
                 // frame when the first of them has somebody to go to.
                 hill::WAYS.get();
-                self.path = Some(upload(&path())?);
-            }
-            k if k == PIECES + 1 => {
                 let mut wall = Model::new();
                 cuboid(&mut wall, [-1.0, 0.0, -1.0], [1.0; 3], [0; 3], 0.0);
-                self.leaves = Some(upload(&fallen())?);
                 self.forms = [tree(), stone(), wall]
                     .iter()
                     .map(|m| Shape::of(&m.to_bytes()))
                     .collect();
             }
-            k if k < PIECES + 2 + ROUNDS => self.surrounds(store, k - PIECES - 2)?,
-            k if k < PIECES + 2 + ROUNDS + STAND => {
-                self.stands(store, (k - PIECES - 2 - ROUNDS) as usize)?;
-            }
-            k if k == PIECES + 2 + ROUNDS + STAND => {
-                self.grass = [Some(upload(&patch(4, 14))?), Some(upload(&patch(3, 0))?)];
-            }
-            k if k < PIECES + 3 + ROUNDS + STAND + PARTS => {
-                self.grows(k - PIECES - 3 - ROUNDS - STAND);
+            k if k < AROUND => self.surrounds(store, k - FORMS)?,
+            k if k < STANDS => self.stands(store, (k - AROUND) as usize)?,
+            k if k < HEAVEN => self.sky.builds()?,
+            k if k < SOWN => {
+                if !self.grows()? {
+                    return Ok(false);
+                }
             }
             k if k < STEPS => {
-                let mut m = Model::new();
-                ring(&mut m, 0.15, -1.1, 1.1, 24, [255; 3]);
-                self.marks[FAN] = Some(upload(&m)?);
-                let mut m = Model::new();
-                ring(&mut m, 0.965, -1.1, 1.1, 24, [255; 3]);
-                self.marks[EDGE] = Some(upload(&m)?);
-                let mut m = Model::new();
-                ring(&mut m, 0.9, 0.0, TAU, 40, [255; 3]);
-                self.marks[RING] = Some(upload(&m)?);
-                self.sun = Some(upload(&face())?);
+                for (from, half, round) in [(0.15, 1.1, 24), (0.965, 1.1, 24), (0.9, 0.0, 40)] {
+                    let mut m = Model::new();
+                    let to = if half > 0.0 { half } else { TAU };
+                    ring(&mut m, from, -half, to, round, [255; 3]);
+                    self.marks[self.built_marks()] = Some(upload(&m)?);
+                }
             }
             _ => return Ok(true),
         }
@@ -750,9 +469,56 @@ impl World {
         Ok(self.built == STEPS)
     }
 
+    /// Which of the marks is the next to be made.
+    fn built_marks(&self) -> usize {
+        self.marks.iter().take_while(|m| m.is_some()).count()
+    }
+
+    /// The ground, what grows on it and the trees, a portion at a time. True
+    /// when all of it lies there.
+    fn lies(&mut self) -> Result<bool, VyError> {
+        const FILES: [ResourceId; 3] = [MARK_FILE, LOW_FILE, WOOD_FILE];
+        let Some((bytes, left)) = &mut self.open else {
+            let Some(file) = FILES.get(self.opened) else {
+                return Ok(true);
+            };
+            let bytes = res::read(*file)?;
+            let mut left = packed(&bytes);
+            left.reverse();
+            self.open = Some((bytes, left));
+            return Ok(false);
+        };
+        let mut spent = 0;
+        while let Some(&(sort, from, to)) = left.last() {
+            if spent > 0 && spent + to - from > PORTION {
+                return Ok(false);
+            }
+            let model = bytes.get(from..to).ok_or(VyError::Resource)?;
+            let Some((id, ball)) = self.opening.goes_on(model)? else {
+                return Ok(false);
+            };
+            match self.opened {
+                0 => self.ground.push((sort, id, ball)),
+                1 => self.low.push(id),
+                _ => self.wood.push((id, ball)),
+            }
+            spent += to - from;
+            left.pop();
+        }
+        self.open = None;
+        self.opened += 1;
+        Ok(false)
+    }
+
     /// How much of it is there.
     pub(crate) fn share(&self) -> f32 {
-        self.built as f32 / STEPS as f32
+        // The files are most of it.
+        let left = self.open.as_ref().map_or(0.0, |(_, left)| {
+            let had = [self.ground.len(), self.low.len(), self.wood.len()];
+            let done = had.get(self.opened).copied().unwrap_or(0);
+            done as f32 / (done + left.len()).max(1) as f32
+        });
+        0.2 * (self.opened as f32 + left) + 0.4 * self.built as f32 / STEPS as f32
     }
 
     /// The `which`th thing where the rules have it.
@@ -763,33 +529,30 @@ impl World {
         let many = |n: usize, k: u32| chance(n as u32, k, 21);
         let mut put =
             |kind: usize, at: M34, tint: V3, form: Option<(usize, M34)>| -> Result<(), VyError> {
-                let drawn = Things::of(body(kind)?, alloc::vec![(at, tint)]);
-                let far = (kind < 4)
-                    .then(|| store.body(FAR[kind]))
-                    .flatten()
-                    .map(|b| Things::of(b, alloc::vec![(at, tint)]));
+                let drawn = if kind < SORTS.len() {
+                    let plain = PLAIN.get(kind).and_then(|name| store.body(name));
+                    let plain = plain.map(|b| Things::of(b, alloc::vec![(at, tint)]));
+                    let whole = Things::of(body(kind)?, alloc::vec![(at, tint)]);
+                    Drawn::Body(whole, plain, 14.0)
+                } else {
+                    Drawn::Tree(kind - SORTS.len(), at, tint)
+                };
                 self.things.push(Thing {
                     drawn,
-                    far,
                     at: [at[3], at[7], at[11]],
                     form,
                     yields: 0.0,
-                    joins: (6..9).contains(&kind) && form.is_none(),
+                    joins: (2..5).contains(&kind) && form.is_none(),
                 });
                 Ok(())
             };
         let (trees, stones, walls) = (hill::TREES.len(), hill::STONES.len(), hill::WALLS.len());
         if let Some((n, (p, size))) = hill::TREES.iter().enumerate().nth(which) {
-            let (kind, high) = if is_fir(*p) {
-                (3, 8.6 * size)
-            } else {
-                (n % 3, 7.4 * size)
-            };
             let turn = 2.3 * n as f32;
-            let k = 0.9 + 0.2 * many(n, 2);
+            let k = 0.92 + 0.16 * many(n, 2);
             put(
-                kind,
-                place_sized(on(*p, -0.08), turn, high),
+                SORTS.len() + 4 * TREES[n] + 2 * (n % 2),
+                place_sized(on(*p, -0.05), turn, *size),
                 [k; 3],
                 Some((0, place_sized(on(*p, 0.0), turn, *size))),
             )?;
@@ -801,7 +564,7 @@ impl World {
             let turn = 1.7 * n as f32;
             let w = 1.62 * wide;
             put(
-                4 + n % 2,
+                n % 2,
                 sized(place(on(*p, -0.22 * wide), turn), [w, 1.05 * w, 1.1 * w]),
                 [0.95 + 0.1 * many(n, 5); 3],
                 Some((1, place_sized(on(*p, 0.0), turn, *wide))),
@@ -844,7 +607,40 @@ impl World {
             }
         }
         if which == trees + stones + walls {
-            put(9, place(on(hill::TOP, 0.0), 0.6), [1.0; 3], None)?;
+            put(5, place(on(hill::TOP, 0.0), 0.6), [1.0; 3], None)?;
+        }
+        Ok(())
+    }
+
+    /// The stones out of `stenar.bin` (`stenlista` in `smide/kullen.py`):
+    /// twelve bytes each, for its form, its turn, where, how deep it sits, how
+    /// large it is each way and how light. An odd form is a plain one.
+    fn strewn(&mut self, store: &Store) -> Result<(), VyError> {
+        let bytes = res::read(ROCKS_FILE)?;
+        let mut of: [Vec<(M34, V3)>; 8] = Default::default();
+        for b in bytes.chunks_exact(12) {
+            let word = |k: usize| f32::from(u16::from_le_bytes([b[k], b[k + 1]]));
+            let p = [2, 4].map(|k| word(k) * (72.0 / 65_535.0) - 36.0);
+            let turn = TAU * f32::from(b[1]) / 256.0;
+            let size = [b[8], b[9], b[10]].map(|v| 1.62 * f32::from(v) / 80.0);
+            let at = sized(place(on(p, -0.001 * word(6)), turn), size);
+            of[usize::from(b[0]) % 8].push((at, [f32::from(b[11]) / 128.0; 3]));
+        }
+        const FORMS: [&str; 8] = [
+            "block-ett",
+            "block-ett-liten",
+            "block-tva",
+            "block-tva-liten",
+            "klippa-ett",
+            "klippa-ett-liten",
+            "klippa-tva",
+            "klippa-tva-liten",
+        ];
+        for (name, at) in FORMS.iter().zip(of) {
+            let body = store.body(name).ok_or(VyError::Resource)?;
+            let mut things = Things::of(body, at);
+            things.lined = false;
+            self.rocks.push(things);
         }
         Ok(())
     }
@@ -853,6 +649,7 @@ impl World {
     fn surrounds(&mut self, store: &Store, which: u32) -> Result<(), VyError> {
         match which {
             0 => {
+                self.strewn(store)?;
                 let c = |n: u32, k: u32| chance(n, k, 33);
                 for n in 0..46u32 {
                     let a = TAU * (n as f32 + 0.7 * c(n, 1)) / 46.0;
@@ -874,9 +671,11 @@ impl World {
                     let tint = [0.92 + 0.16 * c(n, 7); 3];
                     let mut drawn = Things::of(body, alloc::vec![(at, tint)]);
                     drawn.lined = false;
+                    let plain = ["klippa-ett-liten", "klippa-tva-liten"][n as usize % 2];
+                    let plain = store.body(plain);
+                    let plain = plain.map(|b| Things::of(b, alloc::vec![(at, tint)]));
                     self.things.push(Thing {
-                        drawn,
-                        far: None,
+                        drawn: Drawn::Body(drawn, plain, 30.0),
                         at: foot,
                         form: None,
                         yields: 0.62 * w,
@@ -889,71 +688,51 @@ impl World {
                     self.sea.push(upload(&ring_of_sea(k))?);
                 }
             }
-            2 => self.shallow = Some(upload(&shallow())?),
-            k if k < 1 + SEAS + BEACHES => {
-                self.beach.push(upload(&beach(k - 1 - SEAS))?);
-            }
-            k if k < 1 + SEAS + BEACHES + LANDS => {
-                self.isles
-                    .push(upload(&isles((k - 1 - SEAS - BEACHES) as usize))?);
-            }
-            k => self.sky.push(upload(&sky(k - 1 - SEAS - BEACHES - LANDS))?),
+            _ => self.shallow = Some(upload(&shallow())?),
         }
         Ok(())
     }
 
-    /// Grass where nobody has trodden, some of it in each `part`.
-    fn grows(&mut self, part: u32) {
-        let n = (hill::EDGE / APART) as i32 + 4;
-        for i in -n..=n {
-            for j in (-n..=n).filter(|j| (j + 999).rem_euclid(PARTS as i32) as u32 == part) {
-                let c = |k: u32| chance(i as u32, j as u32, k);
-                let p = [
-                    APART * (i as f32 + 0.8 * (c(1) - 0.5)),
-                    APART * (j as f32 + 0.8 * (c(2) - 0.5)),
-                ];
-                let far = long(p);
-                let dry = -hill::out(p);
-                if dry < 2.6 {
-                    continue;
-                }
-                let off = (from_path(p) - 1.05).min(far - 2.75)
-                    + 0.5 * (noise(1.3 * p[0], 1.3 * p[1], 6) - 0.5);
-                // Where leaves lie, and under the firs, it is thin.
-                let mut room = ((dry - 2.4) / 1.6).min(1.0f32);
-                for (at, size) in hill::TREES {
-                    let d = long([p[0] - at[0], p[1] - at[1]]) / size;
-                    room = room.min(if is_fir(at) {
-                        (d - 0.5) / 1.4
-                    } else {
-                        0.25 + (d - 0.6) / 3.0
-                    });
-                }
-                for (at, wide) in hill::STONES {
-                    room = room.min(4.0 * (long([p[0] - at[0], p[1] - at[1]]) / wide - 0.9));
-                }
-                for (at, half) in hill::WALLS {
-                    let d = ((p[0] - at[0]).abs() - half[0]).max((p[1] - at[1]).abs() - half[1]);
-                    room = room.min(4.0 * (d + 0.05));
-                }
-                let high = off.min(room).min(1.0);
-                if high < 0.12 + 0.3 * c(3) {
-                    continue;
-                }
-                let tint = tone(p).map(|v| v / 208.0);
-                let size = (0.6 + 0.5 * high) * (0.8 + 0.5 * noise(0.4 * p[0], 0.4 * p[1], 7));
-                if self.patches.is_empty() {
-                    self.patches.resize(SQUARES * SQUARES, Vec::new());
-                }
-                self.patches[square(p)].push(Instance {
-                    matrix: leaned(
-                        sized(place(on(p, 0.0), TAU * c(4)), [1.0, 1.35 * size, 1.0]),
-                        p,
-                    ),
-                    tint,
-                });
+    /// Some more of what grows, out of `vaxter.bin`: how many each square
+    /// has, and for each its sort, its turn, where, how large and its colour,
+    /// in ten bytes. True when all of it is there.
+    fn grows(&mut self) -> Result<bool, VyError> {
+        const EACH: usize = 10;
+        const HEAD: usize = 2 * SQUARES * SQUARES;
+        let Some((bytes, done)) = &mut self.sown else {
+            let bytes = res::read(PLANTS_FILE)?;
+            let mut at = 0;
+            self.squares.push(0);
+            for b in bytes.get(..HEAD).unwrap_or_default().chunks_exact(2) {
+                at += usize::from(u16::from_le_bytes([b[0], b[1]]));
+                self.squares.push(at);
             }
+            self.plants.reserve_exact(at);
+            self.sown = Some((bytes, 0));
+            return Ok(false);
+        };
+        let rest = bytes.get(HEAD + EACH * *done..).unwrap_or_default();
+        for (k, b) in rest.chunks_exact(EACH).take(SOWS).enumerate() {
+            let along = |a: u8, b: u8| f32::from(u16::from_le_bytes([a, b])) * (72.0 / 65_535.0) - 36.0;
+            let p = [along(b[2], b[3]), along(b[4], b[5])];
+            let size = 0.01 * f32::from(b[6]);
+            let turn = TAU * f32::from(b[1]) / 256.0;
+            self.plants.push((
+                Instance {
+                    matrix: leaned(place_sized(on(p, 0.0), turn, size), p),
+                    tint: [b[7], b[8], b[9]].map(|v| f32::from(v) / 110.0),
+                },
+                b[0].min(LOW.len() as u8 - 1),
+                // The golden mean: any share of them is spread as all are.
+                (0.618_034 * (*done + k) as f32) % 1.0,
+            ));
         }
+        *done += SOWS;
+        if self.plants.len() < *self.squares.last().unwrap_or(&0) && !rest.is_empty() {
+            return Ok(false);
+        }
+        self.sown = None;
+        Ok(true)
     }
 
     /// Which of them stand between the eye and `what`.
@@ -966,36 +745,19 @@ impl World {
         veil.step(dt, eye, what, &things);
     }
 
-    pub(crate) fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
-        let mut sky = Mesh::new(place([0.0; 3], 0.0));
-        (sky.casts, sky.receives) = (false, false);
-        for id in &self.isles {
-            f.mesh(*id, &sky)?;
-        }
-        sky.unlit = true;
-        for id in &self.sky {
-            f.mesh(*id, &sky)?;
-        }
-        if let Some(id) = self.sun {
-            sky.tint = [2.0; 3];
-            f.mesh(id, &sky)?;
-        }
-        for (id, image) in self
-            .ground
-            .iter()
-            .map(|id| (Some(*id), GRASS))
-            .chain(self.beach.iter().map(|id| (Some(*id), EARTH)))
-            .chain([(self.path, EARTH), (self.leaves, LEAVES)])
-        {
-            if let Some(id) = id {
-                let mut mesh = Mesh::new(place([0.0; 3], 0.0));
-                (mesh.casts, mesh.image, mesh.gloss) = (false, Some(image), 0.04);
-                if image == EARTH {
-                    // Sand, where the sun has been all day.
-                    mesh.tint = [1.36, 1.42, 1.50];
-                }
-                f.mesh(id, &mesh)?;
+    pub(crate) fn meshes(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
+        self.sky.meshes(f, &SKY_IMAGES)?;
+        for (coat, id, (mid, r)) in &self.ground {
+            let (image, tint, gloss) = COATS[*coat % COATS.len()];
+            let shade = *coat == 0 && sight.sees_shadow(*mid, *r);
+            if !(shade || sight.sees(*mid, *r)) {
+                continue;
             }
+            let mut mesh = Mesh::new(place([0.0; 3], 0.0));
+            (mesh.image, mesh.gloss, mesh.tint) = (Some(image), gloss, [tint; 3]);
+            // What lies on the ground throws no shadow of its own.
+            mesh.casts = *coat == 0;
+            f.mesh(*id, &mesh)?;
         }
         Ok(())
     }
@@ -1005,7 +767,8 @@ impl World {
         for (image, depth) in [
             (GRASS, 0.05),
             (EARTH, 0.05),
-            (LEAVES, 0.035),
+            (CLIFF, 0.06),
+            (SAND, 0.03),
             (crate::STONE, 0.012),
             (crate::CRAG, 0.02),
             (crate::WALL, 0.02),
@@ -1019,7 +782,7 @@ impl World {
         }
         f.air(&Air {
             base: 2.0,
-            falloff: 9.0,
+            falloff: 12.0,
         })?;
         for (image, map) in [
             (crate::HERO_IMAGE, crate::HERO_MATTER),
@@ -1040,12 +803,14 @@ impl World {
         }
         for (image, edge) in [
             (EARTH, 0.5),
-            (LEAVES, 0.5),
-            (BLADE, 0.4),
+            (SAND, 0.5),
+            (CLIFF, 0.12),
+            (PLANTS, 0.4),
             (crate::OAK, 0.45),
             (crate::GOLD, 0.45),
             (crate::ROWAN, 0.45),
             (crate::FIR, 0.4),
+            (crate::PINE, 0.4),
         ] {
             f.cut(&Cut { image, edge })?;
         }
@@ -1055,21 +820,23 @@ impl World {
             ripple: 26.0,
         })?;
         for (image, amount) in [
-            (BLADE, 0.5),
+            (PLANTS, 0.5),
             (crate::OAK, 0.45),
             (crate::GOLD, 0.5),
             (crate::ROWAN, 0.45),
-            (crate::FIR, 0.12),
+            (crate::FIR, 0.18),
+            (crate::PINE, 0.25),
         ] {
             f.sheer(&Sheer { image, amount })?;
         }
         let gust = 0.6 + 0.4 * sin(0.37 * now) * sin(0.23 * now);
         for (image, x) in [
-            (BLADE, 0.32 * gust),
+            (PLANTS, 0.32 * gust),
             (crate::OAK, 0.010),
             (crate::GOLD, 0.011),
             (crate::ROWAN, 0.010),
-            (crate::FIR, 0.006),
+            (crate::FIR, 0.005),
+            (crate::PINE, 0.006),
         ] {
             f.wind(&Wind {
                 image,
@@ -1106,6 +873,7 @@ impl World {
                 },
             )?;
         }
+        self.sky.sun(f, crate::SPARK)?;
         if let Some(shallow) = self.shallow {
             // The foam goes a little further up than the water under it.
             let s = 1.0 + 0.0035 * sin(0.8 * now - 0.5);
@@ -1139,7 +907,7 @@ impl World {
         // Every hero more takes its share of what a frame may cost: the
         // grass ends nearer, and a tree is simple sooner.
         let more = heroes.saturating_sub(1).min(3) as f32;
-        let (coarse, seen) = (COARSE - 2.5 * more, SEEN - 3.5 * more);
+        let coarse = COARSE - 2.5 * more;
         // Which plain form it is, counted as `veils` does.
         let mut forms = 0;
         for t in &self.things {
@@ -1151,47 +919,108 @@ impl World {
             };
             if shown {
                 let d = [t.at[0] - eye[0], t.at[2] - eye[2]];
-                match &t.far {
-                    Some(far) if long(d) > coarse => far.draw_seen(f, sight)?,
-                    _ => t.drawn.draw_seen(f, sight)?,
+                match &t.drawn {
+                    Drawn::Body(_, Some(plain), from) if long(d) > *from => {
+                        plain.draw_seen(f, sight)?;
+                    }
+                    Drawn::Body(body, ..) => body.draw_seen(f, sight)?,
+                    Drawn::Tree(k, at, tint) => {
+                        let k = k + usize::from(long(d) > coarse);
+                        let Some((id, ball)) = self.wood.get(k) else {
+                            continue;
+                        };
+                        let (mid, r) = sight::moved(at, *ball);
+                        if !(sight.sees(mid, r) || sight.sees_shadow(mid, r)) {
+                            continue;
+                        }
+                        f.many(
+                            *id,
+                            &Many {
+                                image: Some(WOODS[k / 4 % WOODS.len()]),
+                                gloss: 0.12,
+                                unlit: false,
+                                casts: true,
+                                receives: true,
+                                lined: false,
+                                instances: &[Instance {
+                                    matrix: *at,
+                                    tint: *tint,
+                                }],
+                            },
+                        )?;
+                    }
                 }
             }
         }
-        // The nearest first, a square at a time: when the list is full it is
-        // the farthest that is left out, and not all of it.
-        let mut sown: Vec<(f32, usize)> = Vec::new();
-        for (k, patches) in self.patches.iter().enumerate() {
-            let mid = |n: usize| (n as f32 + 0.5 - 0.5 * SQUARES as f32) * SQUARE;
-            let p = [mid(k % SQUARES), mid(k / SQUARES)];
-            let d = long([p[0] - eye[0], p[1] - eye[2]]);
-            if d < seen && !patches.is_empty() && sight.sees(on(p, 0.15), 0.75 * SQUARE) {
-                sown.push((d, k));
-            }
+        let mut plain = *sight;
+        plain.least = 2.5;
+        for rocks in &self.rocks {
+            rocks.draw_seen(f, &plain)?;
         }
-        sown.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-        let first = sown.iter().take_while(|s| s.0 < CLOSE).count();
-        self.sows(f, 0, &sown[..first])?;
-        self.sows(f, 1, &sown[first..])
+        self.meadow(f, sight, eye, 1.0 - 0.13 * more)
     }
 
-    /// The grass of these squares, thick (0) or thin (1).
-    fn sows(&self, f: &mut Frame, which: usize, squares: &[(f32, usize)]) -> Result<(), VyError> {
-        let Some(id) = self.grass[which] else {
-            return Ok(());
-        };
-        for (_, k) in squares {
-            f.many(
-                id,
-                &Many {
-                    image: Some(BLADE),
-                    gloss: 0.12,
-                    unlit: false,
-                    casts: false,
-                    receives: true,
-                    lined: false,
-                    instances: &self.patches[*k],
-                },
-            )?;
+    /// What grows, as far as it is seen, with all that is meant for near by
+    /// taken `reach` times as far. Further off there are fewer of them, and
+    /// each is wider: one that is to go sinks into the ground on the way, so
+    /// that none is there at one step and gone at the next.
+    fn meadow(&self, f: &mut Frame, sight: &Sight, eye: V3, reach: f32) -> Result<(), VyError> {
+        let mut beds: Vec<Vec<Instance>> = Vec::new();
+        beds.resize(LOW.len() * FORMS, Vec::new());
+        let most = 52.0 * reach;
+        for k in 0..self.squares.len().saturating_sub(1) {
+            let (from, to) = (self.squares[k], self.squares[k + 1]);
+            if from == to {
+                continue;
+            }
+            let mid = |n: usize| (n as f32 + 0.5 - 0.5 * SQUARES as f32) * SQUARE;
+            let p = [mid(k % SQUARES), mid(k / SQUARES)];
+            let off = long([p[0] - eye[0], p[1] - eye[2]]);
+            if off > most || !sight.sees(on(p, 0.3), 0.75 * SQUARE + 0.6) {
+                continue;
+            }
+            for (plant, sort, turn) in self.plants.get(from..to).unwrap_or_default() {
+                let sort = usize::from(*sort);
+                let (first, second, gone) = LOW[sort];
+                let m = &plant.matrix;
+                let d = long([m[3] - eye[0], m[11] - eye[2]]) / reach;
+                let left = ((gone - d) / (gone - first)).clamp(0.0, 1.0);
+                let share = left * (0.35 + 0.65 * left);
+                if *turn >= share {
+                    continue;
+                }
+                let near = 0.92 + 0.16 * turn;
+                let form = if d < first * near {
+                    0
+                } else {
+                    1 + usize::from(d > second * near)
+                };
+                let up = ((share - turn) * 7.0).min(1.0);
+                let wide = up * (1.0 / sqrt(share)).min(1.7);
+                beds[FORMS * sort + form].push(Instance {
+                    matrix: sized(*m, [wide, up * (0.7 + 0.3 * wide), wide]),
+                    tint: plant.tint,
+                });
+            }
+        }
+        for (k, bed) in beds.iter().enumerate() {
+            let Some(id) = self.low.get(k) else { break };
+            // Sticks and stones have no picture, and do not sway.
+            let image = (k / FORMS < 9).then_some(PLANTS);
+            for instances in bed.chunks(BED) {
+                f.many(
+                    *id,
+                    &Many {
+                        image,
+                        gloss: 0.10,
+                        unlit: false,
+                        casts: false,
+                        receives: true,
+                        lined: false,
+                        instances,
+                    },
+                )?;
+            }
         }
         Ok(())
     }

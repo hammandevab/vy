@@ -29,7 +29,10 @@ mod people;
 mod sounds;
 mod steg;
 mod words;
+mod sky;
 mod world;
+// The numbers of the light, as `smide/himmel.py` writes them.
+mod light;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -79,8 +82,6 @@ pub(crate) const WALL: ResourceId = ResourceId(12);
 pub(crate) const BEACON: ResourceId = ResourceId(13);
 pub(crate) const GRASS: ResourceId = ResourceId(14);
 pub(crate) const EARTH: ResourceId = ResourceId(15);
-pub(crate) const LEAVES: ResourceId = ResourceId(16);
-pub(crate) const BLADE: ResourceId = ResourceId(17);
 pub(crate) const HERO_MATTER: ResourceId = ResourceId(18);
 pub(crate) const GUARD_MATTER: ResourceId = ResourceId(19);
 pub(crate) const SWORD_MATTER: ResourceId = ResourceId(20);
@@ -91,41 +92,57 @@ pub(crate) const HERO: ResourceId = ResourceId(24);
 pub(crate) const GUARD: ResourceId = ResourceId(25);
 pub(crate) const SWORD: ResourceId = ResourceId(26);
 pub(crate) const MAUL: ResourceId = ResourceId(27);
-pub(crate) const FIR_FILE: ResourceId = ResourceId(28);
-pub(crate) const OAK_FILE: ResourceId = ResourceId(29);
-pub(crate) const GOLD_FILE: ResourceId = ResourceId(30);
-pub(crate) const ROWAN_FILE: ResourceId = ResourceId(31);
-pub(crate) const STONE_FILE: ResourceId = ResourceId(32);
-pub(crate) const CRAG_FILE: ResourceId = ResourceId(33);
-pub(crate) const WALL_FILE: ResourceId = ResourceId(34);
-pub(crate) const GAP_FILE: ResourceId = ResourceId(35);
-pub(crate) const BEACON_FILE: ResourceId = ResourceId(36);
-pub(crate) const MID_FIR: ResourceId = ResourceId(37);
-pub(crate) const MID_OAK: ResourceId = ResourceId(38);
-pub(crate) const MID_GOLD: ResourceId = ResourceId(39);
-pub(crate) const MID_ROWAN: ResourceId = ResourceId(40);
-pub(crate) const BROKEN_FILE: ResourceId = ResourceId(41);
-pub(crate) const STONE_TWO: ResourceId = ResourceId(42);
-pub(crate) const CRAG_TWO: ResourceId = ResourceId(43);
+pub(crate) const STONE_FILE: ResourceId = ResourceId(29);
+pub(crate) const CRAG_FILE: ResourceId = ResourceId(30);
+pub(crate) const WALL_FILE: ResourceId = ResourceId(31);
+pub(crate) const GAP_FILE: ResourceId = ResourceId(32);
+pub(crate) const BEACON_FILE: ResourceId = ResourceId(33);
+pub(crate) const BROKEN_FILE: ResourceId = ResourceId(34);
+pub(crate) const STONE_TWO: ResourceId = ResourceId(35);
+pub(crate) const CRAG_TWO: ResourceId = ResourceId(36);
+/// The place: the sky in seven pictures, the ground, and what it is of.
+pub(crate) const SKY_IMAGES: [ResourceId; 7] = [
+    ResourceId(37),
+    ResourceId(38),
+    ResourceId(39),
+    ResourceId(40),
+    ResourceId(41),
+    ResourceId(42),
+    ResourceId(43),
+];
+pub(crate) const MARK_FILE: ResourceId = ResourceId(44);
+pub(crate) const SAND: ResourceId = ResourceId(45);
+pub(crate) const CLIFF: ResourceId = ResourceId(46);
+/// What is low and grows: its picture, its forms, and where each stands.
+pub(crate) const PLANTS: ResourceId = ResourceId(17);
+pub(crate) const LOW_FILE: ResourceId = ResourceId(47);
+pub(crate) const PLANTS_FILE: ResourceId = ResourceId(48);
+pub(crate) const ROCKS_FILE: ResourceId = ResourceId(49);
+/// The stones' plain forms, for the small ones.
+const SMALL_FILES: [ResourceId; 4] = [
+    ResourceId(50),
+    ResourceId(51),
+    ResourceId(52),
+    ResourceId(53),
+];
+/// The trees' forms; the pine's picture, beside the others'.
+pub(crate) const WOOD_FILE: ResourceId = ResourceId(28);
+pub(crate) const PINE: ResourceId = ResourceId(16);
 
 /// The bodies, and which places need them. This game has one place.
-static WARES: [Ware; 20] = [
+static WARES: [Ware; 16] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
     Ware::file("guard", GUARD, GUARD_IMAGE, ALL),
     Ware::file("svard", SWORD, SWORD_IMAGE, ALL),
     Ware::file("slagga", MAUL, MAUL_IMAGE, ALL),
-    Ware::file("gran", FIR_FILE, FIR, ALL),
-    Ware::file("gran-mellan", MID_FIR, FIR, ALL),
-    Ware::file("ek-mellan", MID_OAK, OAK, ALL),
-    Ware::file("guld-mellan", MID_GOLD, GOLD, ALL),
-    Ware::file("ronn-mellan", MID_ROWAN, ROWAN, ALL),
-    Ware::file("ek", OAK_FILE, OAK, ALL),
-    Ware::file("guld", GOLD_FILE, GOLD, ALL),
-    Ware::file("ronn", ROWAN_FILE, ROWAN, ALL),
     Ware::file("block-ett", STONE_FILE, STONE, ALL),
     Ware::file("block-tva", STONE_TWO, STONE, ALL),
     Ware::file("klippa-ett", CRAG_FILE, CRAG, ALL),
     Ware::file("klippa-tva", CRAG_TWO, CRAG, ALL),
+    Ware::file("block-ett-liten", SMALL_FILES[0], STONE, ALL),
+    Ware::file("block-tva-liten", SMALL_FILES[1], STONE, ALL),
+    Ware::file("klippa-ett-liten", SMALL_FILES[2], CRAG, ALL),
+    Ware::file("klippa-tva-liten", SMALL_FILES[3], CRAG, ALL),
     Ware::file("mur-hel", WALL_FILE, WALL, ALL),
     Ware::file("mur-glugg", GAP_FILE, WALL, ALL),
     Ware::file("mur-bruten", BROKEN_FILE, WALL, ALL),
@@ -520,18 +537,18 @@ impl Page {
             centre: [0.5 * w, 0.5 * h],
             near: 0.12,
             far: 700.0,
-            sun_dir: unit(world::SUN),
-            sun: [2.0, 1.30, 0.68],
-            sky: [0.30, 0.33, 0.48],
-            ground: [0.21, 0.175, 0.125],
-            fog: [0.80, 0.56, 0.47],
-            fog_start: 30.0,
-            fog_full: 290.0,
-            fog_most: 0.58,
+            sun_dir: unit(light::SUN_AT),
+            sun: light::SUN,
+            sky: light::SKY,
+            ground: light::GROUND,
+            fog: light::FOG,
+            fog_start: 40.0,
+            fog_full: 620.0,
+            fog_most: 0.94,
             shadow_centre: middle,
             shadow_radius: 17.0,
             shadow_reach: 60.0,
-            clear: [0.80, 0.58, 0.48],
+            clear: light::FOG,
         }
     }
 
@@ -542,10 +559,11 @@ impl Page {
         };
         let rules = self.table.world();
         f.scene(&self.scene())?;
-        self.world.meshes(f)?;
+        let sight = Sight::new(&self.scene(), (self.window.width, self.window.height));
+        self.world.meshes(f, &sight)?;
         people.meshes(f, self.eye.at)?;
         f.look(&Look {
-            exposure: 1.4,
+            exposure: light::EXPOSURE,
             bloom: 0.3,
             bloom_from: 1.2,
             haze: 0.3,
@@ -568,7 +586,6 @@ impl Page {
             sharpen: 0.12,
         })?;
         self.world.matters(f, self.now)?;
-        let sight = Sight::new(&self.scene(), (self.window.width, self.window.height));
         // The figures first: a list has room for so much, and the last of the
         // grass is what can be left out.
         people.bends(f, rules, self.eye.at)?;
