@@ -14,6 +14,6 @@
     {"path": "../../modules/kulle/res/hjalte.vyt", "mime": "application/octet-stream"},
     {"path": "../../modules/kulle/res/vakt.vyt", "mime": "application/octet-stream"}
   ],
-  "fallback": "# Kullen\n\nFyren på toppen av kullen har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, hugg med vänster musknapp eller E och tungt med höger eller R, skydda dig med Ctrl eller F, rulla undan med skift, rusa med skift nere och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10. Världen ritas av grafikkortet.",
+  "fallback": "# Kullen\n\nFyren på toppen av kullen har slocknat, och den vaktas. Ta dig upp, slå vakterna och tänd den igen. Gå med WASD, se dig om med musen, hugg med vänster musknapp eller E och tungt med höger eller R, skydda dig med F eller Ctrl, rulla undan med skift, rusa med skift nere och hoppa med mellanslag. Sidan kräver en Vy-klient med ABI 1.10. Världen ritas av grafikkortet.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/kulle"
 }

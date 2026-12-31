@@ -3954,7 +3954,8 @@ många som får slå samtidigt. `vy_sdk::ways` är vägen runt det som står eme
 
 `vy_sdk::fight` är striden ur ett stort spel, med dess egna tal: hugg i rad, ett tungt som man håller och släpper, ett
 skydd som parerar de första 0,2 sekunderna, en rulle som inget biter på, rusning, ett hugg ned ur ett språng, och en
-andning som allt kostar. Skriv inte om den: ta den, spela den, och ändra sedan talen.
+andning som rulle, rusning, tungt hugg och ett buret slag tar av. Skriv inte om den: ta den, spela den, och ändra sedan talen.
+`wards` vänder skyddet mot den som slår först, och `round_about` gör att ingen går igenom en annan eller trycks in i en mur.
 
 - `Fighter::step(&Arms::SWORD, &ask, står_på_marken, dt)` säger vart kroppen ska och, i exakt ett steg, att ett hugg
   biter (`Out::hit`). Vem det når frågar spelet själv med `Hit::reaches`. `Fighter::takes(var, &Blow)` säger vad ett slag

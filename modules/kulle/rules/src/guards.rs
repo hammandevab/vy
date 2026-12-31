@@ -96,6 +96,14 @@ impl Guard {
         usize::from(self.whom) == seat
     }
 
+    /// Where a blow of its comes from that may reach one at `at`, and in how
+    /// many seconds it bites.
+    pub(crate) fn strikes(&self, at: V2) -> Option<(V2, f32)> {
+        let bites = GUARD_HEW.warn - self.t;
+        let near = far(at, self.body.at) < REACH + 1.5;
+        (self.does == Does::Hews && bites > -DT && near).then_some((self.body.at, bites))
+    }
+
     /// The blow `hit` from `from` on it: `None` when it lies already, and
     /// what came of it: it is beaten, or lost its footing.
     pub(crate) fn struck(&mut self, from: V2, hit: &Hit) -> Option<Option<What>> {
@@ -212,8 +220,10 @@ fn guard_step(world: &mut World, k: usize, may: &mut Tokens) {
                             Took::Glint => g.slow = 1.5,
                             Took::Parried => {
                                 g.stop = beat::stop(0.6);
+                                // Two may throw off the same blow.
                                 let reels = g.poise.shakes(PARRIED);
-                                g.does = if reels { Does::Reels } else { Does::Hurts };
+                                let open = reels || g.poise.shaken > 0.0;
+                                g.does = if open { Does::Reels } else { Does::Hurts };
                                 g.t = 0.0;
                                 if reels {
                                     world.tells(What::Reels, at, 100 + k as u8);

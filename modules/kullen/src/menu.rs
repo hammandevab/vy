@@ -397,14 +397,14 @@ impl Page {
         let act = |k: usize| format!("{}: {}", words::ACTS[k], sign(k));
         let hew = format!("{}. {}.", act(HEW), act(HEAVY));
         let roll = format!("{}. {}.", act(ROLL), act(LEAP));
-        let block = format!("{}. Rusa: håll in {}.", act(BLOCK), sign(ROLL));
+        let rush = format!("Rusa: håll in {}.", sign(ROLL));
         if narrow {
-            alloc::vec![way, hew, roll, block]
+            alloc::vec![way, hew, roll, format!("{}. {rush}", act(BLOCK))]
         } else {
             alloc::vec![
                 way,
-                hew + " " + &act(BLOCK) + ".",
-                roll + " Rusa: håll in den."
+                format!("{hew} {}.", act(BLOCK)),
+                format!("{roll} {rush}")
             ]
         }
     }

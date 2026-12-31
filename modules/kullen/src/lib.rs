@@ -153,8 +153,9 @@ static ACTS: [Act; 10] = [
     Act::mouse("heavy", button::SECONDARY)
         .or(key::letter('R'))
         .pad(pad::NORTH),
-    Act::key("guard", key::CTRL)
-        .or(key::letter('F'))
+    // F first: in a browser Ctrl and W close the page.
+    Act::key("guard", key::letter('F'))
+        .or(key::CTRL)
         .pad(pad::LEFT_SHOULDER | trigger::LEFT),
 ];
 

@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 
 pub use guards::{Does, Guard, GUARDS, GUARD_HEW, GUARD_LIFE, HURTS};
 use hill::Hill;
-use vy_rules::fight::{self, aims, round_about, Arms, Blow, Fighter, Hit, Took};
+use vy_rules::fight::{self, aims, round_about, wards, Arms, Blow, Fighter, Hit, Took};
 use vy_rules::math::{atan2, sin_cos, sqrt};
 use vy_rules::room::{Account, Rules};
 use vy_rules::walk::{self, Gait, Walker, V2};
@@ -266,6 +266,13 @@ impl World {
     fn meant(&self, seat: usize, ask: &Ask) -> f32 {
         let hero = &self.heroes[seat];
         let at = hero.body.at;
+        if ask.hold & fight::GUARDS != 0 {
+            // A guard is held towards the one who strikes first.
+            let blows = self.guards.iter().filter_map(|g| g.strikes(at));
+            if let Some(yaw) = wards(at, blows) {
+                return yaw;
+            }
+        }
         let on = usize::from(ask.on).checked_sub(1);
         if let Some(g) = on.and_then(|k| self.guards.get(k)) {
             if g.does != Does::Lies && far(at, g.body.at) < 12.0 {

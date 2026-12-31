@@ -3,7 +3,8 @@
 - `hjalte`, `glodvakt`, `svard`, `glodslagga`, `block`, `klippa`, `mur` och `fyr`: former och bilder skrivna som kod av
   byggagenten åt ägaren, bakade till `.vyt` och WebP. Skeletten i de två figurerna
   kommer från en bildtjänst (Higgsfield), och hjältens rörelser också: de är lånade ur ett större spel av samma ägare och
-  lagda på den här figuren. Tyget på honom, och allt väktaren gör, är räknat av kod.
+  lagda på den här figuren. Ägaren har sagt ja till att rörelserna ligger öppet här (31 december 2026): de får användas som
+  resten av projektet (`LICENSE`), också i ett eget spel. Tyget på honom, och allt väktaren gör, är räknat av kod.
 - `gran`, `ek`, `guld`, `ronn` (och de enklare `-mellan`), med bark och kvistar, och bilderna `gras`, `tuva`, `stig`,
   `lov` och `strand`: skrivna som kod av byggagenten.
 - `gnista.png`: ritad av kod.

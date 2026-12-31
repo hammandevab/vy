@@ -9,7 +9,7 @@ use vy_sdk::burst::{burst, puffs, spark, Burst};
 use vy_sdk::m3::{Light, Spark, Sparks, Trail, TrailPoint};
 use vy_sdk::math::sin;
 use vy_sdk::prelude::*;
-use vy_sdk::space::{add, chance, length, lerp, scale, sub, unit, V3};
+use vy_sdk::space::{add, chance, dot, length, lerp, scale, sub, unit, V3};
 
 use crate::people::People;
 use crate::world::{on, World, EDGE, FAN, RING};
@@ -38,7 +38,15 @@ impl Fx {
             let h = &w.heroes[seat];
             // It is seen while the blow is on its way.
             if h.here && people.cuts(seat) {
-                blade.push((now, people.blade(seat, 0.35), people.blade(seat, 1.0)));
+                let (hilt, tip) = (people.blade(seat, 0.35), people.blade(seat, 1.0));
+                // Where it turns the light of the way there ends.
+                let ways = blade
+                    .last_chunk::<2>()
+                    .map(|[a, b]| (sub(b.2, a.2), sub(tip, b.2)));
+                if ways.is_some_and(|(was, goes)| dot(was, goes) < 0.0) {
+                    blade.drain(..blade.len() - 1);
+                }
+                blade.push((now, hilt, tip));
             }
         }
     }
@@ -199,11 +207,13 @@ impl Fx {
                 let tip = add(hilt, scale(way, length(sub(q.2, q.1))));
                 let age = now - (q.0 + (r.0 - q.0) * u);
                 let left = (1.0 - age / FADES).clamp(0.0, 1.0);
+                // From nothing where it began, however short a while ago.
+                let thin = (1.4 * k as f32 / ((n - 1) * BOW) as f32).min(1.0);
                 points.push(TrailPoint {
-                    // The outer part of the blade alone, thin where it ends.
-                    at: lerp(hilt, tip, 0.86),
-                    width: 0.02 + 0.13 * left,
-                    rgba: [255, 240, 214, (190.0 * left * left) as u8],
+                    // The tip alone, thin where it ends.
+                    at: lerp(hilt, tip, 0.93),
+                    width: 0.006 + 0.06 * left * thin,
+                    rgba: [255, 240, 214, (120.0 * left * left * thin) as u8],
                 });
             }
             let look = Trail {

@@ -1127,8 +1127,9 @@ webbläsaren. Sidan kräver ABI 1.10, som klienten har från v0.9.0.
   vid stranden (SPEC-L.22). Över det ligger det grunda som ett glas med en bild på: sand, grönt och skum, som tunnas ut
   tolv meter från land, så att bottnen inte har några trappsteg.
 - **Striden**: tre hugg i rad, ett tungt som man håller och släpper, skydd som parerar i sista stund, rulle, rusning, hugg
-  ned ur ett språng, och en andning som allt kostar. En väktares slag med gul solfjäder går att parera, ett med violett går
-  det bara att rulla undan från. Den som har parerats två gånger raglar och är öppen.
+  ned ur ett språng, och en andning som rulle, rusning, tungt hugg och ett buret slag tar av. En väktares slag med gul
+  solfjäder går att parera, och då raglar den och är öppen en stund. Ett med violett går det bara att rulla undan från.
+  Skyddet vänder honom mot den som slår först. Det ligger på F, och på Ctrl: i en webbläsare stänger Ctrl och W fliken.
 - **Hjälten** rörs av `vy_sdk::moves`: tyngden i huggen, lutningen i svängen, knäna i landningen. Manteln, kjolen och
   lyktan är räknade av vår egen kod och följer med i varje rörelse.
 - **Gräset** läggs i rutor kring kameran, och glesas när fler spelar, så att en bild håller budgeten.
@@ -1145,7 +1146,7 @@ kulle har slocknat och vaktas av tre skuggor. Man tar sig upp, slår dem och tä
 bilaga M), som klienten har från v0.9.0, och ligger inte på den publika servern: där ligger den stora.
 
 - **Att spela.** Samma strid och samma tangenter som i Kullen ovan: vänster musknapp eller E hugger, tre gånger i rad;
-  höger musknapp eller R hålls in till ett tungt hugg; Ctrl eller F är skyddet, som i sista stund kastar av slaget; Skift
+  höger musknapp eller R hålls in till ett tungt hugg; F eller Ctrl är skyddet, som i sista stund kastar av slaget; Skift
   rullar undan, och hålls den in rusar man; mellanslag hoppar, och ett hugg i luften går i marken. Vart tredje slag från en
   vakt är violett: det går bara att komma undan. Handkontroll och telefon fungerar likadant. "Spela med andra" går till
   ett rum, det med koden om man skrivit en, med upp till fyra.

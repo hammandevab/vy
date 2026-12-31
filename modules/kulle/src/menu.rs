@@ -357,7 +357,12 @@ impl Page {
         [
             way,
             format!("{}. {}. {}.", act(HEW), act(HEAVY), act(BLOCK)),
-            format!("{}. {}. Rusa: håll in den.", act(ROLL), act(LEAP)),
+            format!(
+                "{}. {}. Rusa: håll in {}.",
+                act(LEAP),
+                act(ROLL),
+                sign(ROLL)
+            ),
         ]
     }
 
