@@ -224,6 +224,8 @@ pub(crate) struct Page {
     /// Seconds since the page began; when the player was last struck, and last
     /// struck somebody, and how hard.
     now: f32,
+    /// How long the picture before this one stood.
+    pub(crate) dt: f32,
     struck: (f32, f32),
     bit: (f32, f32),
     locked: bool,
@@ -701,6 +703,7 @@ impl App for Page {
             said: ("", 0.0),
             there: None,
             now: 0.0,
+            dt: 0.0,
             struck: (-9.0, 0.0),
             bit: (-9.0, 0.0),
             locked: false,
@@ -728,6 +731,7 @@ impl App for Page {
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         let dt = dt_ms.clamp(0, 100) as f32 / 1000.0;
         self.now += dt;
+        self.dt = dt;
         // It is a game: there is always another frame.
         request_frame();
         if !self.loads()? {
