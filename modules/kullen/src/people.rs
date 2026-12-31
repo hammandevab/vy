@@ -10,13 +10,13 @@
 use alloc::vec::Vec;
 use rules::hill::height;
 use rules::{far, Does, World, GUARDS, GUARD_HEW, HURTS, SEATS, SWORD};
+use vy_place::thrift;
 use vy_sdk::beat::Beat;
 use vy_sdk::fight::Does as Fights;
 use vy_sdk::figure::{Body, Figure, Things};
 use vy_sdk::gait::{Feet, Legs, Measure, On, Stride};
 use vy_sdk::math::{exp, sqrt};
 use vy_sdk::moves::{Moves, Stands};
-use vy_place::thrift;
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{place, turn, V3};

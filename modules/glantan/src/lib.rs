@@ -9,18 +9,20 @@
 
 extern crate alloc;
 
-use alloc::format;
+use alloc::string::String;
+use alloc::{format, vec};
 
-use vy_sdk::acts::{key, trigger, Act, Acts};
+use vy_place::Place;
+use vy_sdk::acts::{key, trigger, Act, Acts, Words};
 use vy_sdk::event::{button, lock, pad};
 use vy_sdk::fight::{self, Arms, Fighter};
 use vy_sdk::figure::{Figure, Things};
 use vy_sdk::follow::{Eye, Follow, Held};
+use vy_sdk::hud::{self, Caps, Side};
 use vy_sdk::load::ALL;
 use vy_sdk::m3::{Grade, Matter, Scene, Shade};
 use vy_sdk::math::{cos, sin, sqrt};
 use vy_sdk::moves::{Clips, Moves, Stands, Steps};
-use vy_place::Place;
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{look, V3};
@@ -29,14 +31,16 @@ use vy_sdk::walk::{self, Gait, Walker};
 use vy_sdk::{key_down, pointer_lock};
 
 /// The hero's files, in the manifest's order (SPEC-4.5.1), and where the
-/// place's begin: `smide/recept.py` says the number when it writes them there.
+/// place's begin: `smide/ny_plats.py` says the number when it writes them there.
 const HERO_IMAGE: ResourceId = ResourceId(1);
 const HERO_MATTER: ResourceId = ResourceId(2);
-const HERO: ResourceId = ResourceId(3);
-const SWORD_IMAGE: ResourceId = ResourceId(4);
-const SWORD_MATTER: ResourceId = ResourceId(5);
-const SWORD: ResourceId = ResourceId(6);
-const PLACE: ResourceId = ResourceId(7);
+const HERO_CLOTH: ResourceId = ResourceId(3);
+const HERO_WEAVE: ResourceId = ResourceId(4);
+const HERO: ResourceId = ResourceId(5);
+const SWORD_IMAGE: ResourceId = ResourceId(6);
+const SWORD_MATTER: ResourceId = ResourceId(7);
+const SWORD: ResourceId = ResourceId(8);
+const PLACE: ResourceId = ResourceId(9);
 
 static WARES: [Ware; 2] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
@@ -76,7 +80,11 @@ const TELLS: f32 = 9.0;
 
 const TITLE: &str = "Gläntan";
 const ALT: &str = "En skogsglänta med en bäck i morgonsol. En vandrare står på stigen.";
-const HOW: &str = "Gå med W A S D eller spaken. Musen ser sig om. Skift rusar, mellanslag hoppar.";
+/// The mouse's buttons as they are written on a key.
+const KEYS: Words = Words {
+    mouse: ["Vänsterklick", "Högerklick", "Mittklick", "Bakåt", "Framåt"],
+    ..Words::SWEDISH
+};
 
 /// The one who walks here.
 struct Hero {
@@ -101,8 +109,8 @@ struct Page {
     /// What has been pressed and no step has asked for yet.
     press: u8,
     locked: bool,
-    small: StyleId,
     big: StyleId,
+    caps: Caps,
 }
 
 impl Page {
@@ -118,7 +126,7 @@ impl Page {
         let (Some(body), Some(sword)) = (self.store.body("hero"), self.store.body("svard")) else {
             return Err(VyError::Resource);
         };
-        let figure = Figure::of(body);
+        let figure = Figure::of(body.painted(&[HERO_IMAGE, HERO_CLOTH]));
         let ground = self.place.ground();
         self.cam = Follow::new(ground.yaw());
         let mut fight = Fighter::new();
@@ -126,10 +134,7 @@ impl Page {
         self.hero = Some(Hero {
             moves: Moves::new(figure.asset(), &Clips::SWORD, STEPS).ok_or(VyError::Resource)?,
             figure,
-            sword: Things::of(
-                sword,
-                alloc::vec![(vy_sdk::space::place([0.0; 3], 0.0), [1.0; 3])],
-            ),
+            sword: Things::of(sword, vec![(vy_sdk::space::place([0.0; 3], 0.0), [1.0; 3])]),
             body: Walker::new(ground.start()),
             fight,
         });
@@ -266,6 +271,7 @@ impl Page {
         };
         let own = [
             made(HERO_IMAGE, HERO_MATTER),
+            made(HERO_CLOTH, HERO_WEAVE),
             made(SWORD_IMAGE, SWORD_MATTER),
         ];
         self.place.matters(f, self.now, &own)?;
@@ -295,6 +301,33 @@ impl Page {
         )?;
         let said = format!("Gläntan växer: {} procent", (100.0 * share) as i32);
         f.sem.node(Role::Progress, bar, &said)?;
+        Ok(())
+    }
+
+    /// Which key does what, with the keys the player has.
+    fn tells(&self, f: &mut Frame) -> Result<(), VyError> {
+        let (w, h) = (self.window.width, self.window.height);
+        let sign = |k: usize| self.acts.sign(k).map_or(String::new(), |s| s.name(&KEYS));
+        let mut all = if self.acts.by_pad() {
+            vec![
+                (String::from("Vänster spak"), "Gå"),
+                (String::from("Höger spak"), "Se dig om"),
+            ]
+        } else {
+            vec![
+                (WAY.map(sign).concat(), "Gå"),
+                (String::from("Mus"), "Se dig om"),
+            ]
+        };
+        all.push((format!("Håll {}", sign(ROLL)), "Rusa"));
+        all.push((sign(LEAP), "Hoppa"));
+        let room = Rect::new(24.0, 0.0, w - 48.0, 0.0);
+        let high = hud::keys(f, room, &self.caps, &all, false)?;
+        let shade = Rect::new(0.0, h - high - 76.0, w, high + 76.0);
+        let dark = Color::rgba(0x0B, 0x12, 0x10, 0xC0);
+        hud::shade(f, shade, Side::Bottom, dark, self.window.scale)?;
+        let room = Rect::new(24.0, h - high - 24.0, w - 48.0, 0.0);
+        hud::keys(f, room, &self.caps, &all, true)?;
         Ok(())
     }
 
@@ -351,7 +384,11 @@ impl App for Page {
             owed: 0.0,
             press: 0,
             locked: false,
-            small: text_style(Font::Sans, 15.0, 400, ink)?,
+            caps: Caps {
+                key: text_style(Font::Sans, 13.0, 700, ink)?,
+                does: text_style(Font::Sans, 15.0, 400, ink)?,
+                centred: true,
+            },
             big: text_style(Font::Sans, 44.0, 700, ink)?,
         })
     }
@@ -370,7 +407,7 @@ impl App for Page {
         let (w, h) = (self.window.width, self.window.height);
         f.sem.node(Role::Image, Rect::new(0.0, 0.0, w, h), ALT)?;
         if self.now < TELLS {
-            self.middle(f, h - 54.0, self.small, HOW, Role::Text)?;
+            self.tells(f)?;
         }
         Ok(())
     }

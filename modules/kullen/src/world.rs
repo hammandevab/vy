@@ -23,7 +23,7 @@ use crate::{
     SHALLOWS, SKY_FILE, STONES_FILE, WOOD_FILE,
 };
 use vy_place::sky::{Light, Sky};
-use vy_place::thrift::{Thrift, INSTANCE, THING};
+use vy_place::thrift::{self, Thrift, INSTANCE, THING};
 use vy_place::{Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 
 /// The sea in rings from the shore out: how far out each goes, metres, and
@@ -84,16 +84,15 @@ const ROCKS: [ResourceId; 7] = [
     crate::WALL,
     crate::WALL,
 ];
-/// How large a stone is in the window when it has its whole form and its plain
-/// one, when it is left out, and how large one is whose shadow is followed
-/// from beside it: pixels, and metres.
-const WHOLE: f32 = 80.0;
-const PLAIN: f32 = 28.0;
+/// How large a stone is in the window when it is left out, and how large one is
+/// whose shadow is followed from beside it: pixels, and metres. Which form it
+/// has says `thrift::stone`.
 const SPECK: f32 = 10.0;
+/// How much darker the rock's picture is than a crag's own.
+const DARKER: f32 = 1.3;
 const SHADES: f32 = 0.6;
-/// How much larger it has to be, and how much nearer a tree, where there is
-/// least fuel for them ([`Thrift::ease`]).
-const PLAINER: f32 = 1.4;
+/// How much sooner a tree is plain, metres, where there is least fuel for it
+/// ([`Thrift::ease`]).
 const SOONER: f32 = 8.0;
 /// What a frame costs besides the ground, the figures and what is green: the
 /// rules, the sky, the sea and what stands on the screen.
@@ -817,9 +816,10 @@ impl World {
         vy_sdk::span!("trees");
         // The figures take what they need of what a frame may cost: a tree is
         // plain sooner then, a stone too, and the grass ends nearer.
-        let mut thrift = self.thrift.get();
-        thrift.begins(dt, REST + self.laid.get() + figures);
-        let sooner = SOONER * thrift.ease();
+        let mut left = self.thrift.get();
+        left.begins(dt, REST + self.laid.get() + figures);
+        self.thrift.set(left);
+        let sooner = SOONER * left.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
         // Which plain form it is, counted as `veils` does.
         let mut forms = 0;
@@ -840,7 +840,7 @@ impl World {
                     }
                     Drawn::Tree(k, at, tint) => {
                         let off = long(d) + sooner;
-                        self.stems(f, sight, (*k, at, *tint), off, &mut thrift)?;
+                        self.stems(f, sight, (*k, at, *tint), off, &mut left)?;
                     }
                 }
             }
@@ -849,7 +849,7 @@ impl World {
         for (k, at, tint) in &self.wild {
             let d = long([at[3] - eye[0], at[11] - eye[2]]);
             if d < 45.0 {
-                self.stems(f, sight, (*k, at, *tint), d + sooner, &mut thrift)?;
+                self.stems(f, sight, (*k, at, *tint), d + sooner, &mut left)?;
             }
         }
         for (k, at, tint, ball) in &self.rocks {
@@ -859,13 +859,11 @@ impl World {
             let Some(((id, fuel), _)) = self.stones.get(k) else {
                 break;
             };
-            thrift.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
+            left.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
             f.many(
                 *id,
                 &Many {
-                    // The plain ones of the hill's own stones have the picture
-                    // of the rock they lie on.
-                    image: Some(if k % 3 > 0 && k / 3 < WALL {
+                    image: Some(if k % 3 > 0 && (CRAG..WALL).contains(&(k / 3)) {
                         CLIFF
                     } else {
                         ROCKS[k / 3]
@@ -883,8 +881,8 @@ impl World {
         // to see that it is not bare.
         let off = long([eye[0] - hero[0], eye[2] - hero[2]]);
         let far = 1.0 + 0.35 * ((off - 14.0) / 16.0).clamp(0.0, 1.0);
-        let fuel = thrift.left();
-        self.thrift.set(thrift);
+        let fuel = left.left();
+        self.thrift.set(left);
         self.meadow.draws(f, sight, eye, PLANTS, (dt, fuel, far))
     }
 
@@ -944,9 +942,16 @@ impl World {
         if !(sight.sees(mid, r) || r > SHADES && sight.sees_shadow(mid, r)) {
             return;
         }
-        let wide = size / sqrt(far).max(0.1) / (1.0 + PLAINER * self.thrift.get().ease());
-        beds[3 * form + usize::from(wide < WHOLE) + usize::from(wide < PLAIN)]
-            .push(Instance { matrix: *at, tint });
+        let wide = size / sqrt(far).max(0.1);
+        let (crag, ease) = ((CRAG..WALL).contains(&form), self.thrift.get().ease());
+        let plain = thrift::stone(crag, wide, ease);
+        // A crag's plain forms have the picture of the rock they lie on, which
+        // is darker than its own.
+        let light = if crag && plain > 0 { DARKER } else { 1.0 };
+        beds[3 * form + plain].push(Instance {
+            matrix: *at,
+            tint: tint.map(|v| (light * v).min(2.0)),
+        });
     }
 
     /// Light laid on the ground: a fan before a guard that is about to strike,
