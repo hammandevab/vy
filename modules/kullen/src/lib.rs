@@ -16,6 +16,7 @@
 //! | `src/lib.rs` | here: keys in, a step, the eye, the picture, the menus |
 //! | `src/world.rs` | what the hill looks like |
 //! | `src/people.rs` | which pose each figure has |
+//! | `src/crowd.rs` | the dearest frame there can be, for `tools/crowd_fuel.sh` |
 //! | `src/fx.rs`, `src/sounds.rs` | sparks, light, and what is heard |
 //! | `src/words.rs` | every word on the screen |
 //! | `src/steg.rs` | how the figures' steps go, written by `vy-dev gait` |
@@ -23,6 +24,7 @@
 
 extern crate alloc;
 
+mod crowd;
 mod fx;
 mod menu;
 mod people;
@@ -261,8 +263,9 @@ impl Page {
         {
             self.people = People::of(&self.store);
             self.whole = self.people.is_some();
+            // To make them is a frame's work: the next is the first with them.
         }
-        Ok(self.whole)
+        Ok(false)
     }
 
     /// What the player asks of the rules now. A press is in one ask alone.
@@ -317,7 +320,7 @@ impl Page {
     pub(crate) fn marks(&self) -> Vec<Mark> {
         let me = self.table.me();
         (1..)
-            .zip(&self.table.world().guards)
+            .zip(&crowd::drawn(self.table.world()).guards)
             .filter(|(_, g)| {
                 matches!(
                     g.does,
@@ -388,9 +391,11 @@ impl Page {
         let Some(people) = &mut self.people else {
             return Ok(());
         };
-        let (rules, me) = (self.table.world(), self.table.me());
-        people.pose(rules, me, dt)?;
-        self.fx.frame(rules, people, self.now);
+        let (rules, me) = (crowd::drawn(self.table.world()), self.table.me());
+        vy_sdk::span!("poses");
+        people.pose(&rules, me, dt)?;
+        vy_sdk::span!("sparks and steps");
+        self.fx.frame(&rules, people, self.now);
         for foot in people.fell() {
             self.sounds
                 .step(foot.at, if foot.who == me { 0.5 } else { 0.35 });
@@ -486,6 +491,8 @@ impl Page {
         let held = |code| if key_down(code) { 1.0 } else { 0.0 };
         let turns = held(key::RIGHT) - held(key::LEFT);
         self.cam.turn([2.4 * dt * turns, 0.0]);
+        #[cfg(feature = "crowd")]
+        self.cam.turn([crowd::TURN, 0.0]);
         let hero = &self.table.world().heroes[me];
         let mut held = Held::man(on(at, hero.body.y));
         // The nearest who hunts him is to be in the picture as well.
@@ -528,15 +535,15 @@ impl Page {
     }
 
     #[inline(never)]
-    fn picture(&mut self, f: &mut Frame) -> Result<(), VyError> {
+    fn picture(&mut self, f: &mut Frame, dt: f32) -> Result<(), VyError> {
         let Some(people) = &self.people else {
             return Ok(());
         };
-        let rules = self.table.world();
+        let rules = &crowd::drawn(self.table.world());
         f.scene(&self.scene())?;
         let sight = Sight::new(&self.scene(), (self.window.width, self.window.height));
         self.world.meshes(f, &sight)?;
-        people.meshes(f, self.eye.at)?;
+        people.meshes(f, self.eye.at, &sight)?;
         f.look(&self.world.light().look())?;
         for light in self.fx.lights(rules, people, self.now).into_iter().take(8) {
             f.light(&light)?;
@@ -558,13 +565,14 @@ impl Page {
         self.world.matters(f, self.now)?;
         // The figures first: a list has room for so much, and the last of the
         // grass is what can be left out.
-        people.bends(f, rules, self.eye.at)?;
+        vy_sdk::span!("figures");
+        people.bends(f, rules, self.eye.at, &sight)?;
         match self.world.many(
             f,
             &sight,
             &self.veil,
             (self.eye.at, self.eye.target),
-            people.heroes(),
+            (dt, people.fuel(self.eye.at, &sight)),
         ) {
             Err(VyError::DlFull) => {}
             other => other?,
@@ -722,9 +730,11 @@ impl App for Page {
         self.dt = dt;
         // It is a game: there is always another frame.
         request_frame();
+        vy_sdk::span!("loading");
         if !self.loads()? {
             return self.curtain(f);
         }
+        vy_sdk::span!("rules");
         self.sounds.desk.frame(now_ms());
         // Alone a pause is a pause. In a room the others go on.
         let stands = self.shows == Shows::Paused && self.table.seat() == Seat::Alone;
@@ -739,12 +749,14 @@ impl App for Page {
             }
         }
         self.keeps_there(dt_ms);
+        vy_sdk::span!("the eye");
         self.looks(dt);
         let way = unit(vy_sdk::space::sub(self.eye.target, self.eye.at));
         let rules = self.table.world();
         let burns = if rules.lit > 0 { 0.9 } else { 0.0 };
         self.sounds.frame((self.eye.at, way), burns);
-        self.picture(f)?;
+        self.picture(f, dt)?;
+        vy_sdk::span!("on the screen");
         self.sounds.send();
         self.over(f)
     }

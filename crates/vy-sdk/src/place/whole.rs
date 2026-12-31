@@ -9,6 +9,7 @@
 //! let mut place = Place::new(ResourceId(5));
 //! // In each frame until it is there:
 //! if !place.builds()? { return self.curtain(f, place.share()); }
+//! place.frames(dt, (eye, chest), hero.fuel());
 //! // Then, in the list's order:
 //! let scene = place.light().scene(view, focal, size, middle);
 //! f.scene(&scene)?;
@@ -23,13 +24,14 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::Cell;
 
 use vy_rules::place::Ground;
 use vy_rules::walk::V2;
 
 use super::sky::{Light, Sky, SkyImages};
-use super::{number, word, Ball, Forms, Grown, Opening, Pack};
+use super::thrift::{Thrift, INSTANCE, THING};
+use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use crate::error::VyError;
 use crate::follow::{Shape, Veil};
 use crate::frame::Frame;
@@ -39,7 +41,7 @@ use crate::prelude::ResourceId;
 use crate::res;
 use crate::shapes::lathe;
 use crate::sight::{self, Sight};
-use crate::space::{place, place_sized, M34, TAU, V3};
+use crate::space::{place, M34, TAU, V3};
 
 /// How many files a place is.
 pub const FILES: u16 = 32;
@@ -93,68 +95,19 @@ const ROCKS: [u16; 4] = [BLOCK, BLOCK, CRAG, CRAG];
 /// How large a stone is in the window when it has its whole form and its plain
 /// one, when it is left out, and how large one is whose shadow is followed
 /// from beside it: pixels, and metres.
-const WHOLE: f32 = 64.0;
-const PLAIN: f32 = 26.0;
+const WHOLE: f32 = 80.0;
+const PLAIN: f32 = 28.0;
 const SPECK: f32 = 10.0;
 const SHADES: f32 = 0.6;
-
-/// What is low and grows or lies on the ground, in the order of `orter.bin`:
-/// to how far off it has its first form and its second, and where the last of
-/// it is gone, metres.
-const SORTS: [(f32, f32, f32); 11] = [
-    (5.5, 14.0, 44.0),
-    (6.5, 16.0, 50.0),
-    (5.5, 13.0, 46.0),
-    (8.0, 20.0, 50.0),
-    (8.0, 20.0, 42.0),
-    (6.0, 16.0, 42.0),
-    (6.0, 14.0, 34.0),
-    (6.0, 13.0, 26.0),
-    (5.0, 11.0, 24.0),
-    (5.0, 9.0, 15.0),
-    (6.0, 12.0, 22.0),
-];
-/// Those from here on have no picture and do not sway: sticks and gravel.
-const BARE: usize = 9;
-const FORMS: usize = 3;
-/// How far off the last of it is seen.
-const MOST: f32 = 50.0;
-/// How wide the squares are that it is drawn and left out by.
-const SQUARE: f32 = 2.6;
-/// How much of what grows is read in a frame, and how much of the files is
-/// handed to the client.
-const SOWS: usize = 2400;
+/// How much larger it has to be, and how much nearer a tree, where there is
+/// least fuel for them ([`Thrift::ease`]).
+const PLAINER: f32 = 1.4;
+const SOONER: f32 = 8.0;
+/// What a frame costs besides the ground, the figures and what is green: the
+/// page's own, the sky, the water and what stands on the screen.
+const REST: f32 = 600_000.0;
+/// How much of the files is handed to the client in a frame.
 const PORTION: usize = 110_000;
-/// How many of one sort go in one part of the list.
-const MANY: usize = 1000;
-
-/// How much there is of each sort so far off, how wide and high each is then,
-/// its form, and how much of it still has the form before: a bed goes over
-/// from one form to the next plant by plant. `FADES` steps to a metre.
-type Fade = [(f32, f32, f32, usize, f32); SORTS.len()];
-const FADES: f32 = 5.0;
-
-fn fade(d: f32) -> Fade {
-    SORTS.map(|(first, second, gone)| {
-        let left = ((gone - d) / (gone - first)).clamp(0.0, 1.0);
-        let share = left * (0.06 + 0.94 * left * left);
-        // Over from a sixth before the bound to a sixth after it.
-        let over = |at: f32| ((d / at - 0.84) / 0.32).clamp(0.0, 1.0);
-        let (one, two) = (over(first), over(second));
-        let (form, still) = if two > 0.0 {
-            (2, 1.0 - two)
-        } else {
-            (1, 1.0 - one)
-        };
-        (
-            share,
-            1.35 - 0.35 * share,
-            1.15 - 0.15 * share,
-            form,
-            still * share,
-        )
-    })
-}
 
 /// A tree or a stone where it stands.
 struct Thing {
@@ -178,31 +131,37 @@ pub struct Place {
     /// The file that is open, and how many of its models are handed over.
     open: Option<(Pack, usize)>,
     opening: Opening,
-    coats: Vec<(usize, ModelId, Ball)>,
-    low: Vec<ModelId>,
+    coats: Vec<(usize, Form, Ball)>,
     /// Which sort each of the wood is of, and its forms; and one that is made
     /// of two models, when the first of them has come.
     wood: Vec<(usize, Forms)>,
-    half: Option<(ModelId, Ball)>,
-    stones: Vec<(ModelId, Ball)>,
+    half: Option<(Form, Ball)>,
+    stones: Vec<(Form, Ball)>,
     things: Vec<Thing>,
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
     streams: Vec<(V3, [[f32; 4]; 4])>,
-    /// What grows, a square after the other, with its sort and its turn when
-    /// only a share of them is seen; where each square begins and its middle.
-    plants: Vec<(Instance, u8, f32)>,
-    squares: Vec<usize>,
-    middles: Vec<V3>,
-    fades: Vec<Fade>,
-    sown: Option<(Vec<u8>, usize)>,
-    /// What is drawn of each form this time, kept from frame to frame.
-    beds: RefCell<Vec<Vec<Instance>>>,
+    /// What grows, what all that is green may cost, and what the ground did.
+    meadow: Meadow,
+    thrift: Cell<Thrift>,
+    laid: Cell<f32>,
+    dt: f32,
+    figures: f32,
     veil: Veil,
     shape: Option<Shape>,
 }
 
 /// The steps it is built in; each takes one frame or more.
 const STEPS: usize = 9;
+
+impl Bed for Ground {
+    fn height(&self, p: V2) -> f32 {
+        Ground::height(self, p)
+    }
+
+    fn half(&self) -> f32 {
+        Ground::half(self)
+    }
+}
 
 impl Place {
     /// The place whose files begin at `first` in the package.
@@ -269,18 +228,6 @@ impl Place {
         [p[0], self.ground.height(p) + y, p[1]]
     }
 
-    /// `m` leaned the way the ground does at `p`.
-    fn leaned(&self, mut m: M34, p: V2) -> M34 {
-        let e = 0.5;
-        let y = self.ground.height(p);
-        let sx = (self.ground.height([p[0] + e, p[1]]) - y) / e;
-        let sz = (self.ground.height([p[0], p[1] + e]) - y) / e;
-        for k in 0..3 {
-            m[4 + k] += sx * m[k] + sz * m[8 + k];
-        }
-        m
-    }
-
     /// The ground, what stands on it and how the water runs, out of
     /// `plats.bin`.
     fn stands(&mut self) -> Result<bool, VyError> {
@@ -304,7 +251,7 @@ impl Place {
                 *v *= size[k % 4];
             }
             if b[3] & 2 != 0 {
-                at = self.leaned(at, p);
+                at = self.ground.leaned(at, p);
             }
             let hide = (b[3] & 1 != 0).then_some(hides);
             hides += usize::from(hide.is_some());
@@ -368,10 +315,10 @@ impl Place {
                 (MARK, _) if sort == WATERS => {
                     let k = self.waters.len();
                     let (colour, waves) = self.streams.get(k).copied().unwrap_or_default();
-                    self.waters.push((id, colour, waves));
+                    self.waters.push((id.0, colour, waves));
                 }
                 (MARK, _) => self.coats.push((sort, id, ball)),
-                (LOW, _) => self.low.push(id),
+                (LOW, _) => self.meadow.takes(id),
                 (WOOD, None) => self.half = Some((id, ball)),
                 (WOOD, Some((near, ball))) => {
                     self.wood.push((sort, Forms::two(near, id, ball)));
@@ -405,67 +352,10 @@ impl Place {
         }
     }
 
-    /// Some more of what grows, out of `vaxter.bin`: how many squares there
-    /// are each way, how many plants each has, and for each its sort, its
-    /// turn, where, how large, its colour and how high over the ground.
+    /// Some more of what grows, out of `vaxter.bin`.
     fn grows(&mut self) -> Result<bool, VyError> {
-        const EACH: usize = 11;
-        let Some((bytes, done)) = &mut self.sown else {
-            let bytes = res::read(self.id(PLANTS_FILE))?;
-            let across = (word(&bytes, 0) as usize).min(256);
-            let mut at = 0;
-            self.squares.push(0);
-            let mid = |n: usize| (n as f32 + 0.5 - 0.5 * across as f32) * SQUARE;
-            for k in 0..across * across {
-                let p = [mid(k % across), mid(k / across)];
-                self.middles.push([p[0], self.ground.height(p) + 0.3, p[1]]);
-                at += super::half(&bytes, 4 + 2 * k) as usize;
-                self.squares.push(at);
-            }
-            self.fades = (0..(MOST * FADES) as usize)
-                .map(|k| fade((k as f32 + 0.5) / FADES))
-                .collect();
-            self.plants.reserve_exact(at.min(200_000));
-            self.sown = Some((bytes, 0));
-            return Ok(false);
-        };
-        let (bytes, from) = (core::mem::take(bytes), *done);
-        let head = 4 + 2 * (self.squares.len() - 1);
-        let rest = bytes.get(head + EACH * from..).unwrap_or_default();
-        let half = self.ground.half();
-        let mut square = self.squares.partition_point(|&at| at <= from) - 1;
-        for (k, b) in rest.chunks_exact(EACH).take(SOWS).enumerate() {
-            let k = from + k;
-            while self.squares.get(square + 1).is_some_and(|&at| at <= k) {
-                square += 1;
-            }
-            // They come in no order: the first share of them is spread as all
-            // are, and what is drawn of a square is its first share.
-            let begin = self.squares[square];
-            let all = self.squares.get(square + 1).map_or(1, |to| to - begin);
-            let along = |k: usize| super::half(b, k) * (2.0 * half / 65_535.0) - half;
-            let p = [along(2), along(4)];
-            let turn = TAU * f32::from(b[1]) / 256.0;
-            let at = place_sized(
-                self.on(p, 0.005 * f32::from(b[10])),
-                turn,
-                0.01 * f32::from(b[6]),
-            );
-            let plant = Instance {
-                matrix: if b[10] > 0 { at } else { self.leaned(at, p) },
-                tint: [b[7], b[8], b[9]].map(|v| f32::from(v) / 110.0),
-            };
-            let turn = (k - begin) as f32 / all.max(1) as f32;
-            self.plants
-                .push((plant, b[0].min(SORTS.len() as u8 - 1), turn));
-        }
-        let all = *self.squares.last().unwrap_or(&0);
-        if self.plants.len() < all && !rest.is_empty() {
-            self.sown = Some((bytes, from + SOWS));
-            return Ok(false);
-        }
-        self.sown = None;
-        Ok(true)
+        let file = self.id(PLANTS_FILE);
+        self.meadow.grows(|| res::read(file), &self.ground)
     }
 
     fn heaven(&self) -> SkyImages {
@@ -480,7 +370,8 @@ impl Place {
     /// The sky and the ground: right after the scene.
     pub fn meshes(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
         self.sky.meshes(f, &self.heaven())?;
-        for (coat, id, (mid, r)) in &self.coats {
+        let mut laid = 0.0;
+        for (coat, (id, fuel), (mid, r)) in &self.coats {
             let Some(&(image, tint, gloss)) = COATS.get(*coat) else {
                 continue;
             };
@@ -493,7 +384,9 @@ impl Place {
             // What lies on the ground throws no shadow of its own.
             mesh.casts = shades;
             f.mesh(*id, &mesh)?;
+            laid += fuel + THING;
         }
+        self.laid.set(laid);
         Ok(())
     }
 
@@ -578,9 +471,12 @@ impl Place {
         Ok(())
     }
 
-    /// Takes away the trees that stand between `eye` and `what`: once a frame,
-    /// before [`Place::many`].
-    pub fn veils(&mut self, dt: f32, eye: V3, what: V3) {
+    /// A frame of `dt` seconds begins, before [`Place::many`]. The trees that
+    /// stand between `eye` and `what` are taken away, and `figures` is what
+    /// the page's own figures cost ([`crate::figure::Figure::fuel`]): what is
+    /// green has the fuel they leave ([`super::thrift`]).
+    pub fn frames(&mut self, dt: f32, (eye, what): (V3, V3), figures: f32) {
+        (self.dt, self.figures) = (dt, figures);
         let Some(shape) = &self.shape else { return };
         let hide = self.things.iter().filter(|t| t.hides.is_some());
         let things: Vec<(M34, &Shape)> = hide.map(|t| (t.at, shape)).collect();
@@ -590,6 +486,9 @@ impl Place {
     /// Everything that stands and grows, as far as it is seen from `eye`.
     pub fn many(&self, f: &mut Frame, sight: &Sight, eye: V3) -> Result<(), VyError> {
         crate::span!("place: trees");
+        let mut thrift = self.thrift.get();
+        thrift.begins(self.dt, REST + self.laid.get() + self.figures);
+        let ease = thrift.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
         for t in &self.things {
             if t.hides.is_some_and(|k| self.veil.left(k) < 0.5) {
@@ -617,7 +516,10 @@ impl Place {
                         tint: t.tint,
                     }],
                 };
-                forms.each(off, COARSE, &mut |id| f.many(id, &many))?;
+                forms.each(off + SOONER * ease, COARSE, &mut |(id, fuel)| {
+                    thrift.spends(THING + INSTANCE + fuel);
+                    f.many(id, &many)
+                })?;
                 continue;
             }
             // As large as it is in a window 690 pixels high.
@@ -626,7 +528,8 @@ impl Place {
             if wide < SPECK || !(sight.sees(mid, r) || r > SHADES && sight.sees_shadow(mid, r)) {
                 continue;
             }
-            let form = usize::from(wide < WHOLE) + usize::from(wide < PLAIN);
+            let plain = wide / (1.0 + PLAINER * ease);
+            let form = usize::from(plain < WHOLE) + usize::from(plain < PLAIN);
             if let Some(bed) = beds.get_mut(3 * t.form + form) {
                 bed.push(Instance {
                     matrix: t.at,
@@ -635,9 +538,10 @@ impl Place {
             }
         }
         for (k, instances) in beds.iter().enumerate().filter(|b| !b.1.is_empty()) {
-            let Some((id, _)) = self.stones.get(k) else {
+            let Some(((id, fuel), _)) = self.stones.get(k) else {
                 break;
             };
+            thrift.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
             // The plain ones have the picture of the rock they lie on.
             let image = if k % 3 > 0 { CLIFF } else { ROCKS[k / 3] };
             f.many(
@@ -653,75 +557,11 @@ impl Place {
                 },
             )?;
         }
-        self.meadow(f, sight, eye)
-    }
-
-    /// What grows: fewer of them further off, and each wider. One that is to
-    /// go sinks into the ground on the way.
-    fn meadow(&self, f: &mut Frame, sight: &Sight, eye: V3) -> Result<(), VyError> {
-        crate::span!("place: plants");
-        let mut beds = self.beds.borrow_mut();
-        beds.resize(SORTS.len() * FORMS, Vec::new());
-        beds.iter_mut().for_each(Vec::clear);
-        for (k, mid) in self.middles.iter().enumerate() {
-            let (from, to) = (self.squares[k], self.squares[k + 1]);
-            if from == to {
-                continue;
-            }
-            let d = [mid[0] - eye[0], mid[2] - eye[2]];
-            let off = sqrt(d[0] * d[0] + d[1] * d[1]);
-            if off > MOST || !sight.sees(*mid, 0.75 * SQUARE + 0.6) {
-                continue;
-            }
-            // One measure for the whole square, so that a plant costs next to
-            // nothing.
-            let Some(seen) = self.fades.get((off * FADES) as usize) else {
-                continue;
-            };
-            let share = seen.iter().fold(0.0f32, |most, s| most.max(s.0));
-            let to = to.min(from + (share * (to - from) as f32) as usize + 1);
-            for (plant, sort, turn) in self.plants.get(from..to).unwrap_or_default() {
-                let sort = usize::from(*sort) % SORTS.len();
-                let (share, wide, high, form, still) = seen[sort];
-                let up = 7.0 * (share - turn);
-                if up <= 0.0 {
-                    continue;
-                }
-                let up = up.min(1.0);
-                let (wide, high) = (wide * up, high * up);
-                let [a, b, c, x, d, e, g, y, h, i, j, z] = plant.matrix;
-                #[rustfmt::skip]
-                let matrix = [
-                    a * wide, b * high, c * wide, x,
-                    d * wide, e * high, g * wide, y,
-                    h * wide, i * high, j * wide, z,
-                ];
-                let form = form - usize::from(*turn < still);
-                beds[FORMS * sort + form].push(Instance {
-                    matrix,
-                    tint: plant.tint,
-                });
-            }
-        }
-        for (k, bed) in beds.iter().enumerate() {
-            let Some(id) = self.low.get(k) else { break };
-            let image = (k / FORMS < BARE).then(|| self.id(PLANTS));
-            for instances in bed.chunks(MANY) {
-                f.many(
-                    *id,
-                    &Many {
-                        image,
-                        gloss: 0.0,
-                        unlit: false,
-                        casts: false,
-                        receives: true,
-                        lined: false,
-                        instances,
-                    },
-                )?;
-            }
-        }
-        Ok(())
+        let fuel = thrift.left();
+        self.thrift.set(thrift);
+        let image = self.id(PLANTS);
+        self.meadow
+            .draws(f, sight, eye, image, (self.dt, fuel, 1.0))
     }
 
     /// The water at `now` seconds, and the clouds and the sun behind it: after

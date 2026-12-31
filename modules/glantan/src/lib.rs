@@ -213,7 +213,9 @@ impl Page {
         self.eye = self
             .cam
             .step(dt, &Held::man([x, y, z]), &|p| ground.open(p));
-        self.place.veils(dt, self.eye.at, [x, y + 1.15, z]);
+        let figures = hero.figure.fuel() + hero.sword.fuel();
+        self.place
+            .frames(dt, (self.eye.at, [x, y + 1.15, z]), figures);
     }
 
     /// A window higher than it is wide shows more up and down, or he would not
