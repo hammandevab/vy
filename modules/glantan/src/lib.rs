@@ -22,7 +22,7 @@ use vy_sdk::hud::{self, Caps, Side};
 use vy_sdk::load::ALL;
 use vy_sdk::m3::{Grade, Matter, Scene, Shade};
 use vy_sdk::math::{cos, sin, sqrt};
-use vy_sdk::moves::{Clips, Moves, Stands, Steps};
+use vy_sdk::moves::{Moves, Stands};
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{look, V3};
@@ -47,13 +47,10 @@ static WARES: [Ware; 2] = [
     Ware::file("svard", SWORD, SWORD_IMAGE, ALL),
 ];
 
-/// The hero's three gaits, metres a round and seconds, as `vy-dev gait` counts
-/// them out of his file.
-const STEPS: Steps = Steps {
-    walk: [1.483, 1.200],
-    run: [4.152, 0.733],
-    rush: [4.529, 0.600],
-};
+/// How the hero steps, and his clips: Kullen's, whose figure he is.
+#[path = "../../kullen/src/steg.rs"]
+#[allow(dead_code)]
+mod steg;
 
 const WAY: [usize; 4] = [0, 1, 2, 3];
 const ROLL: usize = 4;
@@ -132,7 +129,7 @@ impl Page {
         let mut fight = Fighter::new();
         fight.yaw = ground.yaw();
         self.hero = Some(Hero {
-            moves: Moves::new(figure.asset(), &Clips::SWORD, STEPS).ok_or(VyError::Resource)?,
+            moves: Moves::new(figure.asset(), &steg::BLADE, steg::HERO).ok_or(VyError::Resource)?,
             figure,
             sword: Things::of(sword, vec![(vy_sdk::space::place([0.0; 3], 0.0), [1.0; 3])]),
             body: Walker::new(ground.start()),
