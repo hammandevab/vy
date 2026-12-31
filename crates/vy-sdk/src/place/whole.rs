@@ -15,7 +15,7 @@
 //! let sight = Sight::new(&scene, size);
 //! place.meshes(f, &sight)?;
 //! f.look(&place.light().look())?;
-//! place.matters(f, now)?;
+//! place.matters(f, now, &[])?;
 //! hero.bends(f, [1.0; 3])?;
 //! place.many(f, &sight, eye)?;
 //! place.waters(f, now)?;
@@ -498,8 +498,10 @@ impl Place {
     }
 
     /// What its surfaces are made of, its haze and its wind at `now` seconds:
-    /// after the look, before what bends and what there is many of.
-    pub fn matters(&self, f: &mut Frame, now: f32) -> Result<(), VyError> {
+    /// after the look, before what bends and what there is many of. A list has
+    /// them in one order, so `own` is what the page's own images are made of:
+    /// the figures', for one.
+    pub fn matters(&self, f: &mut Frame, now: f32, own: &[Matter]) -> Result<(), VyError> {
         for (image, depth) in [
             (BOTTOM, 0.012),
             (TRAIL, 0.05),
@@ -524,6 +526,9 @@ impl Place {
             map: self.id(BED_SHINE),
             glow: 0.0,
         })?;
+        for matter in own {
+            f.matter(matter)?;
+        }
         for (image, edge) in [
             (TRAIL, 0.5),
             (BED, 0.5),
