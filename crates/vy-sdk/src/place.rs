@@ -541,7 +541,7 @@ impl Forms {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use alloc::vec;
+
 
     /// A trunk of three rings and twelve twigs.
     fn tree() -> Vec<u8> {
@@ -600,7 +600,7 @@ mod tests {
         let b = tree();
         assert!(Grown::read(&b[..b.len() - 1]).is_none());
         assert!(Grown::read(&[]).is_none());
-        assert!(Grown::read(&vec![0; 200]).is_none());
+        assert!(Grown::read(&[0; 200]).is_none());
     }
 
     #[test]
