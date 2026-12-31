@@ -1,6 +1,6 @@
 //! A whole place made from a recipe, drawn with a few calls.
 //!
-//! `smide/ny_plats.py` of the vy2 repository makes the files and lists them in
+//! The project's smithy makes the files and lists them in
 //! the page's manifest, in the order [`FILES`] counts them. The page says
 //! where the first of them is, and has the ground to walk on, the sky, what
 //! grows and the water:
@@ -46,7 +46,7 @@ use vy_sdk::thrift::{self, Thrift, INSTANCE, THING};
 /// How many files a place is.
 pub const FILES: u16 = 32;
 
-// Where each lies after the first, as `FILER` in `smide/ny_plats.py` has them.
+// Where each lies after the first, as `FILER` in the smithy has them.
 const GROUND_FILE: u16 = 0;
 const MARK: u16 = 1;
 const LOW: u16 = 2;

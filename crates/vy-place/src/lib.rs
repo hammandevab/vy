@@ -1,5 +1,5 @@
 //! A place out of files: ground, trees, stones and what grows, made by the
-//! tools of the vy2 repository (`smide/`) and drawn by any page.
+//! tools of the project's smithy and drawn by any page.
 //!
 //! The files are small because they say what a thing is and not every corner
 //! of it. A [`Pack`] holds many models, tightly written, which an [`Opening`]
@@ -56,7 +56,7 @@ fn half(b: &[u8], at: usize) -> f32 {
 }
 
 /// A direction out of two bytes: the eight sides of a ball folded flat
-/// (`vikt` in `smide/plats.py`).
+/// (`vikt` in the smithy).
 fn unfold(x: u8, z: u8) -> V3 {
     let (x, z) = (f32::from(x as i8), f32::from(z as i8));
     let y = 127.0 - x.abs() - z.abs();
@@ -67,7 +67,7 @@ fn unfold(x: u8, z: u8) -> V3 {
     [x * l, y * l, z * l]
 }
 
-/// Many models in one file (`packa` in `smide/plats.py`): a number for how
+/// Many models in one file (`packa` in the smithy): a number for how
 /// many sorts there are, one for how many models each has, one for how long
 /// each is, and then the models.
 #[derive(Clone, Debug, Default)]
@@ -115,7 +115,7 @@ impl Pack {
 const CORNERS: usize = 9_000;
 
 /// A model of a [`Pack`] on its way to the client. In the file a corner is
-/// sixteen bytes (`modell` in `smide/plats.py`): where it is and its place in
+/// sixteen bytes (`modell` in the smithy): where it is and its place in
 /// the picture as shares of a box, its normal folded into two bytes, and its
 /// colour. The client takes thirty-six (SPEC-D.5.1).
 #[derive(Default)]
@@ -194,7 +194,7 @@ fn boxed(low: V3, wide: V3) -> Ball {
 /// In how many parts a tree's twigs go over from one form to the other.
 pub const PARTS: usize = 6;
 
-/// A tree as its limbs and its twigs (`vaxt` in `smide/plats.py`): the limbs
+/// A tree as its limbs and its twigs (`vaxt` in the smithy): the limbs
 /// as lines with a thickness, the thickest first, and the twigs in no order,
 /// so that the first of them are spread as all are. Those are the ones that
 /// are there far off, and larger.
