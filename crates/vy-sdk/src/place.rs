@@ -11,6 +11,10 @@
 use alloc::vec::Vec;
 
 pub mod sky;
+mod whole;
+
+pub use vy_rules::place::Ground;
+pub use whole::{Place, FILES};
 
 use crate::error::VyError;
 use crate::m3::{self, ModelId, RawModel};
@@ -509,6 +513,11 @@ impl Forms {
         Ok(true)
     }
 
+    /// Whether all of its models are made.
+    pub fn whole(&self) -> bool {
+        self.built == MODELS
+    }
+
     /// The ball round it, for [`crate::sight::moved`].
     pub fn ball(&self) -> Ball {
         self.ball
@@ -541,7 +550,6 @@ impl Forms {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-
 
     /// A trunk of three rings and twelve twigs.
     fn tree() -> Vec<u8> {

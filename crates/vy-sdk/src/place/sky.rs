@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use super::{Opening, Pack};
 use crate::error::VyError;
 use crate::frame::Frame;
-use crate::m3::{self, Air, Glass, Look, Mesh, Model, ModelId, Scene};
+use crate::m3::{self, Air, Glass, Look, Mesh, Model, ModelId, Scene, Shade};
 use crate::math::{cos, sin};
 use crate::prelude::ResourceId;
 use crate::shapes::grid;
@@ -40,6 +40,10 @@ pub struct Light {
     pub drift: f32,
     /// How much of the sun's own shine the haze has.
     pub shine: f32,
+    /// How much of the sun is seen as shafts between the trees.
+    pub shafts: f32,
+    /// How hard it blows: 1 is an evening by the sea.
+    pub wind: f32,
 }
 
 impl Default for Light {
@@ -55,6 +59,8 @@ impl Default for Light {
             haze: [40.0, 620.0, 0.9, 2.0, 12.0],
             drift: 0.0,
             shine: 0.16,
+            shafts: 0.0,
+            wind: 1.0,
         }
     }
 }
@@ -79,6 +85,9 @@ impl Light {
             haze: [n(17), n(18), n(19), n(20), n(21)],
             drift: n(22),
             shine: n(23),
+            // Two that came later: a sky without them has none and as before.
+            shafts: n(24),
+            wind: if b.len() < 104 { 1.0 } else { n(25) },
         })
     }
 
@@ -114,6 +123,17 @@ impl Light {
             bloom: 0.2,
             bloom_from: 1.2,
             haze: self.shine,
+        }
+    }
+
+    /// How light falls: soft shadows, dark corners and the shafts.
+    pub fn shade(&self) -> Shade {
+        Shade {
+            ao_radius: 0.6,
+            ao_strength: 0.6,
+            soft: 2,
+            sharp: 8,
+            shafts: self.shafts,
         }
     }
 
