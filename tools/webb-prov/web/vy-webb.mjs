@@ -1147,6 +1147,18 @@ export function lockRules() {
       given.then(there, there);
     },
     /**
+     * The press was let go at `ms`: a button does what it says as it is let
+     * go, and a click is one press. Within GESTURE_MS of the press it is not
+     * answered until the page has answered this too, however long that takes
+     * a slow machine; held longer than that it is as if it had never been.
+     */
+    lifted(ms, given) {
+      if (s.pressMs === null || ms < s.pressMs || ms - s.pressMs > GESTURE_MS) return;
+      s.onTheWay += 1;
+      const there = () => { s.onTheWay -= 1; };
+      given.then(there, there);
+    },
+    /**
      * The page asks for the lock at `ms`: 'ask' when the browser may be
      * asked now, or `b` of the POINTER_LOCK the page gets instead: 4 where
      * the browser has no Pointer Lock, 3 when this check refuses it (no

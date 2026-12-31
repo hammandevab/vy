@@ -1205,6 +1205,25 @@ test('granskning 0144, fynd 5: the viewer asks the browser for the lock only aft
   answer();
   await new Promise((done) => { setTimeout(done); });
   assert(r.ask(9000, shown) === 3, 'a press the page has answered counts past its second');
+  // A button does what it says as it is let go: a click is one press, however
+  // slow the page is to answer its release, and one held for long is none.
+  r = lockRules();
+  let lifted;
+  r.pressed(1000, Promise.resolve());
+  await new Promise((done) => { setTimeout(done); });
+  r.lifted(1200, new Promise((done) => { lifted = done; }));
+  assert(r.ask(9000, shown) === 'ask', 'a click a slow page answers late is forgotten');
+  r.refused();
+  lifted();
+  await new Promise((done) => { setTimeout(done); });
+  assert(r.ask(9000, shown) === 3, 'a click the page has answered counts past its second');
+  r = lockRules();
+  r.pressed(1000);
+  r.lifted(1000 + GESTURE_MS + 1, new Promise(() => {}));
+  assert(r.ask(2100, shown) === 3, 'a press held for longer than a second counts as it is let go');
+  r = lockRules();
+  r.lifted(1000, new Promise(() => {}));
+  assert(r.ask(1100, shown) === 3, 'a release without a press is a press');
   // A press that goes backwards on the clock is none.
   r = lockRules();
   r.pressed(5000);

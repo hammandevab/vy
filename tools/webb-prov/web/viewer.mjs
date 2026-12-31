@@ -1494,7 +1494,9 @@ async function main() {
     nextMove = null;
     // A finger or a pen lifted is the browser's gesture, not its touch.
     if (audioGesture('pointerup', e)) audio.gesture();
-    send(page.pointer('up', at(e)));
+    const given = page.pointer('up', at(e));
+    rules.lifted(clock(), given);
+    send(given);
   };
   // The page has one pointer: of several fingers on it it is told of the
   // first, whatever fingers are on the drawn gamepad.
