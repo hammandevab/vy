@@ -46,6 +46,7 @@ pub mod moves;
 pub mod msg;
 pub mod num;
 pub mod once;
+pub mod place;
 pub mod qoa;
 mod raw;
 pub mod res;

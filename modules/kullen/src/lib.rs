@@ -26,13 +26,10 @@ extern crate alloc;
 mod fx;
 mod menu;
 mod people;
-mod sky;
 mod sounds;
 mod steg;
 mod words;
 mod world;
-// The numbers of the light, as `smide/himmel.py` writes them.
-mod light;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -50,9 +47,10 @@ use vy_sdk::fight;
 use vy_sdk::follow::{Eye, Follow, Held, Veil};
 use vy_sdk::keep::{Loaded, Saves, Shelf, Tells, Why};
 use vy_sdk::load::ALL;
-use vy_sdk::m3::{Grade, Look, Scene, Shade};
+use vy_sdk::m3::{Grade, Scene, Shade};
 use vy_sdk::math::cos;
 use vy_sdk::math::sin;
+use vy_sdk::place::sky::SkyImages;
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{add, look, unit, V3};
@@ -95,15 +93,22 @@ pub(crate) const MAUL: ResourceId = ResourceId(27);
 pub(crate) const STONES_FILE: ResourceId = ResourceId(29);
 pub(crate) const BEACON_FILE: ResourceId = ResourceId(30);
 /// The place: the sky in seven pictures, the ground, and what it is of.
-pub(crate) const SKY_IMAGES: [ResourceId; 7] = [
-    ResourceId(31),
-    ResourceId(32),
-    ResourceId(33),
-    ResourceId(34),
-    ResourceId(35),
-    ResourceId(36),
-    ResourceId(37),
-];
+pub(crate) const HEAVEN: SkyImages = SkyImages {
+    bowl: [
+        ResourceId(31),
+        ResourceId(32),
+        ResourceId(33),
+        ResourceId(34),
+        ResourceId(35),
+        ResourceId(36),
+        ResourceId(37),
+    ],
+    hills: ResourceId(45),
+    clouds: [ResourceId(46), ResourceId(47), ResourceId(48)],
+    glow: SPARK,
+};
+pub(crate) const SKY_FILE: ResourceId = ResourceId(49);
+pub(crate) const SAND_MATTER: ResourceId = ResourceId(50);
 pub(crate) const MARK_FILE: ResourceId = ResourceId(38);
 pub(crate) const SAND: ResourceId = ResourceId(39);
 pub(crate) const CLIFF: ResourceId = ResourceId(40);
@@ -511,25 +516,8 @@ impl Page {
             _ => on([0.0; 2], 0.0),
         };
         let focal = 0.5 * h / HALF_TAN * self.narrow() / self.eye.wide;
-        Scene {
-            view: look(self.eye.at, self.eye.target),
-            focal: focal.max(1.0),
-            centre: [0.5 * w, 0.5 * h],
-            near: 0.12,
-            far: 700.0,
-            sun_dir: unit(light::SUN_AT),
-            sun: light::SUN,
-            sky: light::SKY,
-            ground: light::GROUND,
-            fog: light::FOG,
-            fog_start: 40.0,
-            fog_full: 620.0,
-            fog_most: 0.94,
-            shadow_centre: middle,
-            shadow_radius: 17.0,
-            shadow_reach: 60.0,
-            clear: light::FOG,
-        }
+        let view = look(self.eye.at, self.eye.target);
+        self.world.light().scene(view, focal, (w, h), middle)
     }
 
     #[inline(never)]
@@ -542,12 +530,7 @@ impl Page {
         let sight = Sight::new(&self.scene(), (self.window.width, self.window.height));
         self.world.meshes(f, &sight)?;
         people.meshes(f, self.eye.at)?;
-        f.look(&Look {
-            exposure: light::EXPOSURE,
-            bloom: 0.2,
-            bloom_from: 1.2,
-            haze: 0.16,
-        })?;
+        f.look(&self.world.light().look())?;
         for light in self.fx.lights(rules, people, self.now).into_iter().take(8) {
             f.light(&light)?;
         }
