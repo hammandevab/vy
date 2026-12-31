@@ -756,6 +756,9 @@ export async function servedViewer({ send, evaluate }) {
     // A game of the site's goes there by itself with the mouse, so that
     // Ctrl+W is the game's (SPEC-7.2.15), and not once the user has left it.
     const locksIn = async () => {
+      // Not from under the lock: the browser would ask first, and wait.
+      await evaluate('document.exitPointerLock()');
+      await sleep(300);
       await open('/webb/las');
       await key('KeyA', 'a', 65, 'rawKeyDown');
       await key('KeyA', 'a', 65, 'keyUp');
@@ -989,8 +992,12 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(300);
     const mouseRow = (await state()).status;
     c6 = await canvas();
-    check(t6.pad === '' && t6.lock && t6.bar === 'flex' && mouseRow.startsWith('Musen är låst') && eventBars(c6.px, c6.w)[6] === 11,
-      `and its next press: the pad "${t6.pad}", the browser's lock ${t6.lock}, the row ${t6.bar}: "${mouseRow}"`);
+    // With the browser's lock it is a computer's, on the whole screen (SPEC-7.2.15).
+    const mouseWhole = await evaluate('document.fullscreenElement !== null');
+    check(t6.pad === '' && t6.lock && mouseWhole && t6.bar === 'flex' && mouseRow.includes('Musen är låst') && eventBars(c6.px, c6.w)[6] === 11,
+      `and its next press: the pad "${t6.pad}", the browser's lock ${t6.lock}, whole ${mouseWhole}, the row ${t6.bar}: "${mouseRow}"`);
+    await evaluate('document.exitFullscreen()');
+    await sleep(500);
     await evaluate('document.exitPointerLock()');
     await sleep(300);
     // A page that asked for it is told where the finger was (SPEC-7.2.10),
