@@ -248,14 +248,28 @@ fn f32_at(b: &[u8], i: usize) -> f32 {
 }
 
 /// Whether every number in `b` is one. By its bits: all of a number's
-/// exponent is set in those that are infinite or none.
+/// exponent is set in those that are infinite or none, and then one more at
+/// its foot goes over into the sign's place, which was cleared. Two numbers at
+/// a time and eight a round: a figure has some hundred thousand of them, and
+/// it is read in a frame.
 fn finite(b: &[u8]) -> bool {
-    let mut bad = false;
-    for b in b.as_chunks::<4>().0 {
-        let v = u32::from_le_bytes(*b);
-        bad |= v & 0x7F80_0000 == 0x7F80_0000;
+    const EXPONENT: u64 = 0x7F80_0000_7F80_0000;
+    const FOOT: u64 = 0x0080_0000_0080_0000;
+    const OVER: u64 = 0x8000_0000_8000_0000;
+    let two = |b: &[u8; 8]| (u64::from_le_bytes(*b) & EXPONENT) + FOOT;
+    let (rounds, rest) = b.as_chunks::<32>();
+    let mut bad = 0;
+    for r in rounds {
+        // Written out: a page is built small, and there a loop of four stays
+        // a loop.
+        let r = r.as_chunks::<8>().0;
+        bad |= two(&r[0]) | two(&r[1]) | two(&r[2]) | two(&r[3]);
     }
-    !bad
+    for r in rest.as_chunks::<4>().0 {
+        let v = u64::from(u32::from_le_bytes(*r));
+        bad |= (v & EXPONENT) + (FOOT & 0xFFFF_FFFF);
+    }
+    bad & OVER == 0
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -760,6 +774,25 @@ impl<'a> Asset<'a> {
 mod tests {
     use super::*;
     use alloc::vec;
+
+    /// Wherever it stands among others, one that is no number is found, and
+    /// the largest and the smallest that are numbers are none of them.
+    #[test]
+    fn one_that_is_no_number_is_found_wherever_it_is() {
+        let most = [f32::MAX, f32::MIN, -0.0, f32::MIN_POSITIVE, 1.0e-45, 1.5];
+        let row = |n: usize| (0..n).map(|k| most[k % most.len()]).collect::<Vec<f32>>();
+        let bytes = |v: &[f32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        for n in 0..21 {
+            assert!(finite(&bytes(&row(n))), "{n}");
+            for k in 0..n {
+                for no in [f32::NAN, -f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                    let mut v = row(n);
+                    v[k] = no;
+                    assert!(!finite(&bytes(&v)), "{no} at {k} of {n}");
+                }
+            }
+        }
+    }
 
     /// A quarter turn about y takes x to −z, the scale applies first and
     /// the translation last, and a quaternion twice as long is the same
