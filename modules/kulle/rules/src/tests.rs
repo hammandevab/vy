@@ -3,6 +3,7 @@
 
 use super::*;
 use std::vec::Vec;
+use vy_rules::fight::{HEWS, ROLLS};
 use vy_rules::room::{fits, Mirror, Served};
 use vy_rules::trial::{corners, plays, Human, Minds, Run};
 use vy_rules::wire::Wire;
@@ -30,7 +31,7 @@ impl Hand {
     fn asks(&mut self, w: &World) -> Ask {
         let me = &w.heroes[0];
         let at = me.body.at;
-        if me.act == Act::Lies {
+        if !me.fight.up() {
             self.on = 0;
             return Ask::default();
         }
@@ -64,14 +65,17 @@ impl Hand {
             Some(p) => *p,
             // Those that are left, and then the beacon.
             // Beside it: no way leads into the bowl itself.
-            None => near.map_or([1.3, -1.3], |g| g.body.at),
+            None => near.map_or([1.1, -1.1], |g| g.body.at),
         };
         if near.is_none() && far(at, hill::TOP) < hill::BOWL + 1.0 {
             return Ask::default();
         }
         let ways = hill::WAYS.get().to(goal, &hill::clear);
         let to = ways.from(at, &hill::clear).map_or(goal, |w| w.to);
-        Ask::to(ahead(yaw_to(at, to)), 0)
+        // Softly up to where it is to stop.
+        let last = near.is_none() && self.on == hill::PATH.len();
+        let soft = if last { far(at, goal) / 4.0 } else { 1.0 }.clamp(0.15, 1.0);
+        Ask::to(ahead(yaw_to(at, to)).map(|v| soft * v), 0)
     }
 }
 
@@ -124,13 +128,13 @@ fn one_who_stands_still_is_beaten_and_told_of_it_first() {
         let had = w.count;
         Game::step(&mut w, &[Ask::default(); SEATS]);
         Game::news(&w, had, &mut news);
-        if w.heroes[0].act == Act::Lies {
+        if !w.heroes[0].fight.up() {
             break;
         }
     }
     let of = |what: What| news.iter().filter(|h| h.what == what).count();
     assert_eq!(of(What::Falls), 1);
-    assert_eq!(of(What::Hurt), usize::from(LIFE));
+    assert_eq!(of(What::Hurt), 5);
     assert!(of(What::Warns) >= of(What::Strikes));
     // Every blow was seen coming for as long as it says.
     for blow in news.iter().filter(|h| h.what == What::Strikes) {
@@ -163,6 +167,97 @@ fn every_place_has_a_way_to_the_top() {
     }
 }
 
+/// A guard whose blow is thrown off has lost its footing and is open for a
+/// while; every third blow is one to roll away from.
+#[test]
+fn a_guard_can_be_parried_out_of_its_footing() {
+    use vy_rules::fight;
+    let mut w = Game::opens(1);
+    Game::joins(&mut w, 0, b"Bo", None);
+    w.heroes[0].body = Walker::new([9.0, -6.5]);
+    let mut news = Vec::new();
+    for _ in 0..60 * 20 {
+        // Up with the guard just before it bites, and away from the third.
+        let g = w.guards.iter().find(|g| g.does == Does::Hews);
+        let soon = g.is_some_and(|g| (0.0..0.12).contains(&(GUARD_HEW.warn - g.t)));
+        let void = g.is_some_and(|g| g.void);
+        let mut ask = Ask::default();
+        (ask.hold, ask.press) = match (soon, void) {
+            (true, false) => (fight::GUARDS, 0),
+            (true, true) => (0, ROLLS),
+            _ => (0, 0),
+        };
+        let had = w.count;
+        Game::step(
+            &mut w,
+            &[ask, Ask::default(), Ask::default(), Ask::default()],
+        );
+        Game::news(&w, had, &mut news);
+    }
+    let of = |what: What| news.iter().filter(|h| h.what == what).count();
+    assert!(of(What::Parries) >= 3, "{}", of(What::Parries));
+    assert!(of(What::Reels) >= 1);
+    assert_eq!(of(What::Falls), 0);
+}
+
+/// With the guard up one is safe from every side for as long as there is
+/// breath, though nobody has said whom one looks at.
+#[test]
+fn a_guard_that_is_held_is_towards_the_one_who_strikes() {
+    use vy_rules::fight;
+    for turn in 0..12 {
+        let mut w = Game::opens(1);
+        Game::joins(&mut w, 0, b"Bo", None);
+        w.heroes[0].body = Walker::new([9.0, -6.5]);
+        w.heroes[0].fight.yaw = 0.52 * turn as f32;
+        let ask = Ask {
+            hold: fight::GUARDS,
+            ..Ask::default()
+        };
+        let mut news = Vec::new();
+        let mut asks = [Ask::default(); SEATS];
+        asks[0] = ask;
+        while w.step < 60 * 20 && news.is_empty() {
+            Game::step(&mut w, &asks);
+            Game::news(&w, 0, &mut news);
+            news.retain(|h: &Happened| matches!(h.what, What::Bears | What::Parries | What::Hurt));
+        }
+        let first = news.first().map(|h| h.what);
+        assert_eq!(first, Some(What::Bears), "turned {turn}");
+    }
+}
+
+/// Two who throw off the same blow do not help the guard up again.
+#[test]
+fn two_may_parry_the_same_blow() {
+    use vy_rules::fight;
+    let mut w = Game::opens(1);
+    let seats = [0, 1];
+    for seat in seats {
+        Game::joins(&mut w, seat, b"Bo", None);
+        w.heroes[seat].body = Walker::new([9.0 + 0.6 * seat as f32, -6.5]);
+    }
+    let mut reeled = 0;
+    for _ in 0..60 * 12 {
+        let g = w.guards.iter().find(|g| g.does == Does::Hews && !g.void);
+        let soon = g.is_some_and(|g| (0.0..0.12).contains(&(GUARD_HEW.warn - g.t)));
+        let mut asks = [Ask::default(); SEATS];
+        for seat in seats {
+            asks[seat].hold = if soon { fight::GUARDS } else { 0 };
+        }
+        let had = w.count;
+        Game::step(&mut w, &asks);
+        let mut news = Vec::new();
+        Game::news(&w, had, &mut news);
+        let of = |what: What| news.iter().filter(|h| h.what == what).count();
+        if of(What::Parries) == 2 {
+            reeled += 1;
+            assert!(w.guards.iter().any(|g| g.does == Does::Reels));
+        }
+    }
+    assert!(reeled > 0, "they never threw off the same one");
+}
+
 /// What comes over the wire is never trusted: whatever a page asks, the room
 /// goes on, and nobody is faster than one may be.
 #[test]
@@ -177,13 +272,17 @@ fn no_ask_does_harm() {
             Ask {
                 go: [c(1) as i8, c(2) as i8],
                 press: c(3),
+                hold: c(4),
+                on: c(5),
             }
         });
         let was = w.heroes.clone();
         Game::step(&mut w, &asks);
         for (a, b) in was.iter().zip(&w.heroes) {
             let d = far(a.body.at, b.body.at);
-            assert!(d < 0.3 || b.t == 0.0, "{d} at {step}");
+            // One who has lain begins at the foot of the hill.
+            let back = !a.fight.up() && b.fight.up();
+            assert!(d < 0.35 || back, "{d} at {step}");
             assert!(b.body.at.iter().all(|v| v.abs() < hill::EDGE + 0.4));
         }
     }

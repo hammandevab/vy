@@ -250,6 +250,8 @@ når i steg 1 bara sin egen värd, och där finns ingen.
 
 Ägarens beslut (genom samordnaren, 20 december 2026):
 
+- `VY_SIDOR_OWNERS` (kontonamn, åtskilda med blanksteg) får se alla sidor som har funnits, på `/alla`
+  (`docs/registret/README.md`).
 - `VY_SIDOR_BLOCKED` (kontonamn eller värdnamn, åtskilda med blanksteg), satt hos Railway, spärrar
   konton: deras värd svarar **410** på allt, och de kan varken ladda upp, ta bort sidor, göra eller
   ta tillbaka nycklar eller börja om, varken på `publicera` eller med `vy-dev`.
@@ -452,7 +454,8 @@ aldrig i adressen och aldrig i loggen.
 | `POST /_vy/bygg/job/<id>/publish` | `{"page": "<sida>"}` | sidans `vy://`-adress; `409` när kontots nyckel är dess egen eller bygget inte höll |
 
 Ett jobb tillhör kontot bakom nyckeln och ingen annan (ett annat kontos nyckel får `404`); resultatet
-glöms 30 minuter efter att det är klart. Utan `VY_BYGG_URL`, eller utan användares sidor
+glöms 30 minuter efter att det är klart. Att sidan har byggts, vad den heter, kontot och tiden står kvar i sajtens register
+(`docs/registret/README.md`), som bara sajtens ägare ser; `/bygg` säger det till den som bygger. Utan `VY_BYGG_URL`, eller utan användares sidor
 (`VY_SIDOR_ZONE`), svarar allt under `/_vy/bygg/` 404.
 
 Mellan `vy-serve` och `vy-bygg` (bara på det privata nätet): `GET /hello`, `GET /health` och
@@ -675,9 +678,9 @@ Vill ägaren ändå ha `mcp.vyber.se` är det en domän och ett byte av adress, 
 | Verktyg | Gör | Läser bara |
 | --- | --- | --- |
 | `vy_handbook` | handboken, en del i taget (hela är 150 000 tecken, claude.ai:s tak för ett svar) och innehållsförteckningen | ja |
-| `vy_new_page` | mallens filer (`src/lib.rs`, `manifest.json`) för ett namn | ja |
-| `vy_build` | bygger filerna (steg 2), väntar högst 200 s (claude.ai väntar 240 s på ett verktyg) och svarar med felen, ABI-kontrollen, storleken, budgeten och förhandsbilden som bild | nej |
-| `vy_preview` | en annan storlek, fler frames eller andra capabilities för ett byggt jobb, som bild | ja |
+| `vy_new_page` | mallens filer (`src/lib.rs`, `manifest.json`) för ett namn; med `game` spelmallens (`crates/vy-serve/src/mcp/game.rs`): en lista med vad varje fil är, och med `read` texten i några av dem | ja |
+| `vy_build` | bygger filerna (steg 2), väntar högst 200 s (claude.ai väntar 240 s på ett verktyg) och svarar med felen, ABI-kontrollen, storleken, budgeten och förhandsbilden som bild. Med `from` (ett av kontots jobb, eller `game:<namn>`) skickas bara det ändrade; `null` tar bort en fil | nej |
+| `vy_preview` | en annan storlek, fler frames eller andra capabilities för ett byggt jobb, som bild; eller med `read` texten i några av dess källfiler | ja |
 | `vy_publish` | publicerar ett byggt jobb som en sida och svarar med adressen | nej |
 | `vy_pages` | kontots värd och sidor med adresser | ja |
 | `vy_unpublish` | tar bort en sida | nej |

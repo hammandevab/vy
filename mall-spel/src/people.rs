@@ -1,27 +1,32 @@
 //! The figures: which pose each has now, and where its feet are. They follow
 //! the rules' world and never change it.
 //!
-//! A pose is a clip of the figure's file at a time. What strikes is stretched
+//! The heroes move by `vy_sdk::moves`: what they do in the rules' fight is
+//! posed there, weight and all. The guards are simpler, and stand here: a
+//! pose is a clip of the figure's file at a time. What strikes is stretched
 //! so that the clip's blow lands as the rules' does, and what runs is driven
 //! by how far it has come, so that no foot slides (`vy_sdk::gait`).
 
 use alloc::vec::Vec;
 use rules::hill::height;
-use rules::{far, Act, Does, World, GUARDS, GUARD_HEW, HEW, HURTS, ROLL, SEATS};
+use rules::{far, Does, World, GUARDS, GUARD_HEW, HURTS, SEATS, SWORD};
 use vy_sdk::beat::Beat;
+use vy_sdk::fight::Does as Fights;
 use vy_sdk::figure::Figure;
 use vy_sdk::gait::{Feet, Legs, Measure, On, Stride};
-use vy_sdk::math::{exp, sqrt};
+use vy_sdk::math::{exp, sin, sqrt};
+use vy_sdk::moves::{turn as bend, Clips, Moves, Stands};
 use vy_sdk::prelude::*;
 use vy_sdk::space::{place, turn, V3};
 use vy_sdk::store::Store;
 
-use crate::steg::{GUARD_RUNS, HERO_RUNS};
+use crate::steg::{GUARD_RUNS, GUARD_WALKS, HERO};
 use crate::world::on;
 
-/// Where in the clip of a blow it begins, bites and ends.
-const HERO_BLOW: [f32; 3] = [0.26, 0.56, 1.05];
-const GUARD_BLOW: [f32; 3] = [0.1, 0.87, 1.5];
+/// The blows of a guard: the clip, and where in it it begins, bites and ends.
+/// The first is over its head, and may be parried; the other goes all round.
+const GUARD_BLOWS: [(&str, [f32; 3]); 2] =
+    [("Hugg", [0.1, 0.87, 1.5]), ("Snurr", [0.3, 1.05, 1.7])];
 
 /// A foot that came down in this frame: whose, and where.
 pub(crate) struct Fell {
@@ -38,6 +43,10 @@ struct One {
     yaw: f32,
     seen: bool,
     time: f32,
+    /// How a hero moves.
+    moves: Option<Moves>,
+    /// What is in its hand cuts through the air.
+    cuts: bool,
 }
 
 /// The heroes first, then the guards.
@@ -54,10 +63,14 @@ struct Doing {
     goes: [f32; 2],
     clip: &'static str,
     t: f32,
+    /// How long a round of standing still takes.
+    rest: f32,
     /// It runs, by this measure.
     runs: Option<Measure>,
     /// Its feet are held where they stand.
     stands: bool,
+    /// It has lost its footing.
+    reels: bool,
     /// How fast it goes over into the pose.
     quick: f32,
 }
@@ -89,12 +102,18 @@ impl People {
             let legs = Legs::usual(figure.asset())?;
             all.push(One {
                 feet: Feet::new(legs),
-                figure,
                 stride: Stride::default(),
                 at: [0.0; 2],
                 yaw: 0.0,
                 seen: false,
                 time: 0.3 * k as f32,
+                moves: if k < SEATS {
+                    Some(Moves::new(figure.asset(), &Clips::SWORD, HERO)?)
+                } else {
+                    None
+                },
+                figure,
+                cuts: false,
             });
         }
         Some(People {
@@ -108,24 +127,24 @@ impl People {
     pub(crate) fn pose(&mut self, w: &World, me: usize, dt: f32) -> Result<(), VyError> {
         self.fell.clear();
         for (k, one) in self.all.iter_mut().enumerate() {
-            let doing = if k < SEATS {
+            if k < SEATS {
                 let h = &w.heroes[k];
                 if !h.here {
                     one.seen = false;
                     continue;
                 }
-                hero(h)
-            } else {
-                guard(&w.guards[k - SEATS])
-            };
-            one.goes(&doing, k == me, dt)?;
-            if let Some(foot) = one.steps(&doing, dt) {
-                let at = on(one.at, 0.05);
-                let side = if foot == 0 { 0.1 } else { -0.1 };
-                self.fell.push(Fell {
-                    who: k,
-                    at: [at[0] + side, at[1], at[2]],
+                let calm = w.guards.iter().all(|g| {
+                    matches!(g.does, Does::Stands | Does::Lies) || far(g.body.at, h.body.at) > 12.0
                 });
+                if let Some(foot) = one.fights(h, calm, k == me, dt)? {
+                    self.fell.push(foot_of(k, one.at, foot));
+                }
+                continue;
+            }
+            let doing = guard(&w.guards[k - SEATS]);
+            one.goes(&doing, dt)?;
+            if let Some(foot) = one.steps(&doing, dt) {
+                self.fell.push(foot_of(k, one.at, foot));
             }
         }
         Ok(())
@@ -141,6 +160,11 @@ impl People {
         self.all.get(seat).filter(|o| o.seen).map(|o| o.at)
     }
 
+    /// Whether the hero's blade cuts through the air just now.
+    pub(crate) fn cuts(&self, seat: usize) -> bool {
+        self.all[seat].cuts
+    }
+
     /// A point on the hero's blade, from its hilt (0) to its tip (1).
     pub(crate) fn blade(&self, seat: usize, u: f32) -> V3 {
         self.all[seat]
@@ -148,29 +172,41 @@ impl People {
             .point("svärd", [0.0, -0.05, 0.1 + 0.76 * u])
     }
 
-    pub(crate) fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
-        for one in self.all.iter().filter(|o| o.seen) {
+    /// Those that are seen, and their numbers. One the eye is in, or as good
+    /// as, is left out: there is nothing to see but the inside of it.
+    fn drawn(&self, eye: V3) -> impl Iterator<Item = (usize, &One)> {
+        let near = move |o: &One| far(o.at, [eye[0], eye[2]]) < 0.8 && eye[1] < on(o.at, 2.6)[1];
+        let all = self.all.iter().enumerate();
+        all.filter(move |(_, o)| o.seen && !near(o))
+    }
+
+    pub(crate) fn meshes(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
+        for (_, one) in self.drawn(eye) {
             one.figure.meshes(f)?;
         }
         Ok(())
     }
 
     /// Draws them, each hero in a shade of its own.
-    pub(crate) fn bends(&self, f: &mut Frame, w: &World) -> Result<(), VyError> {
+    pub(crate) fn bends(&self, f: &mut Frame, w: &World, eye: V3) -> Result<(), VyError> {
         const SHADES: [V3; SEATS] = [
             [1.0, 1.0, 1.0],
             [0.72, 0.95, 1.25],
             [0.8, 1.2, 0.75],
             [1.3, 1.05, 0.6],
         ];
-        for (k, one) in self.all.iter().enumerate().filter(|(_, o)| o.seen) {
+        for (k, one) in self.drawn(eye) {
             let mut tint = if k < SEATS { SHADES[k] } else { [1.0; 3] };
             // Struck, it is light for a moment.
             let (stop, hurt) = if k < SEATS {
-                (w.heroes[k].stop, w.heroes[k].act == Act::Hurts)
+                {
+                    let f = &w.heroes[k].fight;
+                    (f.stop, matches!(f.does, Fights::Hurts | Fights::Lies))
+                }
             } else {
                 let g = &w.guards[k - SEATS];
-                (g.stop, g.does == Does::Hurts || g.does == Does::Lies)
+                // Whatever stops it has struck it.
+                (g.stop, true)
             };
             if stop > 0.0 && hurt {
                 tint = tint.map(|v| (1.9 * v).min(2.0));
@@ -181,40 +217,32 @@ impl People {
     }
 }
 
-fn hero(h: &rules::Hero) -> Doing {
-    let speed = sqrt(h.goes[0] * h.goes[0] + h.goes[1] * h.goes[1]);
-    let runs = h.act == Act::Goes && speed > 0.4;
-    let (clip, t, quick) = match h.act {
-        Act::Goes if h.body.y > 0.25 => ("Rulla", 0.42, 9.0),
-        Act::Goes if runs => ("Spring", 0.0, 13.0),
-        Act::Goes => ("Vakt", 0.0, 11.0),
-        Act::Hews => ("Hugg", blow(&HEW, h.t, HERO_BLOW), 34.0),
-        Act::Rolls => ("Rulla", 0.5 + 1.22 * h.t / ROLL, 24.0),
-        Act::Hurts => ("Traff", 0.15 + 0.6 * h.t / HURTS, 24.0),
-        Act::Lies => ("Faller", (0.2 + 1.3 * h.t).min(2.95), 16.0),
-    };
-    Doing {
-        at: h.body.at,
-        up: h.body.y,
-        yaw: h.yaw,
-        goes: h.goes,
-        clip,
-        t,
-        runs: (runs && h.body.y <= 0.25).then_some(HERO_RUNS),
-        stands: h.act == Act::Goes && !runs && h.body.y == 0.0,
-        quick,
+/// Where foot `foot` of the one at `at` came down.
+fn foot_of(who: usize, at: [f32; 2], foot: usize) -> Fell {
+    let at = on(at, 0.05);
+    let side = if foot == 0 { 0.1 } else { -0.1 };
+    Fell {
+        who,
+        at: [at[0] + side, at[1], at[2]],
     }
 }
 
 fn guard(g: &rules::Guard) -> Doing {
     let speed = sqrt(g.goes[0] * g.goes[0] + g.goes[1] * g.goes[1]);
     let walks = matches!(g.does, Does::Stands | Does::Hunts);
-    let runs = walks && speed > 1.5;
+    let runs = walks && speed > 1.9;
+    let goes = walks && speed > 0.3;
     let (clip, t, quick) = match g.does {
-        Does::Hews => ("Hugg", blow(&GUARD_HEW, g.t, GUARD_BLOW), 22.0),
+        Does::Hews => {
+            let (clip, at) = GUARD_BLOWS[usize::from(g.void)];
+            (clip, blow(&GUARD_HEW, g.t, at), 20.0)
+        }
+        // Out of its footing it hangs where a blow threw it.
+        Does::Reels => ("Traff", 0.30 + 0.05 * sin(5.0 * g.t), 9.0),
         Does::Hurts => ("Traff", 0.15 + 0.6 * g.t / HURTS, 24.0),
         Does::Lies => ("Faller", (0.2 + 1.3 * g.t).min(2.95), 16.0),
         _ if runs => ("Spring", 0.0, 11.0),
+        _ if goes => ("Ga", 0.0, 10.0),
         _ => ("Vakt", 0.0, 9.0),
     };
     Doing {
@@ -224,14 +252,54 @@ fn guard(g: &rules::Guard) -> Doing {
         goes: g.goes,
         clip,
         t,
-        runs: runs.then_some(GUARD_RUNS),
-        stands: walks && !runs,
+        rest: 1.7,
+        runs: if runs {
+            Some(GUARD_RUNS)
+        } else {
+            goes.then_some(GUARD_WALKS)
+        },
+        stands: walks && !goes,
+        reels: g.does == Does::Reels,
         quick,
     }
 }
 
 impl One {
-    fn goes(&mut self, d: &Doing, mine: bool, dt: f32) -> Result<(), VyError> {
+    /// A frame of a hero; the foot that came down in it.
+    fn fights(
+        &mut self,
+        h: &rules::Hero,
+        calm: bool,
+        mine: bool,
+        dt: f32,
+    ) -> Result<Option<usize>, VyError> {
+        let Some(moves) = &mut self.moves else {
+            return Ok(None);
+        };
+        self.time += dt;
+        if !self.seen || far(self.at, h.body.at) > 2.5 {
+            self.at = h.body.at;
+            moves.forget();
+            self.figure.forget();
+        }
+        self.seen = true;
+        // One's own is where the rules have it at once; the others slide.
+        let w = if mine { 1.0 } else { 1.0 - exp(-24.0 * dt) };
+        for k in 0..2 {
+            self.at[k] += (h.body.at[k] - self.at[k]) * w;
+        }
+        let stands = Stands {
+            at: self.at,
+            y: h.body.y,
+            calm,
+        };
+        let time = (self.time, dt);
+        moves.frame(&mut self.figure, (&h.fight, &SWORD), &stands, &height, time)?;
+        self.cuts = moves.cuts();
+        Ok(moves.fell())
+    }
+
+    fn goes(&mut self, d: &Doing, dt: f32) -> Result<(), VyError> {
         let near = |rate: f32| 1.0 - exp(-rate * dt);
         let leaps = !self.seen || far(self.at, d.at) > 2.5;
         if leaps {
@@ -241,8 +309,7 @@ impl One {
         }
         self.seen = true;
         self.time += dt;
-        // One's own is where the rules have it at once; the others slide.
-        let w = if mine { 1.0 } else { near(24.0) };
+        let w = near(24.0);
         for k in 0..2 {
             self.at[k] += (d.at[k] - self.at[k]) * w;
         }
@@ -250,10 +317,18 @@ impl One {
         self.yaw = turn(0.0, self.yaw + turns * near(20.0));
         let t = match (d.clip, d.runs) {
             (_, Some(runs)) => self.stride.0 * runs.long,
-            ("Vakt", _) => self.time % 1.7,
+            ("Vakt", _) => self.time % d.rest,
             _ => d.t,
         };
-        let pose = self.figure.clip(d.clip, t, Some("Hips"))?;
+        let mut pose = self.figure.clip(d.clip, t, Some("Hips"))?;
+        if d.reels {
+            // Its head hangs, and it sways where it stands.
+            let asset = self.figure.asset();
+            let sways = 0.16 * sin(3.1 * self.time);
+            bend(&mut pose, asset, "Hips", 0.10, 0.0, sways);
+            bend(&mut pose, asset, "Spine", 0.22, 0.0, 0.5 * sways);
+            bend(&mut pose, asset, "Head", 0.45, 0.4 * sways, 0.0);
+        }
         let at = on(self.at, d.up);
         let on = On {
             at: self.at,

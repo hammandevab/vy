@@ -190,3 +190,11 @@ tjänstens, så att ett test inte väntar i minuter.
 
 Inte prövat här, och synligt först hos Railway: vilka av lagren kärnan där ger. Tjänsten bevisar dem
 när den startar och skriver dem i loggen (`docs/bygg/README.md`, sist).
+
+## Tillägg: ett bygge som börjar från ett annat (31 december 2026, PR #180)
+
+**Vad.** `vy_build` med `from` tar de filer som inte skickas ur ett av kontots egna jobb eller ur spelmallen. Ett anrop på hundra
+byte kan alltså ge ett bygge på tre megabyte. **Vem kan missbruka.** Ett konto som får bygga. **Hur begränsas det.** Kontots tur
+tas först, med hela storleken: ett bygge åt gången, 20 i timmen, och platsen räknas mot `MAX_BYTES`. Filerna kopieras först efter
+det, en gång, och `Files::new` prövar dem som om de hade skickats. Ett annat kontos jobb är inget jobb. **Test som bevisar
+begränsningen.** `a_game_is_begun_and_changed_with_only_what_is_changed` i `crates/vy-serve/tests/mcp.rs`.

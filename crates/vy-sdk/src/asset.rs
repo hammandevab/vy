@@ -278,6 +278,16 @@ impl Channel<'_> {
         self.times.len() / 4
     }
 
+    /// Key `k`: its time, and its value as [`Channel::at`] gives it.
+    pub fn key(&self, k: usize) -> (f32, [f32; 4]) {
+        let w = self.width();
+        let mut v = [0.0, 0.0, 0.0, 1.0];
+        for (i, v) in v.iter_mut().enumerate().take(w) {
+            *v = f32_at(self.values, k * w + i);
+        }
+        (f32_at(self.times, k), v)
+    }
+
     fn width(&self) -> usize {
         match self.path {
             Path::Rotation => 4,

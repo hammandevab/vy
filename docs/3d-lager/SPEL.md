@@ -50,6 +50,7 @@ den och reglerna behöver inte veta att de finns.
 vy-dev import svardsman.glb res                        # hela modellen
 vy-dev import skugga.glb res --triangles 2500          # grövre, för många på en gång
 vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till ur samma fil
+vy-dev import min.glb res --moves res/hjalte.vyt       # din figur, med alla rörelser som hjälten har
 ```
 
 - glTF 2.0 (`.glb` eller `.gltf`), y uppåt och framåt längs +z, med färgen i en PNG vars sida är en
@@ -59,7 +60,14 @@ vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till
   den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB var och 192 MB tillsammans med bilderna.
 - Riktvärden: huvudpersonen 6 000–14 000 trianglar, en av många 2 500, ett träd nära 2 400 och långt
   bort omkring 1 000.
-- En figur med samma ledernas namn kan låna en annans klipp.
+- **Rörelserna finns redan.** `--moves <figur.vyt>` lägger en annan figurs klipp på din, om lederna heter lika (`Hips`,
+  `Spine02`, `RightArm`, `LeftUpLeg` …, som figurer med skelett från Meshy har). Det är hur varje led är vriden som lånas,
+  så din figur får vara längre, bredare och stå annorlunda i vila; höften går så långt som dess ben räcker. `--clips Ga,Snurr`
+  tar bara några. Spelmallens `res/hjalte.vyt` har femton: vakt, stå, gå, springa, rusa, skydd, fyra hugg, nedslag, hopp,
+  rulle, träff och fall. Du behöver alltså bara en figur med skelett, inte en enda köpt rörelse.
+- **En ny figur från en bildtjänst** (till exempel Higgsfield): en bild av den rakt framifrån med armarna ut från kroppen,
+  bild till 3D, skelett på, och hämta som `.glb` med bilden högst 1024 på sidan. Sedan raden ovan, och `vy-dev gait`
+  för stegens längd. Det den håller i handen görs bäst för sig och sätts på `RightHand`.
 
 ## 3. Laddningen: så mycket en frame rymmer, plats för plats
 
@@ -87,8 +95,8 @@ ett arbete per frame: `loads` i `modules/kulle/src/lib.rs`.
 - **`figure::Figure`** för den som har en egen pose: `clip` ger posen, `go` tar figuren dit en bit i
   taget så att språng går över i hugg utan ryck, `meshes` och `bends` ritar.
 - **Lägg klippets träff på reglernas träff.** Reglerna säger att hugget biter efter 0,18 s, klippet att
-  svärdet är framme efter 0,56 s. `blow` i `modules/kulle/src/people.rs` spänner klippet mellan de
-  två, så att det syns när det tar.
+  svärdet är framme efter 0,56 s. `blow` i `modules/kulle/src/people.rs` spänner vakternas klipp mellan de
+  två, så att det syns när det tar; hjältens gör `vy_sdk::moves` ("Kroppen i striden" nedan).
 - **`figure::Crowd`** för många av samma: de som springer delar på fem eller sex poser, de som väntar
   likaså, och bara den som slår, träffas eller faller får en egen. Sortera efter pose.
 - Marken är sällan platt. Låt en funktion, som `height` i `modules/kulle/rules/src/hill.rs`, svara på hur hög den
@@ -99,8 +107,9 @@ ett arbete per frame: `loads` i `modules/kulle/src/lib.rs`.
 Fötter som glider är det första ögat ser. Tre saker i `vy_sdk::gait` tar bort det, var och en för sig:
 
 1. **Mät klippet.** `vy-dev gait res/hjalte.vyt` säger för varje klipp hur långt ett varv för kroppen, när varje
-   fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out src/steg.rs` skriver samma tal som
-   konstanter. Gissa inte steglängden: svärdsmannens springklipp i `modules/kulle` är 3,6 m långt på 0,73 s.
+   fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out matt.rs` skriver samma tal som
+   konstanter, att klippa ur till `src/steg.rs`. Gissa inte steglängden: svärdsmannens springklipp i `modules/kulle` är 3,7 m
+   långt på 0,73 s.
 2. **Driv varvet med meter, inte med klockan.** `Stride::goes(meter, GÅ.round)` håller var i varvet han är, och
    `Stride::fell(förut, GÅ.falls)` säger när en fot kom ned, för ljudet och dammet.
 3. **Håll fötterna när han står, vänder eller kliver åt sidan.** `Feet::new(Legs::usual(asset)?)` och
@@ -116,6 +125,39 @@ Fötter som glider är det första ögat ser. Tre saker i `vy_sdk::gait` tar bor
 hålls, släpps och är snabbast just när det biter. `stop(hårt)` är hur länge båda står stilla vid träffen (det hör
 till reglerna), `flinch` och `shake` är ryckt i kroppen och i ögat (låt spelaren stänga av det). `Tokens` håller hur
 många som får slå samtidigt. `vy_sdk::ways` är vägen runt det som står emellan, ur några få punkter lagda för hand.
+
+### Striden, färdig att ta
+
+`vy_sdk::fight` är striden ur ett stort spel, med dess egna tal: hugg i rad, ett tungt som man håller och släpper, ett
+skydd som parerar de första 0,2 sekunderna, en rulle som inget biter på, rusning, ett hugg ned ur ett språng, och en
+andning som rulle, rusning, tungt hugg och ett buret slag tar av. Skriv inte om den: ta den, spela den, och ändra sedan talen.
+`wards` vänder skyddet mot den som slår först, och `round_about` gör att ingen går igenom en annan eller trycks in i en mur.
+
+- `Fighter::step(&Arms::SWORD, &ask, står_på_marken, dt)` säger vart kroppen ska och, i exakt ett steg, att ett hugg
+  biter (`Out::hit`). Vem det når frågar spelet själv med `Hit::reaches`. `Fighter::takes(var, &Blow)` säger vad ett slag
+  mot honom blev: förbi, i sista stund, parerat, buret eller träff.
+- Det som gör att han lyder handen står redan i den: ett tryck lite för tidigt väntar, en rulle, ett språng och ett skydd
+  tar honom ur ett hugg som inte har bitit, och nästa hugg i raden börjar innan det förra är hemma.
+- `aims` väljer vem ett hugg gäller. `Poise` är fotfästet hos den som slås: är det slut raglar han, öppen för allt.
+- `Arms` har svärd, tvåhandssvärd, hammare, spjut och nävar. Ett eget vapen är en rad tal.
+
+### Kroppen i striden
+
+`vy_sdk::moves::Moves` rör en figur efter en `Fighter`, med ett anrop per bild. Klippen är bara inspelningar; det som gör
+dem levande läggs på här: hugget dras tillbaka, hålls ett andetag och släpps allt fortare tills det biter just när
+reglerna säger det, höften går före axlarna, tyngden går bak och sedan fram över fötter som står, språnget lutar in i
+svängen, landningen tas med knäna, och den som blir träffad kastas åt det håll slaget kom.
+
+1. Figuren ska ha de vanliga namnen på lederna (`Hips`, `Spine02`, `Spine`, `Head`, `RightArm`, `LeftUpLeg` …).
+2. `Clips::SWORD` säger vilka klipp som används och var i dem ett hugg börjar, är draget, biter och är över. Har figuren
+   egna klipp skriver du en egen `Clips`. Ett klipp som saknas ersätts av vakten.
+3. `Steps` är hur långt ett varv av gång, språng och rusning för honom: talen ur `vy-dev gait`.
+4. `moves.frame(&mut figur, (&fighter, &Arms::SWORD), &Stands { at, y, calm }, &height, (tid, dt))`. Sedan säger
+   `moves.cuts()` när bladet skär luften och `moves.fell()` vilken fot som kom ned.
+
+Kullen (`modules/kullen`) är hela exemplet: `rules/src/lib.rs` har striden, `src/people.rs` kroppen, `src/fx.rs`
+gnistorna och ljuset efter bladet, `src/lib.rs` skaket i ögat. Spelmallen (`modules/kulle`, det `vy-dev
+new --game` ger) har samma strid. Rörelserna i `res/hjalte.vyt` läggs på en egen figur med `vy-dev import --moves`.
 
 ### Kameran bakom ryggen
 
@@ -199,8 +241,8 @@ Måtten är prövade i flera spel och är nästan desamma i alla. Börja med dem
 - Varje slag varnar först, och varningen är formen på det som kommer. Kullens vakter varnar i knappt
   en sekund; något stort behöver mer.
 - Alla får komma nära men bara en till fyra slå på samma gång. De andra håller en ring.
-- Mitt i en rullning träffar ingenting, och efter en träff får spelaren en stund i fred: 0,4 s i Kullen, mer där många slår.
-- Spara en tangent som trycks en fjärdedels sekund för tidigt. Utan det känns spelet segt.
+- Mitt i en rullning träffar ingenting, och efter en träff får spelaren en stund i fred: 0,7 s i Kullen, mer där många slår.
+- Spara en tangent som trycks för tidigt: 0,22 s i `vy_sdk::fight`. Utan det känns spelet segt.
 - Håll allt stilla i tre hundradelar när svärdet tar. Det är den billigaste kraften som finns.
 
 ### Någon som spelar utan bild

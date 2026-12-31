@@ -11,6 +11,7 @@
     {"id": -3, "parent_id": 0, "role": 4, "role_name": "button", "x": 430, "y": 418, "w": 420, "h": 46, "text": "Spela"},
     {"id": -4, "parent_id": 0, "role": 4, "role_name": "button", "x": 430, "y": 474, "w": 420, "h": 40, "text": "Spela med andra"},
     {"id": 7, "parent_id": 0, "role": 1, "role_name": "text", "x": 469.825, "y": 526, "w": 340.35, "h": 18.75, "text": "Gå: WASD. Se dig om: musen. Lås blicken: Q."},
-    {"id": 8, "parent_id": 0, "role": 1, "role_name": "text", "x": 359.955, "y": 544.75, "w": 560.09, "h": 18.75, "text": "Slå: vänster musknapp. Rulla undan: höger musknapp. Hoppa: Mellanslag."}
+    {"id": 8, "parent_id": 0, "role": 1, "role_name": "text", "x": 400.675, "y": 544.75, "w": 478.65, "h": 18.75, "text": "Slå: vänster musknapp. Tungt hugg: höger musknapp. Skydd: F."},
+    {"id": 9, "parent_id": 0, "role": 1, "role_name": "text", "x": 428.13, "y": 563.5, "w": 423.74, "h": 18.75, "text": "Hoppa: Mellanslag. Rulla undan: Skift. Rusa: håll in Skift."}
   ]
 }

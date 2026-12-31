@@ -282,9 +282,9 @@ impl Stance {
 /// A figure's two legs and what carries them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Legs {
-    hips: usize,
+    pub(crate) hips: usize,
     /// The left first.
-    legs: [Limb; 2],
+    pub(crate) legs: [Limb; 2],
 }
 
 impl Legs {

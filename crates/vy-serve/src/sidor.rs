@@ -41,6 +41,7 @@
 //!
 //! Nothing of a body, a key or a ticket is ever logged.
 
+use crate::registret::{How, Registret};
 use crate::{
     accepts, etag_of, html, not_modified, Counted, Reply, CACHE_CONTROL_BLOB, CACHE_CONTROL_PAGE,
     CORP, CSP_HTML,
@@ -52,6 +53,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
 pub(crate) mod assistants;
 pub(crate) use assistants::Unknown as AssistantUnknown;
 pub use assistants::MAX_ASSISTANTS;
@@ -318,6 +320,10 @@ pub(crate) struct Sidor {
     pub(crate) heads: Mutex<HashMap<Option<IpAddr>, usize>>,
     /// [`HEAD_TIMEOUT_MS`], shorter in tests.
     head_timeout_ms: std::sync::atomic::AtomicU64,
+    /// What pages there have ever been (`registret.rs`).
+    pub(crate) registret: Registret,
+    /// The accounts of the site's owner, who see it.
+    owners: OnceLock<Vec<String>>,
 }
 
 /// The account a session or a publishing key stands for, at a moment;
@@ -347,6 +353,8 @@ pub(crate) struct Listing {
     pub(crate) host: String,
     pub(crate) key: SigningKind,
     pub(crate) blocked: bool,
+    /// The account's name.
+    pub(crate) who: String,
     pub(crate) pages: Vec<Listed>,
 }
 
@@ -361,6 +369,12 @@ pub(crate) struct Listed {
     pub(crate) when: u64,
 }
 
+/// Seconds since 1970.
+fn now_s() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_secs())
+}
+
 impl Sidor {
     pub(crate) fn new() -> Sidor {
         Sidor {
@@ -372,6 +386,8 @@ impl Sidor {
             in_flight: AtomicUsize::new(0),
             heads: Mutex::new(HashMap::new()),
             head_timeout_ms: std::sync::atomic::AtomicU64::new(HEAD_TIMEOUT_MS),
+            registret: Registret::default(),
+            owners: OnceLock::new(),
         }
     }
 
@@ -473,9 +489,55 @@ impl Sidor {
             inner.index_assistants(uid);
         }
         let count = inner.accounts.len();
+        self.registret.open(dir);
+        let there: Vec<_> = inner
+            .accounts
+            .iter()
+            .filter(|(_, a)| !a.deleted)
+            .map(|(uid, a)| (*uid, a.name.clone()))
+            .collect();
+        // With no accounts at all it is rather the disk that fails.
+        if !inner.accounts.is_empty() {
+            let labels = there.iter().map(|(_, name)| label_of(name)).collect();
+            self.registret.accounts(&labels);
+        }
         *self.inner() = Some(inner);
         let _ = self.zone.set(zone);
+        // What was published before there was a register.
+        for (uid, name) in there {
+            let Some(listing) = self.listing(&Who { uid, name }) else {
+                continue;
+            };
+            let label = label_of(&listing.who);
+            let mut there = Vec::new();
+            for p in listing.pages {
+                let at = format!("~{label}/{}", p.name);
+                let said = (p.title.as_str(), listing.who.as_str());
+                self.registret.saw(How::Published, &at, said, false, p.when);
+                there.push(at);
+            }
+            let of = format!("~{label}/");
+            self.registret.only(How::Published, &of, &there, now_s());
+        }
         Ok(count)
+    }
+
+    /// The accounts of the site's owner, by their names: whole, for two
+    /// names may have the same label.
+    pub(crate) fn set_owners(&self, names: &[String]) {
+        let _ = self.owners.set(names.to_vec());
+    }
+
+    /// Whether the site has an owner who sees the register.
+    pub(crate) fn has_owner(&self) -> bool {
+        self.owners.get().is_some_and(|o| !o.is_empty())
+    }
+
+    /// Whether the account `name` is the owner's.
+    pub(crate) fn is_owner(&self, name: &str) -> bool {
+        self.owners
+            .get()
+            .is_some_and(|o| o.iter().any(|n| n == name))
     }
 
     /// Show users' pages in a browser too, on the site itself at `origin`:
@@ -714,6 +776,7 @@ impl Sidor {
             let gone: Vec<[u8; 32]> = account.tokens.drain(..).map(|t| t.hash).collect();
             account.key = None;
             account.deleted = true;
+            let label = label_of(&account.name);
             account.assistants.clear();
             let _ = write_account(&dir, &uid, account);
             let _ = std::fs::remove_file(account_dir(&dir, &uid).join("assistants"));
@@ -722,9 +785,13 @@ impl Sidor {
                 inner.by_token.remove(&h);
             }
             inner.unindex_assistants(&uid);
+            drop(guard);
+            self.registret.forgets(&label);
             return;
         }
+        let mut forgets = None;
         if let Some(account) = inner.accounts.remove(&uid) {
+            forgets = Some(label_of(&account.name));
             inner.by_label.remove(&label_of(&account.name));
             for t in &account.tokens {
                 inner.by_token.remove(&t.hash);
@@ -735,6 +802,10 @@ impl Sidor {
         let gone = account_dir(&inner.dir, &uid);
         let _ = std::fs::remove_dir_all(&gone);
         drop(guard);
+        // What the register says of it goes with it.
+        if let Some(label) = forgets {
+            self.registret.forgets(&label);
+        }
         self.cache().forget_under(&gone);
     }
 
@@ -1417,11 +1488,12 @@ impl Sidor {
 
     /// Remove page `name` of account `uid`; whether there was one.
     fn remove_page(&self, uid: &[u8; 16], name: &str) -> bool {
-        let path = {
+        let (path, label) = {
             let mut guard = self.inner();
             let Some(inner) = guard.as_mut() else {
                 return false;
             };
+            let label = inner.accounts.get(uid).map(|a| label_of(&a.name));
             let path = pages_dir(&inner.dir, uid).join(format!("{name}.vyp"));
             let Ok(meta) = std::fs::metadata(&path) else {
                 return false;
@@ -1434,11 +1506,15 @@ impl Sidor {
             if let Some(a) = inner.accounts.get_mut(uid) {
                 a.bytes = a.bytes.saturating_sub(meta.len());
             }
-            path
+            (path, label)
         };
         let mut cache = self.cache();
         if let Some((l, _)) = cache.entries.remove(&path) {
             cache.bytes = cache.bytes.saturating_sub(l.size);
+        }
+        drop(cache);
+        if let Some(label) = label {
+            self.registret.gone(&format!("~{label}/{name}"), now_s());
         }
         true
     }
@@ -1552,6 +1628,7 @@ impl Sidor {
             host: format!("{}.{zone}", label_of(&who.name)),
             key,
             blocked,
+            who: who.name.clone(),
             pages,
         })
     }
@@ -1741,6 +1818,13 @@ impl Sidor {
         }
         inner.bytes = zone_bytes - old.min(zone_bytes) + new;
         drop(guard);
+        let label = label_of(&who.name);
+        let at = format!("~{label}/{page}");
+        let said = (index.name.as_str(), who.name.as_str());
+        let built = crate::registret::built_at(&label, &index.name);
+        self.registret.becomes(&built, &at);
+        self.registret
+            .saw(How::Published, &at, said, true, now / 1000);
         if let Some(token) = token {
             self.mark_used(&who.uid, token, now);
         }

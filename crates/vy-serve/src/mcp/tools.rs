@@ -4,7 +4,7 @@
 //! | Tool | Does | Only reads |
 //! | --- | --- | --- |
 //! | `vy_handbook` | the handbook (`docs/BYGGHANDBOK.md`), a part at a time | yes |
-//! | `vy_new_page` | a new page's files (`vy_bygg::template`) | yes |
+//! | `vy_new_page` | a new page's files (`vy_bygg::template`), or a game's (`game.rs`) | yes |
 //! | `vy_build` | builds the files (steg 2) and waits, at most [`WAIT_S`]: the errors, the checks and the picture | no |
 //! | `vy_preview` | a job again: waits for it, or draws it with another size, frames or grant | yes |
 //! | `vy_publish` | publishes a built job as a page of the account | no |
@@ -17,7 +17,9 @@
 use crate::sidor::{SigningKind, Who};
 use crate::Site;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use std::time::Duration;
+use vy_bygg::template::today;
 use vy_bygg::wire::Request;
 
 /// The handbook, as `vy-dev handbook` makes it.
@@ -30,7 +32,7 @@ pub const MAX_RESULT_CHARS: usize = 140_000;
 pub const WAIT_S: u64 = 200;
 
 /// What the connector tells an assistant when it connects.
-pub const INSTRUCTIONS: &str = "vyber.se builds and publishes Vy pages: WebAssembly modules written in Rust against vy-sdk, which draw themselves through a small host API, with no HTML, CSS or JavaScript, and open in an ordinary browser and in the VyberWeb client. Begin with vy_handbook (part 0 lists the parts; read parts 1 and 2 before you write code). vy_new_page gives a new page's files; change src/lib.rs and manifest.json, then vy_build them: the answer has the compiler's errors, the ABI check, the frame budget and a picture of the page. Look at the picture, and fix what is wrong, before you vy_publish the job: the answer has the address to give the person, and anybody can open it. vy_pages lists the account's pages, and vy_unpublish removes one. You work on the account's own pages only, and nothing else of the person's.";
+pub const INSTRUCTIONS: &str = "vyber.se builds and publishes Vy pages: WebAssembly modules written in Rust against vy-sdk, which draw themselves through a small host API, with no HTML, CSS or JavaScript, and open in an ordinary browser and in the VyberWeb client. Begin with vy_handbook (part 0 lists the parts; read parts 1 and 2 before you write code). vy_new_page gives a new page's files, or with game a whole small 3D game to change: a hill, a figure that runs, leaps, rolls, parries and strikes, and guards who warn before they do. Change the files, then vy_build them; after the first build send only the files you change, with from set to the job before: the answer has the compiler's errors, the ABI check, the frame budget and a picture of the page. Look at the picture, and fix what is wrong, before you vy_publish the job: the answer has the address to give the person, and anybody can open it. vy_pages lists the account's pages, and vy_unpublish removes one. For a game with rooms for several players, or one larger than 8 MB, the person needs a repository and a host of their own: https://github.com/hammandevab/vy/tree/main/mall-spel is the same game as a project, and its CLAUDE.md says how. Figures of one's own can come from an image service the person has, such as Higgsfield, but they need a computer with files, as Claude Code has: handbook part 13 says how, and vy-dev import --moves gives them every movement the game's hero has. In a chat alone the game has the template's two figures and what is made in code. You work on the account's own pages only, and nothing else of the person's.";
 
 /// The handbook in parts: part 0 is what comes before the first part (how
 /// to use it, how to work, and the list of the parts), and part `n` is
@@ -81,10 +83,13 @@ pub fn list() -> Value {
         {
             "name": "vy_new_page",
             "title": "Start a new Vy page",
-            "description": "The files of a new page from the template: src/lib.rs (a page with a text field and a button, on vy-sdk) and manifest.json (the draft: name, summary, capabilities, fallback text). Change them and send them to vy_build. Nothing is made on the site.",
+            "description": "The files of a new page from the template: src/lib.rs (a page with a text field and a button, on vy-sdk) and manifest.json (the draft: name, summary, capabilities, fallback text). Change them and send them to vy_build. With game: true it is a whole small 3D game instead, a dozen source files and its figures: the answer lists them with what each is, and read gives the text of those you want to change. Nothing is made on the site.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "description": "the page's name: a-z, 0-9, - and _, starting with a letter; also its address when it is published"}},
+                "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "description": "the page's name: a-z, 0-9, - and _, starting with a letter; also its address when it is published"},
+                    "game": {"type": "boolean", "description": "a whole small 3D game to change, instead of a page with a text field and a button"},
+                    "read": {"type": "array", "items": {"type": "string"}, "maxItems": 16, "description": "with game: the source files to give the text of, by path; without it the list of all of them"},
+                },
                 "required": ["name"],
                 "additionalProperties": false,
             },
@@ -93,15 +98,16 @@ pub fn list() -> Value {
         {
             "name": "vy_build",
             "title": "Build a Vy page",
-            "description": "Build a page's files on the site, against vy-sdk alone, check the module against the ABI and the draft and its frames against the 8 ms budget, and draw it. Waits for the build (at most 200 s) and answers with the job's id, the compiler's output, the checks and a picture of the page. One build at a time per account, 20 an hour. The files are the page's own: src/**/*.rs, manifest.json, the resources it names and data under res/; no Cargo.toml.",
+            "description": "Build a page's files on the site, against vy-sdk alone, check the module against the ABI and the draft and its frames against the 8 ms budget, and draw it. Waits for the build (at most 200 s) and answers with the job's id, the compiler's output, the checks and a picture of the page. One build at a time per account, 20 an hour. The files are the page's own: src/**/*.rs, manifest.json, the resources it names and data under res/; no Cargo.toml. With from only the files you have changed are sent: the others are those of an earlier job, or of the game template.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "files": {
                         "type": "object",
                         "description": "path to contents: text for src/*.rs and manifest.json, or {\"base64\": \"...\"} for an image or other bytes",
-                        "additionalProperties": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {"base64": {"type": "string"}}, "required": ["base64"], "additionalProperties": false}]},
+                        "additionalProperties": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {"base64": {"type": "string"}}, "required": ["base64"], "additionalProperties": false}, {"type": "null"}]},
                     },
+                    "from": {"type": "string", "pattern": "^([0-9a-f]{32}|game:[a-z][a-z0-9_-]{0,63})$", "description": "where the files that are not sent come from: the id of a job of the last half hour, or game:<name> for the game vy_new_page gives; a file sent as null is left out"},
                     "preview": {"type": "object", "properties": preview, "additionalProperties": false, "description": "how the picture is drawn"},
                 },
                 "required": ["files"],
@@ -120,6 +126,7 @@ pub fn list() -> Value {
                     "size": preview["size"],
                     "frames": preview["frames"],
                     "grant": preview["grant"],
+                    "read": {"type": "array", "items": {"type": "string"}, "maxItems": 16, "description": "the text of these of its source files, by path, instead of a picture: for one who has lost it"},
                 },
                 "required": ["job"],
                 "additionalProperties": false,
@@ -161,6 +168,93 @@ pub fn list() -> Value {
             "annotations": {"title": "Remove a Vy page", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": true},
         },
     ])
+}
+
+/// What a build begins from.
+enum Base {
+    Nothing,
+    Game(String),
+    Job(Arc<Request>),
+}
+
+impl Base {
+    /// How many bytes its files are.
+    fn length(&self) -> usize {
+        match self {
+            Base::Nothing => 0,
+            Base::Game(_) => super::game::length(),
+            Base::Job(r) => r.files.all().iter().map(|(_, b)| b.len()).sum(),
+        }
+    }
+
+    fn files(self) -> Vec<(String, Vec<u8>)> {
+        match self {
+            Base::Nothing => Vec::new(),
+            Base::Game(name) => super::game::files(&name, &today()),
+            Base::Job(r) => {
+                let all = r.files.all().into_iter();
+                all.map(|(p, b)| (p.to_string(), b.to_vec())).collect()
+            }
+        }
+    }
+}
+
+/// Whether `n` can be a page's name.
+fn is_name(n: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_';
+    n.len() <= 64 && n.starts_with(|c: char| c.is_ascii_lowercase()) && n.bytes().all(plain)
+}
+
+/// The game template: its files and what each is, or the text of those that
+/// `read` names.
+fn new_game(name: &str, read: Option<&Value>) -> Value {
+    let all = super::game::files(name, &today());
+    let mut map = serde_json::Map::new();
+    let Some(read) = read.filter(|r| !r.is_null()) else {
+        for (path, bytes) in &all {
+            map.insert(path.clone(), super::game::about(path, bytes).into());
+        }
+        let answer = json!({
+            "files": map,
+            "next": format!(
+                "Read the sources you want to change with read (src/rules.rs is the game itself, src/rules/hill.rs the place, src/rules/guards.rs the opponents, src/world.rs and src/people.rs how it looks, src/words.rs every word), change them, and vy_build with from: \"game:{name}\" and only the changed files: {{}} builds the game as it is. Then build with from set to the job before. A job is kept for half an hour and a published page has no sources: keep the text of what you have changed, and when a job is gone begin again from \"game:{name}\" with all of it. For a picture past the loading take preview {{\"size\": \"960x600\", \"frames\": 120}}: it shows the title. No key is pressed for a picture: to see the game itself set STARTS in src/lib.rs to true, which begins it at once, and back before you publish. The game's own tests do not come along, so play it through in your head: can it be won, and is every blow warned of? The two figures are the template's own; other shapes are made in code (vy_sdk::shapes). The handbook's parts 11 to 13 are about games: where they say modules/kulle/rules/src/, or rules/src/, it is src/rules.rs and src/rules/ here."
+            ),
+        });
+        return said(
+            &serde_json::to_string_pretty(&answer).unwrap_or_default(),
+            false,
+        );
+    };
+    texts(&all, read)
+}
+
+/// The text of those of `files` that `read` names.
+fn texts(files: &[(String, Vec<u8>)], read: &Value) -> Value {
+    let named: Option<Vec<&str>> = read
+        .as_array()
+        .and_then(|a| a.iter().map(Value::as_str).collect());
+    let Some(named) = named.filter(|n| !n.is_empty()) else {
+        return failed("read is a list of paths, as [\"src/rules.rs\"]");
+    };
+    let mut map = serde_json::Map::new();
+    for path in named {
+        let found = files.iter().find(|(p, _)| p == path);
+        let Some(text) = found
+            .filter(|_| vy_bygg::files::is_source(path) || path == vy_bygg::files::MANIFEST)
+            .and_then(|(_, b)| std::str::from_utf8(b).ok())
+        else {
+            return failed(&format!("read: there is no text file {path:?}"));
+        };
+        map.insert(path.into(), text.into());
+    }
+    let out = serde_json::to_string_pretty(&json!({"files": map})).unwrap_or_default();
+    let long = out.chars().count();
+    if long > MAX_RESULT_CHARS {
+        return failed(&format!(
+            "read: that is {long} characters, and an answer has at most {MAX_RESULT_CHARS}: read fewer files at a time"
+        ));
+    }
+    said(&out, false)
 }
 
 /// A tool's answer of text, cut to [`MAX_RESULT_CHARS`].
@@ -227,18 +321,20 @@ impl Site {
                 }
             }
             "vy_new_page" => {
-                let Some(page) = str_arg("name").filter(|n| {
-                    n.len() <= 64
-                        && n.bytes().next().is_some_and(|b| b.is_ascii_lowercase())
-                        && n.bytes().all(|b| {
-                            b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
-                        })
-                }) else {
+                let Some(page) = str_arg("name").filter(|n| is_name(n)) else {
                     return Some(failed(
                         "name is a-z, 0-9, - and _, at most 64, starting with a letter",
                     ));
                 };
-                let files = vy_bygg::template::page(page, &vy_bygg::template::today());
+                match args.get("game") {
+                    Some(Value::Bool(true)) => return Some(new_game(page, args.get("read"))),
+                    None | Some(Value::Null | Value::Bool(false)) => {}
+                    Some(_) => return Some(failed("game is true or false")),
+                }
+                if args.get("read").is_some_and(|r| !r.is_null()) {
+                    return Some(failed("read is for a game: set game to true"));
+                }
+                let files = vy_bygg::template::page(page, &today());
                 let mut map = serde_json::Map::new();
                 for (path, text) in files {
                     map.insert(path.to_string(), Value::String(text));
@@ -258,11 +354,19 @@ impl Site {
                         "files is needed: an object of the page's files by path",
                     ));
                 };
-                let mut req = json!({"version": 1, "files": files});
-                if let Some(p) = args.get("preview").filter(|p| !p.is_null()) {
-                    req["preview"] = p.clone();
+                let Some(files) = files.as_object() else {
+                    return Some(failed("files is an object of the page's files by path"));
+                };
+                let from = match args.get("from") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(f)) => Some(f.as_str()),
+                    Some(_) => return Some(failed("from is a job's id, or game:<name>")),
+                };
+                let preview = args.get("preview").filter(|p| !p.is_null());
+                match self.base(who, from, now) {
+                    Ok(base) => self.build_and_wait(who, base, (files, preview), now),
+                    Err(why) => failed(&why),
                 }
-                self.build_and_wait(who, &req, now)
             }
             "vy_preview" => {
                 let Some(job) = str_arg("job") else {
@@ -272,19 +376,27 @@ impl Site {
                     .into_iter()
                     .filter_map(|k| args.get(k).filter(|v| !v.is_null()).map(|v| (k, v.clone())))
                     .collect();
-                if changes.is_empty() {
+                let read = args.get("read").filter(|r| !r.is_null());
+                if changes.is_empty() && read.is_none() {
                     return Some(self.job_result(who, job, now));
                 }
                 let look = match self.bygg.look(who, job, now) {
                     Ok(l) => l,
                     Err(no) => return Some(failed(&reply_text(&no))),
                 };
-                let mut req: Value =
-                    serde_json::from_slice(&look.request.to_json()).unwrap_or_default();
-                for (k, v) in changes {
-                    req["preview"][k] = v;
+                if let Some(read) = read {
+                    let texts_of = |(p, b): (&str, &[u8])| (p.to_string(), b.to_vec());
+                    let sources = look.request.files.all().into_iter();
+                    let sources = sources.filter(|(p, _)| !p.starts_with("res/"));
+                    return Some(texts(&sources.map(texts_of).collect::<Vec<_>>(), read));
                 }
-                self.build_and_wait(who, &req, now)
+                let mut preview = look.request.preview.to_json();
+                for (k, v) in changes {
+                    preview[k] = v;
+                }
+                let base = Base::Job(look.request);
+                let none = serde_json::Map::new();
+                self.build_and_wait(who, base, (&none, Some(&preview)), now)
             }
             "vy_publish" => {
                 let (Some(job), Some(page)) = (str_arg("job"), str_arg("page")) else {
@@ -375,20 +487,58 @@ impl Site {
         })
     }
 
-    /// Queue the build `req` (`vy_bygg::wire::Request`'s JSON) for `who`
-    /// and answer as [`Site::job_result`] does. With the account's turn,
-    /// as `/_vy/bygg/build` takes it: one build at a time, and each turn
-    /// counted against the hour and the day whatever becomes of it.
-    fn build_and_wait(&self, who: &Who, req: &Value, now: u64) -> Value {
-        let body = serde_json::to_vec(req).unwrap_or_default();
-        let turn = match self.bygg.take_turn(who, body.len(), now) {
+    /// What a build begins from: a job of the account's own, or
+    /// `game:<name>`. Nothing is copied yet.
+    fn base(&self, who: &Who, from: Option<&str>, now: u64) -> Result<Base, String> {
+        let Some(from) = from else {
+            return Ok(Base::Nothing);
+        };
+        match from.strip_prefix("game:") {
+            Some(name) if is_name(name) => Ok(Base::Game(name.to_string())),
+            Some(_) => Err("from is game:<name>, with the page's name".into()),
+            None => match self.bygg.look(who, from, now) {
+                Ok(l) => Ok(Base::Job(l.request)),
+                Err(no) => Err(format!(
+                    "from: {}. A job is kept for half an hour. Begin again from \"game:<name>\" if it was a game, with every file you have changed; or send all the files",
+                    reply_text(&no)
+                )),
+            },
+        }
+    }
+
+    /// Queue the build of the files `sent` over `base` for `who`, and answer
+    /// as [`Site::job_result`] does. With the account's turn, as
+    /// `/_vy/bygg/build` takes it: one build at a time, and each turn counted
+    /// against the hour and the day whatever becomes of it. The turn comes
+    /// first, with room for all of it: nothing is copied for one who has none.
+    fn build_and_wait(
+        &self,
+        who: &Who,
+        base: Base,
+        (sent, preview): (&serde_json::Map<String, Value>, Option<&Value>),
+        now: u64,
+    ) -> Value {
+        let file = |v: &Value| {
+            v.as_str()
+                .or_else(|| v["base64"].as_str())
+                .map_or(0, str::len)
+        };
+        let length = base.length() + sent.values().map(file).sum::<usize>();
+        if length > vy_bygg::wire::MAX_REQUEST_BYTES {
+            return failed(&format!(
+                "the files are {length} bytes; at most {} MiB",
+                vy_bygg::wire::MAX_REQUEST_BYTES >> 20
+            ));
+        }
+        let turn = match self.bygg.take_turn(who, length, now) {
             Ok(t) => t,
             Err(no) => return failed(&format!("not built ({}): {}", no.status, reply_text(&no))),
         };
-        let request = match Request::from_json(&body) {
+        let request = match Request::over(base.files(), sent, preview) {
             Ok(r) => r,
             Err(why) => return failed(&format!("the files do not hold: {why}")),
         };
+        self.notes_build(who, &request, now);
         match self.bygg.queue_turn(turn, request) {
             Ok((job, _)) => self.job_result(who, &job, now),
             Err(no) => failed(&format!("not built ({}): {}", no.status, reply_text(&no))),

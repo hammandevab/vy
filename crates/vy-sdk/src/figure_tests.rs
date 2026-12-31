@@ -155,7 +155,7 @@ fn shapes_are_whole() {
 /// A figure of Kullen's, or a file that only the tests read.
 fn figure(name: &str) -> Vec<u8> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let dir = if name == "hjalte.vyt" {
+    let dir = if matches!(name, "hjalte.vyt" | "vakt.vyt") {
         "modules/kulle/res"
     } else {
         "conformance/figurer"
@@ -215,13 +215,17 @@ fn a_figure_goes_from_pose_to_pose() {
     }
     assert!(fig.ready() && uploads == fig.asset().parts.len());
     assert_eq!(fig.clip("Simma", 0.0, None).unwrap_err(), VyError::Arg);
-    // The guard was drawn a step to the side; held over his mark he is on
-    // it, wherever the page puts him.
+    // The shadow's guard was drawn a step to the side; held over its mark it
+    // is on it, wherever the page puts it.
     let hips = |fig: &Figure| fig.point("Hips", [0.0; 3]);
-    let loose = fig.clip("Vakt", 0.0, None).unwrap();
-    fig.go(loose, 1.0, Mesh::IDENTITY);
-    let aside = hips(&fig);
-    assert!(aside[0].abs() > 0.3, "{aside:?}");
+    let shadow = figure("vakt.vyt");
+    let mut aside = Figure::new(&shadow, ResourceId(2)).unwrap();
+    for (root, from, to) in [(None, 0.3, 0.5), (Some("Hips"), 0.0, 1.0e-3)] {
+        let pose = aside.clip("Vakt", 0.0, root).unwrap();
+        aside.go(pose, 1.0, Mesh::IDENTITY);
+        let x = hips(&aside)[0].abs();
+        assert!((from..to).contains(&x), "{root:?}: {x}");
+    }
     let held = fig.clip("Vakt", 0.0, Some("Hips")).unwrap();
     let at = space::place([3.0, 0.0, 4.0], 1.0);
     fig.forget();

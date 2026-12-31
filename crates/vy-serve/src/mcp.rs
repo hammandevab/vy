@@ -28,6 +28,7 @@
 //! (`VY_SIDOR_ZONE` and `VY_BYGG_URL`). Nothing of a body or a token is
 //! logged.
 
+mod game;
 pub(crate) mod oauth;
 mod tools;
 

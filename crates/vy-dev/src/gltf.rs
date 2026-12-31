@@ -30,6 +30,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
 
+mod moves;
 mod simplify;
 
 /// Most vertices of a model (SPEC-D.5.1).
@@ -95,18 +96,35 @@ pub struct Summary {
 /// Imports `path` into `out_dir`: `<stem>.vyt` and `<stem>-<i>.png`. Files
 /// a `.gltf` names are read beside it.
 pub fn import_file(path: &Path, out_dir: &Path) -> Result<Imported> {
-    import_file_as(path, out_dir, None, None)
+    import_file_as(path, out_dir, &Ways::default())
 }
 
-/// [`import_file`] with at most `triangles` triangles in all, for a model
-/// seen far off or in a crowd ([`convert_to`]), and the asset named
-/// `<name>.vyt`: beside the whole one, with the same images.
-pub fn import_file_as(
-    path: &Path,
-    out_dir: &Path,
-    triangles: Option<usize>,
-    name: Option<&str>,
-) -> Result<Imported> {
+/// How a file is imported.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Ways<'a> {
+    /// At most so many triangles in all, for a model seen far off or in a
+    /// crowd ([`convert_to`]).
+    pub triangles: Option<usize>,
+    /// The asset is `<name>.vyt`: beside the whole one, with the same images.
+    pub name: Option<&'a str>,
+    /// An asset whose figure lends its clips to this one ([`lends`]).
+    pub moves: Option<&'a Path>,
+    /// Only these of them.
+    pub clips: Option<&'a [&'a str]>,
+}
+
+/// `figure` with the clips of the asset `lender` besides its own, laid on
+/// its joints by their names (`gltf/moves.rs`); `only` those that are named
+/// there.
+pub fn lends(figure: &mut Imported, lender: &[u8], only: Option<&[&str]>) -> Result<()> {
+    let (asset, clips, notes) = moves::wears(&figure.asset, lender, only)?;
+    (figure.asset, figure.summary.clips) = (asset, clips);
+    figure.notes.extend(notes);
+    Ok(())
+}
+
+/// [`import_file`] in the ways `ways`.
+pub fn import_file_as(path: &Path, out_dir: &Path, ways: &Ways) -> Result<Imported> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let stem = path
         .file_stem()
@@ -122,9 +140,13 @@ pub fn import_file_as(
         let p = beside(&dir, uri)?;
         std::fs::read(&p).with_context(|| format!("reading {}", p.display()))
     };
-    let imported = convert_to(&bytes, &stem, &load, triangles)?;
+    let mut imported = convert_to(&bytes, &stem, &load, ways.triangles)?;
+    if let Some(from) = ways.moves {
+        let lender = std::fs::read(from).with_context(|| format!("reading {}", from.display()))?;
+        lends(&mut imported, &lender, ways.clips)?;
+    }
     std::fs::create_dir_all(out_dir)?;
-    let asset = name.unwrap_or(&stem);
+    let asset = ways.name.unwrap_or(&stem);
     std::fs::write(out_dir.join(format!("{asset}.vyt")), &imported.asset)?;
     for (name, png, _) in &imported.images {
         std::fs::write(out_dir.join(name), png)?;

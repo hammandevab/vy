@@ -33,9 +33,10 @@ enum S {
     Fire,
     Chord,
     Wind,
+    Rings,
 }
 
-const ALL: [S; 9] = [
+const ALL: [S; 10] = [
     S::Step,
     S::Swing,
     S::Cut,
@@ -45,6 +46,7 @@ const ALL: [S; 9] = [
     S::Fire,
     S::Chord,
     S::Wind,
+    S::Rings,
 ];
 
 /// How long each is, in seconds.
@@ -59,6 +61,7 @@ fn long(s: S) -> f32 {
         S::Fire => 1.6,
         S::Chord => 3.2,
         S::Wind => 4.0,
+        S::Rings => 0.9,
     }
 }
 
@@ -125,6 +128,11 @@ impl Sounds {
                 let ring = tone(1_870.0) + 0.7 * tone(2_610.0) + 0.5 * tone(3_490.0);
                 0.8 * soft(0.7) * exp(-26.0 * t) + 0.16 * ring * exp(-15.0 * t)
             }
+            // Steel on steel, and it sings on.
+            S::Rings => {
+                let ring = tone(1_430.0) + 0.8 * tone(2_235.0) + 0.6 * tone(3_810.0);
+                0.9 * soft(0.8) * exp(-40.0 * t) + 0.22 * ring * exp(-6.0 * t)
+            }
             S::Hurt => {
                 1.3 * soft(0.12) * exp(-14.0 * t) + 0.7 * tone(96.0 - 90.0 * t) * exp(-9.0 * t)
             }
@@ -180,6 +188,11 @@ impl Sounds {
             What::Warns => (S::Warn, 0.8),
             What::Strikes => (S::Swing, 0.9),
             What::Hurt => (S::Hurt, 1.0),
+            What::Parries => (S::Rings, 1.0),
+            What::Bears => (S::Rings, 0.55),
+            What::Glints => (S::Swing, 1.0),
+            What::Slams => (S::Thud, 1.0),
+            What::Reels => (S::Thud, 0.8),
             What::Falls | What::Beaten => (S::Thud, 1.0),
             What::Lit => (S::Chord, 1.0),
             What::Rises | What::Again => return,

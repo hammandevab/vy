@@ -621,6 +621,7 @@ pub fn account(page: crate::webb::Account, assets: &str, host: &str) -> String {
         Account::LogIn => ("Logga in med Vy-ID", "logga-in", "konto"),
         Account::Mine => ("Ditt Vy-ID", "konto", "konto"),
         Account::Bygg => ("Bygg en egen", "bygg", "bygg"),
+        Account::Alla => ("Alla sidor och spel", "alla", "bygg"),
     };
     format!(
         "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\

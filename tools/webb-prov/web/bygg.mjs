@@ -29,6 +29,11 @@ async function start() {
 
   const guest = () => {
     main.dataset.state = 'ute';
+    if (document.body.dataset.page === 'alla') {
+      say('Här ser sajtens ägare vilka sidor och spel som finns.');
+      show(element('p', {}, element('a', { className: 'button', href: '/logga-in?till=/alla', textContent: 'Logga in' })));
+      return;
+    }
     say(what);
     show(
       element('p', {}, element('a', { className: 'button', href: '/logga-in?till=/bygg', textContent: 'Logga in och hämta din nyckel' })),
@@ -96,6 +101,7 @@ async function start() {
           `utlagd ${day(p.published)}`,
           button('Ta bort', dropped(ASK.dropPage, { text: p.name }), 'link'))))
           : element('p', { className: 'fine', textContent: 'Här hamnar det du bygger.' }),
+        element('p', { className: 'fine', textContent: 'Den som har sajten ser vilka sidor som byggs och läggs ut här: vad de heter, vilket konto och när. Inte vad som står i dem, och inte vem som öppnar dem.' }),
         s.pages.length && s.mine?.startsWith('http') ? element('p', { className: 'fine' }, 'Alla på ett ställe: ', element('a', { href: s.mine, textContent: s.mine })) : null),
       s.assistants.length || s.keys.length ? element('section', {},
         element('h2', { textContent: 'Får bygga åt dig' }),
@@ -107,7 +113,49 @@ async function start() {
           element('span', { textContent: 'Publiceringsnyckel från VyberWeb' }),
           k.used ? `använd ${day(k.used)}` : `tillagd ${day(k.created)}`,
           button('Ta bort', dropped(ASK.dropKey, { named: hexBytes(k.id) }), 'link'))))) : null,
-      element('p', { className: 'fine' }, `Inloggad som ${s.name}. `, element('a', { href: '/konto', textContent: 'Ditt konto' })),
+      element('p', { className: 'fine' }, `Inloggad som ${s.name}. `, element('a', { href: '/konto', textContent: 'Ditt konto' }),
+        ...(s.owner ? [' ', element('a', { href: '/alla', textContent: 'Alla sidor och spel' })] : [])),
+    );
+    return null;
+  };
+
+  /** Every page there has been, for the site's owner (docs/registret/README.md). */
+  const everything = (s) => {
+    if (!s.ok) {
+      if (s.status === 410) return guest();
+      if (s.status === 404 && main.dataset.state !== 'alla') {
+        main.dataset.state = 'annan';
+        say('Den här sidan är för sajtens ägare. Du är inloggad med ett annat konto.', true);
+        show(element('p', {}, element('a', { href: '/konto', textContent: 'Ditt konto' })));
+        return null;
+      }
+      return s;
+    }
+    main.dataset.state = 'alla';
+    const said = { sajtens: 'sajtens egen', utlagd: 'utlagd här', byggd: 'byggd, inte utlagd', annanstans: 'på en annan server' };
+    const count = (how) => s.pages.filter((p) => p.how === how && !p.gone).length;
+    say(`${s.pages.length} sidor och spel: ${count('utlagd')} utlagda här, ${count('annanstans')} på andra servrar, ${count('sajtens')} av sajtens egna, ${count('byggd')} byggda men inte utlagda.${s.full ? ' Registret är fullt: stryk några som är borta, så får nya plats.' : ''}`, Boolean(s.full));
+    const field = element('input', { type: 'text', name: 'adress', placeholder: 'https://adress och ett namn', autocomplete: 'off', maxLength: 250 });
+    field.setAttribute('aria-label', 'Adressen till en sida på en annan server');
+    const ask = (byte, text) => async () => {
+      const r = await askSite(id, byte, { text: text() });
+      return r.ok ? everything(r) : r;
+    };
+    const about = (p) => [
+      p.who || null, p.gone ? 'borttagen' : said[p.how],
+      p.first === p.last ? day(p.last) : `${day(p.first)} – ${day(p.last)}`,
+      p.times > 1 ? `${p.times} gånger` : null,
+    ].filter(Boolean).join(', ');
+    show(
+      element('section', {},
+        element('ul', {}, ...s.pages.map((p) => element('li', {},
+          p.open ? element('a', { href: p.open, textContent: p.title || p.at }) : element('span', { textContent: p.title || p.at }),
+          element('span', { className: 'fine', textContent: about(p) }),
+          p.how === 'annanstans' || p.gone ? button('Stryk', ask(ASK.strike, () => p.at), 'link') : null)))),
+      element('section', {},
+        element('h2', { textContent: 'Lägg till en på en annan server' }),
+        element('p', {}, field),
+        button('Lägg till', ask(ASK.writeIn, () => field.value.trim()), 'plain')),
     );
     return null;
   };
@@ -117,7 +165,7 @@ async function start() {
   const who = await id.who();
   if (state === 'gone' || state === 'waiting' || !who) return guest();
   id.speaksFor(who.uid);
-  const r = shows(await askSite(id, ASK.state));
+  const r = document.body.dataset.page === 'alla' ? everything(await askSite(id, ASK.all)) : shows(await askSite(id, ASK.state));
   if (r) say(WHY[r.why] ?? WHY.nätet, true);
   return null;
 }

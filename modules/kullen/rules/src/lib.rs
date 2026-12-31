@@ -20,9 +20,9 @@ mod tests;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-pub use guards::{Does, Guard, GUARDS, GUARD_HEW, GUARD_LIFE};
+pub use guards::{Does, Guard, GUARDS, GUARD_HEW, GUARD_LIFE, HURTS};
 use hill::Hill;
-use vy_rules::beat::{self, Beat, Went};
+use vy_rules::fight::{self, aims, round_about, wards, Arms, Blow, Fighter, Hit, Took};
 use vy_rules::math::{atan2, sin_cos, sqrt};
 use vy_rules::room::{Account, Rules};
 use vy_rules::walk::{self, Gait, Walker, V2};
@@ -32,43 +32,33 @@ use vy_rules::wire;
 pub const SEATS: usize = 4;
 /// Seconds a step is.
 pub const DT: f32 = 1.0 / 60.0;
-/// How many blows one takes, and seconds one lies before one is back.
-pub const LIFE: u8 = 5;
+/// What a whole life is, and seconds one lies before one is back.
+pub const LIFE: f32 = 100.0;
 pub const LIES: f32 = 4.0;
+/// What one who answers a blow at the last moment gets back of it.
+const HEART: f32 = 8.0;
+/// How near one another a hero and a guard can be.
+const APART: f32 = 0.85;
 /// Seconds one stands by the beacon before it burns.
 pub const LIGHTS: f32 = 2.0;
-/// Metres a second at a run.
-pub const RUN: f32 = 4.7;
-/// The hero's blow, how far it reaches, and the roll: how long and how fast.
-pub const HEW: Beat = Beat {
-    warn: 0.2,
-    blow: 0.12,
-    open: 0.2,
-};
-const REACH: f32 = 2.3;
-pub const ROLL: f32 = 0.42;
-const ROLL_FAST: f32 = 8.6;
-/// Seconds one flinches.
-pub const HURTS: f32 = 0.4;
-/// Seconds a press is remembered while something else is done.
-const WANTS: f32 = 0.25;
+/// What a hero carries: three blows in a row, and one that is held back.
+pub const SWORD: Arms = Arms::SWORD;
 /// Steps the world tells of what has happened.
 const TELLS: u32 = 90;
-
-/// The presses of an [`Ask`].
-pub const LEAPS: u8 = 1;
-pub const HEWS: u8 = 2;
-pub const ROLLS: u8 = 4;
 
 /// What a player asks of a step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ask {
     /// Which way, along x and z: 100 is a run.
     pub go: [i8; 2],
-    /// What was pressed: [`LEAPS`] and the others.
+    /// What was pressed: [`fight::HEWS`] and the others.
     pub press: u8,
+    /// What is held: [`fight::GUARDS`] and the others.
+    pub hold: u8,
+    /// The guard whom the eye is on, from 1; 0 is nobody.
+    pub on: u8,
 }
-wire!(struct Ask { go, press });
+wire!(struct Ask { go, press, hold, on });
 
 impl Ask {
     /// To go the way `go`, 1 at most.
@@ -77,22 +67,10 @@ impl Ask {
         Ask {
             go: go.map(part),
             press,
+            ..Ask::default()
         }
     }
 }
-
-/// What a hero does now.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Act {
-    /// Stands or goes.
-    #[default]
-    Goes,
-    Hews,
-    Rolls,
-    Hurts,
-    Lies,
-}
-wire!(enum Act { 0 => Goes, 1 => Hews, 2 => Rolls, 3 => Hurts, 4 => Lies });
 
 /// Someone who plays.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -101,28 +79,25 @@ pub struct Hero {
     pub here: bool,
     pub name: String,
     pub body: Walker,
-    /// Which way he is turned: 0 is along +z.
-    pub yaw: f32,
+    /// What he does, how he is turned, his life and his breath.
+    pub fight: Fighter,
     /// Metres a second over the ground.
     pub goes: V2,
-    pub act: Act,
-    /// Seconds since he began to.
-    pub t: f32,
-    pub life: u8,
-    /// Seconds he and whom he struck stand still.
-    pub stop: f32,
-    wants: u8,
-    since: f32,
 }
-wire!(struct Hero { here, name, body, yaw, goes, act, t, life, stop, wants, since });
+wire!(struct Hero { here, name, body, fight, goes });
 
 impl Hero {
     /// As hurt, and where, as when one went out.
-    fn takes(&mut self, (body, life): (Walker, u8)) {
-        (self.body, self.life) = (body, life.min(LIFE));
-        if self.life == 0 {
-            self.act = Act::Lies;
+    fn takes(&mut self, (body, life): (Walker, f32)) {
+        (self.body, self.fight.life) = (body, life.clamp(0.0, LIFE));
+        if life <= 0.0 {
+            self.fight.now(fight::Does::Lies);
         }
+    }
+
+    /// He stands: he is here, and does not lie.
+    pub fn up(&self) -> bool {
+        self.here && self.fight.up()
     }
 }
 
@@ -143,6 +118,15 @@ pub enum What {
     Falls,
     /// A guard is beaten.
     Beaten,
+    /// A hero throws a blow off, bears one behind the guard, and gets past
+    /// one at the last moment.
+    Parries,
+    Bears,
+    Glints,
+    /// Down out of a leap, and it struck the ground.
+    Slams,
+    /// A guard lost its footing: it is open.
+    Reels,
     /// A hero stands up again at the foot of the hill.
     Rises,
     /// The beacon burns.
@@ -152,7 +136,8 @@ pub enum What {
 }
 wire!(enum What {
     0 => Leaps, 1 => Lands, 2 => Swings, 3 => Bites, 4 => Rolls, 5 => Warns, 6 => Strikes,
-    7 => Hurt, 8 => Falls, 9 => Beaten, 10 => Rises, 11 => Lit, 12 => Again
+    7 => Hurt, 8 => Falls, 9 => Beaten, 10 => Rises, 11 => Lit, 12 => Again,
+    13 => Parries, 14 => Bears, 15 => Glints, 16 => Slams, 17 => Reels
 });
 
 /// Something that happened: what, where, by whom and when.
@@ -238,118 +223,117 @@ impl World {
             here: hero.here,
             name: core::mem::take(&mut hero.name),
             body: Walker::new(at),
-            life: LIFE,
             ..Hero::default()
         };
     }
 
-    /// Who strikes `seat` from `from`: whether it bit.
-    fn hurts(&mut self, seat: usize, from: V2) -> bool {
+    /// A guard strikes `seat` from `from`; `void` is a blow that no guard
+    /// helps against. What it came to.
+    fn hurts(&mut self, seat: usize, from: V2, void: bool) -> Took {
         let hero = &mut self.heroes[seat];
-        // One who rolls is not where the blow is, and one is not struck twice
-        // by the same.
-        if matches!(hero.act, Act::Rolls | Act::Lies | Act::Hurts) {
-            return false;
-        }
-        hero.life = hero.life.saturating_sub(1);
-        hero.yaw = yaw_to(hero.body.at, from);
-        hero.act = if hero.life == 0 {
-            Act::Lies
-        } else {
-            Act::Hurts
+        let at = hero.body.at;
+        let blow = Blow {
+            from,
+            harm: guards::HARM,
+            parry: !void,
+            void,
         };
-        (hero.t, hero.stop, hero.wants) = (0.0, beat::stop(0.7), 0);
-        let (at, fell) = (hero.body.at, hero.life == 0);
-        self.tells(What::Hurt, at, seat as u8);
-        if fell {
+        let took = hero.fight.takes(at, &blow);
+        let what = match took {
+            Took::Past => return took,
+            Took::Glint => What::Glints,
+            Took::Parried => What::Parries,
+            Took::Borne => What::Bears,
+            Took::Hurt | Took::Fell => What::Hurt,
+        };
+        match took {
+            // The right answer at the right moment gives heart.
+            Took::Glint | Took::Parried => {
+                hero.fight.life = (hero.fight.life + HEART).min(LIFE);
+            }
+            Took::Hurt | Took::Fell => hero.fight.bites(0.7),
+            _ => {}
+        }
+        self.tells(what, at, seat as u8);
+        if took == Took::Fell {
             self.tells(What::Falls, at, seat as u8);
         }
-        true
+        took
+    }
+
+    /// Which way a blow of `seat` goes that begins now: at the one the eye is
+    /// on, or at whom he means.
+    fn meant(&self, seat: usize, ask: &Ask) -> f32 {
+        let hero = &self.heroes[seat];
+        let at = hero.body.at;
+        if ask.hold & fight::GUARDS != 0 {
+            // A guard is held towards the one who strikes first.
+            let blows = self.guards.iter().filter_map(|g| g.strikes(at));
+            if let Some(yaw) = wards(at, blows) {
+                return yaw;
+            }
+        }
+        let on = usize::from(ask.on).checked_sub(1);
+        if let Some(g) = on.and_then(|k| self.guards.get(k)) {
+            if g.does != Does::Lies && far(at, g.body.at) < 12.0 {
+                return yaw_to(at, g.body.at);
+            }
+        }
+        let go = ask.go.map(f32::from);
+        let want = if go[0] * go[0] + go[1] * go[1] > 100.0 {
+            atan2(go[0], go[1])
+        } else {
+            hero.fight.yaw
+        };
+        let stand = self.guards.iter().filter(|g| g.does != Does::Lies);
+        aims(at, want, 2.5, stand.map(|g| (g.body.at, 0.4)))
     }
 
     fn hero_step(&mut self, seat: usize, ask: &Ask) {
+        let aim = self.meant(seat, ask);
         let hero = &mut self.heroes[seat];
-        if ask.press != 0 {
-            (hero.wants, hero.since) = (hero.wants | ask.press, 0.0);
-        }
-        hero.since += DT;
-        if hero.since > WANTS {
-            hero.wants = 0;
-        }
-        if hero.stop > 0.0 {
-            hero.stop -= DT;
-            return;
-        }
-        let was = hero.t;
-        hero.t += DT;
         let mut go = ask.go.map(|v| 0.01 * f32::from(v));
         let long = sqrt(go[0] * go[0] + go[1] * go[1]);
         if long > 1.0 {
             go = go.map(|v| v / long);
         }
-        let ahead = ahead(hero.yaw);
-        let at = hero.body.at;
+        let asks = fight::Ask {
+            go,
+            press: ask.press,
+            hold: ask.hold,
+            aim: Some(aim),
+        };
+        let held = hero.fight.stop > 0.0;
         let footed = hero.body.footed(&Gait::HUMAN);
-        let mut moves = walk::Ask::default();
-        let mut told = None;
-        match hero.act {
-            Act::Goes => {
-                moves.go = go.map(|v| RUN * v);
-                if long > 0.1 {
-                    hero.yaw = turns(hero.yaw, atan2(go[0], go[1]), 12.0 * DT);
-                }
-                if hero.wants & ROLLS != 0 && footed {
-                    if long > 0.1 {
-                        hero.yaw = atan2(go[0], go[1]);
-                    }
-                    (hero.act, hero.t, hero.wants) = (Act::Rolls, 0.0, 0);
-                    told = Some(What::Rolls);
-                } else if hero.wants & HEWS != 0 && footed {
-                    if long > 0.1 {
-                        hero.yaw = atan2(go[0], go[1]);
-                    }
-                    (hero.act, hero.t, hero.wants) = (Act::Hews, 0.0, 0);
-                    told = Some(What::Swings);
-                } else if hero.wants & LEAPS != 0 {
-                    // The body remembers a leap by itself.
-                    (moves.leap, hero.wants) = (true, 0);
-                }
-            }
-            Act::Hews => {
-                // A step into it.
-                if hero.t < HEW.warn {
-                    moves.go = ahead.map(|v| 2.4 * v);
-                }
-                match HEW.went(was, hero.t) {
-                    Went::Bites => return self.bites(seat),
-                    Went::Over => (hero.act, hero.t) = (Act::Goes, 0.0),
-                    Went::On => {}
-                }
-            }
-            Act::Rolls => {
-                moves.go = ahead.map(|v| ROLL_FAST * v);
-                if hero.t >= ROLL {
-                    (hero.act, hero.t) = (Act::Goes, 0.0);
-                }
-            }
-            Act::Hurts => {
-                moves.go = ahead.map(|v| -3.0 * beat::flinch(hero.t) * v);
-                if hero.t >= HURTS {
-                    (hero.act, hero.t) = (Act::Goes, 0.0);
-                }
-            }
-            Act::Lies => {
-                if hero.t >= LIES {
-                    self.stands(seat);
-                    let at = self.heroes[seat].body.at;
-                    return self.tells(What::Rises, at, seat as u8);
-                }
-            }
+        let out = hero.fight.step(&SWORD, &asks, footed, DT);
+        if held {
+            return;
         }
-        hero.goes = moves.go;
+        let at = hero.body.at;
+        if hero.fight.does == fight::Does::Lies && hero.fight.t >= LIES {
+            self.stands(seat);
+            let at = self.heroes[seat].body.at;
+            return self.tells(What::Rises, at, seat as u8);
+        }
+        // A guard is as solid as he is: only a roll gets one past it.
+        let past = hero.fight.does == fight::Does::Rolls || hero.body.y >= 1.0;
+        let solid = self.guards.iter();
+        let solid = solid.filter(|g| !past && g.does != Does::Lies);
+        hero.goes = round_about(at, out.go, solid.map(|g| g.body.at), APART, DT);
+        let moves = walk::Ask {
+            go: hero.goes,
+            leap: out.leap,
+            ..walk::Ask::default()
+        };
         let came = hero.body.step(&Hill, &Gait::HUMAN, &moves);
         hero.body.at = hill::keeps(hero.body.at);
-        if let Some(what) = told {
+        let began = out.begins.and_then(|d| match d {
+            fight::Does::Hews | fight::Does::Heavy | fight::Does::Dives => Some(What::Swings),
+            fight::Does::Rolls => Some(What::Rolls),
+            fight::Does::Slams => Some(What::Slams),
+            _ => None,
+        });
+        if let Some(what) = began {
             self.tells(what, at, seat as u8);
         }
         if came.leapt {
@@ -358,21 +342,24 @@ impl World {
         if came.landed.is_some_and(|fast| fast > 2.0) {
             self.tells(What::Lands, at, seat as u8);
         }
+        if let Some(hit) = out.hit {
+            self.bites(seat, &hit);
+        }
     }
 
-    /// A hero's blow: on the guards before him.
-    fn bites(&mut self, seat: usize) {
-        let (at, yaw) = (self.heroes[seat].body.at, self.heroes[seat].yaw);
+    /// A hero's blow: on the guards it reaches.
+    fn bites(&mut self, seat: usize, hit: &Hit) {
+        let (at, yaw) = (self.heroes[seat].body.at, self.heroes[seat].fight.yaw);
         for k in 0..GUARDS {
-            if !reaches(at, yaw, self.guards[k].body.at, REACH, 0.35) {
+            if !hit.reaches(at, yaw, self.guards[k].body.at, 0.4) {
                 continue;
             }
-            if let Some(beaten) = self.guards[k].struck(at) {
+            if let Some(came) = self.guards[k].struck(at, hit) {
                 let there = self.guards[k].body.at;
-                self.heroes[seat].stop = beat::stop(0.4);
+                self.heroes[seat].fight.bites(hit.hard);
                 self.tells(What::Bites, there, seat as u8);
-                if beaten {
-                    self.tells(What::Beaten, there, 100 + k as u8);
+                if let Some(what) = came {
+                    self.tells(what, there, 100 + k as u8);
                 }
             }
         }
@@ -437,13 +424,13 @@ pub struct Game;
 impl Rules<SEATS> for Game {
     /// Raise it with every change of a step or of what is written: a page and
     /// a room of different games find out at once.
-    const VERSION: u8 = 2;
+    const VERSION: u8 = 3;
     type World = World;
     type Ask = Ask;
     type Order = Order;
     type News = Happened;
     /// Who goes out and comes in again is as hurt as before.
-    type Kept = (Walker, u8);
+    type Kept = (Walker, f32);
 
     fn opens(seed: u64) -> World {
         let mut world = World {
@@ -466,9 +453,7 @@ impl Rules<SEATS> for Game {
         guards::step(world);
         // The beacon: someone stands by it, and nobody guards it any more.
         if world.lit == 0 && world.left() == 0 {
-            let by = |h: &Hero| {
-                h.here && h.act != Act::Lies && far(h.body.at, hill::TOP) < hill::BOWL + 1.4
-            };
+            let by = |h: &Hero| h.up() && far(h.body.at, hill::TOP) < hill::BOWL + 1.4;
             let near = world.heroes.iter().any(by);
             world.lights = if near { world.lights + DT } else { 0.0 };
             if world.lights >= LIGHTS {
@@ -499,7 +484,7 @@ impl Rules<SEATS> for Game {
 
     fn leaves(world: &mut World, seat: usize) -> Self::Kept {
         let hero = &mut world.heroes[seat];
-        let kept = (hero.body, hero.life);
+        let kept = (hero.body, hero.fight.life);
         *hero = Hero::default();
         kept
     }

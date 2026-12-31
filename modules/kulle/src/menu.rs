@@ -12,13 +12,14 @@ use vy_sdk::table::Seat;
 use vy_sdk::ui::{Button, Checkbox, Input, Label, Palette, Slider, TextBox, Theme, CONTROL_H};
 
 use crate::world::on;
-use crate::{words, Home, Page, Shows, HEW, LEAP, LOCK, ROLL};
+use crate::{words, Home, Page, Shows, BLOCK, HEAVY, HEW, LEAP, LOCK, ROLL, ROOMS};
 
 const INK: Color = Color::rgb(0xF8, 0xF4, 0xEA);
 const DIM: Color = Color::rgb(0xD6, 0xDC, 0xD2);
 const VEIL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0xC4);
 const PANEL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0x96);
 const HEART: Color = Color::rgb(0xE2, 0x5A, 0x44);
+const AIR: Color = Color::rgb(0x8F, 0xC4, 0x9A);
 const EMPTY: Color = Color::rgba(0xFF, 0xFF, 0xFF, 0x30);
 
 pub(crate) struct Menu {
@@ -125,6 +126,11 @@ impl Page {
         } else {
             0.46
         });
+        if !ROOMS {
+            let (name, alone) = (rows.next(CONTROL_H), rows.next(CONTROL_H + 6.0));
+            let none = Rect::new(alone.x, alone.y + alone.h, 0.0, 0.0);
+            return (name, none, [alone, none]);
+        }
         let [name, code] = rows.two(CONTROL_H);
         let alone = rows.next(CONTROL_H + 6.0);
         let together = rows.next(CONTROL_H);
@@ -153,7 +159,11 @@ impl Page {
         let go_on = rows.next(CONTROL_H + 6.0);
         let [sound, music] = rows.two(56.0);
         let shakes = rows.next(30.0);
-        let [leave, shelve] = rows.two(CONTROL_H);
+        let [leave, shelve] = if ROOMS {
+            rows.two(CONTROL_H)
+        } else {
+            [rows.next(CONTROL_H), Rect::new(0.0, 0.0, 0.0, 0.0)]
+        };
         ([go_on, leave, shelve], [sound, music], shakes)
     }
 
@@ -182,8 +192,10 @@ impl Page {
                 if m.name.event(&mut ui, name, &theme).changed() {
                     self.home.name = m.name.text().into();
                 }
-                let enter = m.code.event(&mut ui, code, &theme).activated();
-                if m.together.event(&mut ui, together, &theme).activated() || enter {
+                let meets = ROOMS
+                    && (m.code.event(&mut ui, code, &theme).activated()
+                        || m.together.event(&mut ui, together, &theme).activated());
+                if meets {
                     let code: String = m.code.text().trim().to_uppercase();
                     self.begins(Some(&code));
                 } else if m.alone.event(&mut ui, alone, &theme).activated() {
@@ -199,7 +211,7 @@ impl Page {
                 set |= m.shakes.event(&mut ui, shakes, &theme).changed();
                 let on = m.go_on.event(&mut ui, go_on, &theme).activated();
                 let out = m.leave.event(&mut ui, leave, &theme).activated();
-                let keep = !shelved && m.shelve.event(&mut ui, shelve, &theme).activated();
+                let keep = ROOMS && !shelved && m.shelve.event(&mut ui, shelve, &theme).activated();
                 if set {
                     self.home.sound = m.sound.value() as u8;
                     self.home.music = m.music.value() as u8;
@@ -313,10 +325,14 @@ impl Page {
         let theme = m.theme;
         m.name
             .draw(f, name, &theme, Label::hidden(words::NAME), words::NAME)?;
-        m.code
-            .draw(f, code, &theme, Label::hidden(words::CODE), words::CODE)?;
+        if ROOMS {
+            m.code
+                .draw(f, code, &theme, Label::hidden(words::CODE), words::CODE)?;
+        }
         m.alone.draw(f, alone, &theme, words::ALONE)?;
-        m.together.draw(f, together, &theme, words::TOGETHER)?;
+        if ROOMS {
+            m.together.draw(f, together, &theme, words::TOGETHER)?;
+        }
         let mut y = together.y + together.h + 12.0;
         y += self.told_of_keeping(f, y)?;
         if !said.is_empty() {
@@ -335,8 +351,8 @@ impl Page {
         Ok(())
     }
 
-    /// How one plays, with the names of what the player has, in two lines.
-    fn how(&self) -> [String; 2] {
+    /// How one plays, with the names of what the player has, in three lines.
+    fn how(&self) -> [String; 3] {
         let sign = |k: usize| {
             self.acts
                 .sign(k)
@@ -353,7 +369,16 @@ impl Page {
             )
         };
         let act = |k: usize| format!("{}: {}", words::ACTS[k], sign(k));
-        [way, format!("{}. {}. {}.", act(HEW), act(ROLL), act(LEAP))]
+        [
+            way,
+            format!("{}. {}. {}.", act(HEW), act(HEAVY), act(BLOCK)),
+            format!(
+                "{}. {}. Rusa: håll in {}.",
+                act(LEAP),
+                act(ROLL),
+                sign(ROLL)
+            ),
+        ]
     }
 
     /// What there is to say of what is kept, for a while; how high it is.
@@ -420,7 +445,7 @@ impl Page {
             );
             f.text(at.x, at.y, shelve.w, small, words::SHELVED)?;
             f.sem.node(Role::Text, at, words::SHELVED)?;
-        } else {
+        } else if ROOMS {
             m.shelve.draw(f, shelve, &theme, words::SHELVE)?;
         }
         let mut y = leave.y + leave.h + 12.0;
@@ -502,22 +527,29 @@ impl Page {
             let red = Color::rgba(0xC8, 0x24, 0x14, (76.0 * hurt) as u8);
             f.rect(Rect::new(0.0, 0.0, w, h), 0.0, red)?;
         }
-        // One's life, above to the left: a phone's stick lies below.
+        // One's life and breath, above to the left: a phone's stick lies below.
         let (x, y) = (16.0, 14.0);
-        let pip = 17.0;
-        let all = f32::from(LIFE) * (pip + 5.0);
-        f.rect(
-            Rect::new(x - 6.0, y - 6.0, all + 7.0, pip + 12.0),
-            9.0,
-            PANEL,
-        )?;
-        for k in 0..LIFE {
-            let r = Rect::new(x + f32::from(k) * (pip + 5.0), y, pip, pip);
-            f.rect(r, 5.0, if k < hero.life { HEART } else { EMPTY })?;
+        let all = (0.24 * w).clamp(150.0, 260.0);
+        f.rect(Rect::new(x - 6.0, y - 6.0, all + 12.0, 36.0), 9.0, PANEL)?;
+        let own = &hero.fight;
+        let life = (own.life / LIFE).clamp(0.0, 1.0);
+        let breath = (own.breath / vy_sdk::fight::BREATH).clamp(0.0, 1.0);
+        // Spent it is dull until it comes back.
+        let air = if own.winded > 0.0 { EMPTY } else { AIR };
+        let bars = [
+            (y, 13.0, life, HEART, words::LIFE),
+            (y + 17.0, 7.0, breath, air, words::BREATH),
+        ];
+        for (y, high, much, ink, called) in bars {
+            let whole = Rect::new(x, y, all, high);
+            f.rect(whole, 0.5 * high, EMPTY)?;
+            if much > 0.0 {
+                let wide = (much * all).max(high);
+                f.rect(Rect::new(x, y, wide, high), 0.5 * high, ink)?;
+            }
+            let said = format!("{called}: {} procent", (100.0 * much) as i32);
+            f.sem.node(Role::Progress, whole, &said)?;
         }
-        let said = format!("{}: {} av {LIFE}", words::LIFE, hero.life);
-        f.sem
-            .node(Role::Progress, Rect::new(x, y, all, pip), &said)?;
         // Those who are left, above in the middle.
         let line = if self.lies() {
             words::FELL.into()

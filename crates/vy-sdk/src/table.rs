@@ -117,8 +117,11 @@ enum Says {
 
 /// A game's world, and who is at it. See the [module](self).
 pub struct Table<R: Rules<N>, const N: usize> {
-    /// Under which name the site has the page.
+    /// Under which name the site has the page, and the site's address: asked
+    /// for when one joins and nowhere else, so that a page that never does has
+    /// no address in it and need not ask for `net`.
     page: String,
+    site: String,
     world: R::World,
     me: usize,
     state: State<R, N>,
@@ -155,6 +158,7 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
     pub fn new(page: &str) -> Self {
         let mut table = Table {
             page: page.into(),
+            site: String::new(),
             world: R::opens(0),
             me: 0,
             state: State::Alone,
@@ -204,6 +208,7 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
         self.leaves();
         self.hello = hello.into();
         self.code = code.into();
+        self.site = crate::site::origin();
         if self.who == 0 {
             // Its own, for as long as the page lives: the room gives back
             // what was left behind to the page that says it.
@@ -218,8 +223,7 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
     }
 
     fn url(&self, what: &str) -> String {
-        let origin = crate::site::origin();
-        alloc::format!("{origin}/_vy/room/{}/{what}", self.page)
+        alloc::format!("{}/_vy/room/{}/{what}", self.site, self.page)
     }
 
     /// Comes in when nothing is in the way: one who asked twice waits for the
@@ -449,7 +453,7 @@ impl<R: Rules<N>, const N: usize> Table<R, N> {
             *wait -= dt;
             if *wait <= 0.0 {
                 // A nonce is a request like any other.
-                let url = alloc::format!("{}/_vy/id/nonce", crate::site::origin());
+                let url = alloc::format!("{}/_vy/id/nonce", self.site);
                 self.says = match fetch_begin(Method::Post, &url, &[1]) {
                     Ok(request) => Says::Nonce(request.0),
                     Err(VyError::Rate) => Says::Wants(0.0),

@@ -2,17 +2,26 @@
 //! warn before they strike and are open after it.
 
 use vy_rules::beat::{self, Beat, Tokens, Went};
+use vy_rules::fight::{Hit, Poise, Took, PARRIED};
 use vy_rules::math::chance;
 use vy_rules::walk::{self, Gait, Walker, V2};
 use vy_rules::wire;
 
 use crate::hill::{self, Hill};
-use crate::{ahead, far, reaches, turns, yaw_to, Act, What, World, DT};
+use crate::{ahead, far, reaches, turns, yaw_to, What, World, DT};
 
-/// How many there are, how many blows each takes, and how each strikes: seen
-/// for almost a second, and open for almost as long.
+/// How many there are, what each has of life and of footing, what a blow of
+/// theirs takes, and how each strikes: seen for almost a second, and open for
+/// almost as long.
 pub const GUARDS: usize = 3;
-pub const GUARD_LIFE: u8 = 3;
+pub const GUARD_LIFE: f32 = 70.0;
+const FOOTING: f32 = 36.0;
+pub(crate) const HARM: f32 = 24.0;
+/// What shakes it less than this does not stop it: the last of a row does, and
+/// a heavy one.
+const FLINCHES: f32 = 5.0;
+/// How much more it takes from one that has lost its footing.
+const OPEN: f32 = 1.6;
 pub const GUARD_HEW: Beat = Beat {
     warn: 0.95,
     blow: 0.14,
@@ -25,6 +34,8 @@ const LOSES: f32 = 19.0;
 const NEAR: f32 = 1.9;
 const REACH: f32 = 2.5;
 const FAST: f32 = 3.3;
+/// Seconds one flinches.
+pub const HURTS: f32 = 0.4;
 /// Where each stands.
 const POSTS: [V2; GUARDS] = [[12.6, -3.0], [-5.6, 9.0], [1.4, -2.4]];
 
@@ -38,8 +49,10 @@ pub enum Does {
     Hews,
     Hurts,
     Lies,
+    /// It has lost its footing, and is open to everything.
+    Reels,
 }
-wire!(enum Does { 0 => Stands, 1 => Hunts, 2 => Hews, 3 => Hurts, 4 => Lies });
+wire!(enum Does { 0 => Stands, 1 => Hunts, 2 => Hews, 3 => Hurts, 4 => Lies, 5 => Reels });
 
 /// One of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -50,13 +63,20 @@ pub struct Guard {
     pub does: Does,
     /// Seconds since it began to.
     pub t: f32,
-    pub life: u8,
+    pub life: f32,
     pub stop: f32,
+    pub poise: Poise,
+    /// The blow it is in is one that no guard helps against.
+    pub void: bool,
+    /// For how long yet it is slow: someone got past it at the last moment.
+    pub slow: f32,
+    /// How many blows it has begun.
+    pub blows: u8,
     /// Whom it is after, and where it goes first to come there.
     whom: u8,
     to: V2,
 }
-wire!(struct Guard { body, yaw, goes, does, t, life, stop, whom, to });
+wire!(struct Guard { body, yaw, goes, does, t, life, stop, poise, void, slow, blows, whom, to });
 
 /// All of them at their posts.
 pub fn placed() -> [Guard; GUARDS] {
@@ -64,6 +84,7 @@ pub fn placed() -> [Guard; GUARDS] {
         body: Walker::new(at),
         yaw: yaw_to(hill::TOP, at),
         life: GUARD_LIFE,
+        poise: Poise::new(FOOTING),
         to: at,
         ..Guard::default()
     })
@@ -75,30 +96,45 @@ impl Guard {
         usize::from(self.whom) == seat
     }
 
-    /// A blow from `from` on it: `None` when it lies already, and whether it
-    /// was the last it took.
-    pub fn struck(&mut self, from: V2) -> Option<bool> {
+    /// Where a blow of its comes from that may reach one at `at`, and in how
+    /// many seconds it bites.
+    pub(crate) fn strikes(&self, at: V2) -> Option<(V2, f32)> {
+        let bites = GUARD_HEW.warn - self.t;
+        let near = far(at, self.body.at) < REACH + 1.5;
+        (self.does == Does::Hews && bites > -DT && near).then_some((self.body.at, bites))
+    }
+
+    /// The blow `hit` from `from` on it: `None` when it lies already, and
+    /// what came of it: it is beaten, or lost its footing.
+    pub(crate) fn struck(&mut self, from: V2, hit: &Hit) -> Option<Option<What>> {
         if self.does == Does::Lies {
             return None;
         }
-        self.life = self.life.saturating_sub(1);
-        self.stop = beat::stop(0.4);
-        let beaten = self.life == 0;
-        if beaten {
-            (self.does, self.t) = (Does::Lies, 0.0);
-        } else if self.does != Does::Hews || self.t > GUARD_HEW.warn {
+        let open = self.does == Does::Reels;
+        self.life -= if open { OPEN } else { 1.0 } * hit.harm;
+        self.stop = beat::stop(hit.hard);
+        if self.life <= 0.0 {
+            (self.does, self.t, self.life) = (Does::Lies, 0.0, 0.0);
+            return Some(Some(What::Beaten));
+        }
+        if self.poise.shakes(hit.shake) {
+            (self.does, self.t) = (Does::Reels, 0.0);
+            return Some(Some(What::Reels));
+        }
+        let hard = hit.shake >= FLINCHES;
+        if hard && !open && (self.does != Does::Hews || self.t > GUARD_HEW.warn) {
             // Midway in its warning it goes on: the warning stays true.
             (self.does, self.t) = (Does::Hurts, 0.0);
             self.yaw = yaw_to(self.body.at, from);
         }
-        Some(beaten)
+        Some(None)
     }
 }
 
 /// A step for all of them.
 pub fn step(world: &mut World) {
     // No more strike at a time than there are to strike at, and one more.
-    let stand = |h: &&crate::Hero| h.here && h.act != Act::Lies;
+    let stand = |h: &&crate::Hero| h.up();
     let there = world.heroes.iter().filter(stand).count();
     let busy = world.guards.iter().filter(|g| g.does == Does::Hews).count();
     let mut may = Tokens::new(there.min(2), busy);
@@ -114,14 +150,18 @@ fn guard_step(world: &mut World, k: usize, may: &mut Tokens) {
         return;
     }
     let was = g.t;
-    g.t += DT;
+    // One that someone got past at the last moment is slow for a while.
+    g.slow = (g.slow - DT).max(0.0);
+    let dt = if g.slow > 0.0 { 0.5 * DT } else { DT };
+    g.t += dt;
+    let steadies = g.poise.step(DT);
     let at = g.body.at;
     // Whom it sees best: the nearest who stands.
     let near = world
         .heroes
         .iter()
         .enumerate()
-        .filter(|(_, h)| h.here && h.act != Act::Lies)
+        .filter(|(_, h)| h.up())
         .map(|(seat, h)| (seat, h.body.at, far(at, h.body.at)))
         .min_by(|a, b| a.2.total_cmp(&b.2));
     let mut go = [0.0; 2];
@@ -143,6 +183,9 @@ fn guard_step(world: &mut World, k: usize, may: &mut Tokens) {
                 g.whom = seat as u8;
                 if d < NEAR && g.t > 0.35 && may.take() {
                     (g.does, g.t) = (Does::Hews, 0.0);
+                    // Every third is one to roll away from.
+                    g.blows = (g.blows + 1) % 3;
+                    g.void = g.blows == 0;
                     told = Some(What::Warns);
                 } else if d > NEAR {
                     thinks(world.step, k, &mut g, there);
@@ -170,8 +213,23 @@ fn guard_step(world: &mut World, k: usize, may: &mut Tokens) {
                     go = ahead(g.yaw).map(|v| 6.0 * v);
                     for seat in 0..crate::SEATS {
                         let hero = &world.heroes[seat];
-                        if hero.here && reaches(at, g.yaw, hero.body.at, REACH, 0.4) {
-                            world.hurts(seat, at);
+                        if !hero.here || !reaches(at, g.yaw, hero.body.at, REACH, 0.4) {
+                            continue;
+                        }
+                        match world.hurts(seat, at, g.void) {
+                            Took::Glint => g.slow = 1.5,
+                            Took::Parried => {
+                                g.stop = beat::stop(0.6);
+                                // Two may throw off the same blow.
+                                let reels = g.poise.shakes(PARRIED);
+                                let open = reels || g.poise.shaken > 0.0;
+                                g.does = if open { Does::Reels } else { Does::Hurts };
+                                g.t = 0.0;
+                                if reels {
+                                    world.tells(What::Reels, at, 100 + k as u8);
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -181,7 +239,12 @@ fn guard_step(world: &mut World, k: usize, may: &mut Tokens) {
         }
         Does::Hurts => {
             go = ahead(g.yaw).map(|v| -2.6 * beat::flinch(g.t) * v);
-            if g.t >= crate::HURTS {
+            if g.t >= HURTS {
+                (g.does, g.t) = (Does::Hunts, 0.0);
+            }
+        }
+        Does::Reels => {
+            if steadies {
                 (g.does, g.t) = (Does::Hunts, 0.0);
             }
         }

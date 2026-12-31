@@ -17,7 +17,7 @@
 //! | `src/people.rs` | which pose each figure has |
 //! | `src/fx.rs`, `src/sounds.rs` | sparks, light, and what is heard |
 //! | `src/words.rs` | every word on the screen |
-//! | `src/steg.rs` | how the figures' steps go, written by `vy-dev gait` |
+//! | `src/steg.rs` | how the figures' steps go: the numbers `vy-dev gait` says |
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
@@ -38,12 +38,13 @@ use alloc::vec::Vec;
 use fx::Fx;
 use menu::Menu;
 use people::People;
-use rules::{hill, Act as Does, Ask, Game, What, SEATS};
+use rules::{hill, Ask, Game, What, SEATS, SWORD as ARMS};
 use sounds::Sounds;
 use vy_sdk::acts::{key, trigger, Act, Acts, Kept};
 use vy_sdk::aim::{Aim, Mark};
 use vy_sdk::beat;
 use vy_sdk::event::{button, lock, pad};
+use vy_sdk::fight;
 use vy_sdk::follow::{Eye, Follow, Held, Veil};
 use vy_sdk::keep::{Loaded, Saves, Shelf, Tells, Why};
 use vy_sdk::load::ALL;
@@ -61,6 +62,12 @@ use world::{on, World};
 /// The name the page has in its address, which is its crate's: its rooms and
 /// what it keeps lie under it.
 pub(crate) const PAGE: &str = env!("CARGO_PKG_NAME");
+/// Whether the server it lies on has its room and its accounts. Without them
+/// one plays alone, and what is kept is kept on the computer.
+pub(crate) const ROOMS: bool = true;
+/// Whether it begins to play as soon as all is there, without a press: for a
+/// picture of the game itself. Put it back before anybody else is to have it.
+const STARTS: bool = false;
 
 /// The images and files, in the manifest's order (SPEC-4.5.1).
 pub(crate) const SPARK: ResourceId = ResourceId(1);
@@ -81,17 +88,25 @@ pub(crate) const HEW: usize = 4;
 pub(crate) const ROLL: usize = 5;
 pub(crate) const LEAP: usize = 6;
 pub(crate) const LOCK: usize = 7;
-static ACTS: [Act; 8] = [
+pub(crate) const HEAVY: usize = 8;
+pub(crate) const BLOCK: usize = 9;
+static ACTS: [Act; 10] = [
     Act::key("ahead", key::W),
     Act::key("left", key::A),
     Act::key("back", key::S),
     Act::key("right", key::D),
     Act::mouse("hew", button::PRIMARY).or(key::E).pad(pad::WEST),
-    Act::mouse("roll", button::SECONDARY)
-        .or(key::SHIFT)
-        .pad(pad::EAST | trigger::RIGHT),
+    // Pressed it is a roll, and held a rush.
+    Act::key("roll", key::SHIFT).pad(pad::EAST | trigger::RIGHT),
     Act::key("leap", key::SPACE).pad(pad::SOUTH),
     Act::key("lock", key::Q).pad(pad::RIGHT_STICK),
+    Act::mouse("heavy", button::SECONDARY)
+        .or(key::letter('R'))
+        .pad(pad::NORTH),
+    // F first: in a browser Ctrl and W close the page.
+    Act::key("guard", key::letter('F'))
+        .or(key::CTRL)
+        .pad(pad::LEFT_SHOULDER | trigger::LEFT),
 ];
 
 /// What is kept for the one who plays. When it changes: another number in
@@ -124,7 +139,9 @@ impl Default for Home {
     }
 }
 
-pub(crate) const SAVES: Saves<Home> = Saves::new("home", 1, &[]);
+/// Under the page's own name: a site's pages keep what they keep in the same
+/// place.
+pub(crate) const SAVES: Saves<Home> = Saves::new(concat!(env!("CARGO_PKG_NAME"), "-home"), 1, &[]);
 
 /// What the page shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -141,7 +158,7 @@ pub(crate) struct Page {
     pub(crate) home: Home,
     shelf: Shelf,
     pub(crate) shows: Shows,
-    pub(crate) acts: Acts<8>,
+    pub(crate) acts: Acts<10>,
     pub(crate) aim: Aim,
     store: Store,
     world: World,
@@ -183,6 +200,9 @@ impl Page {
         if spent == 0 && self.world.builds()? && self.store.is_there() && self.sounds.makes() {
             self.people = People::of(&self.store);
             self.whole = self.people.is_some();
+            if STARTS && self.whole {
+                self.begins(None);
+            }
         }
         Ok(self.whole)
     }
@@ -197,27 +217,37 @@ impl Page {
         let (s, c) = (sin(self.cam.yaw), cos(self.cam.yaw));
         // A picture may come more often than a step: what is pressed waits.
         for (act, bit) in [
-            (HEW, rules::HEWS),
-            (ROLL, rules::ROLLS),
-            (LEAP, rules::LEAPS),
+            (HEW, fight::HEWS),
+            (ROLL, fight::ROLLS),
+            (LEAP, fight::LEAPS),
         ] {
             if self.acts.takes(act) {
                 self.press |= bit;
             }
         }
         let press = self.press;
-        let mut go = [s * ahead + c * right, c * ahead - s * right];
-        if press & rules::HEWS != 0 {
+        let go = [s * ahead + c * right, c * ahead - s * right];
+        if press & fight::HEWS != 0 || self.acts.holds(HEAVY) {
             // Without a mouse a blow goes to the one that is meant.
             let (at, marks) = (self.stands(), self.marks());
             self.aim.strikes(at, go, &marks);
-            if let Some(m) = marks.iter().find(|m| m.id == self.aim.on()) {
-                if rules::far(at, m.at) < 3.5 {
-                    go = rules::ahead(rules::yaw_to(at, m.at));
-                }
+        }
+        let mut hold = 0;
+        for (act, bit) in [
+            (BLOCK, fight::GUARDS),
+            (HEAVY, fight::HEAVY),
+            (ROLL, fight::RUSHES),
+        ] {
+            if self.acts.holds(act) {
+                hold |= bit;
             }
         }
-        Ask::to(go, press)
+        let on = self.aim.on() as u8;
+        Ask {
+            hold,
+            on,
+            ..Ask::to(go, press)
+        }
     }
 
     /// Where the player stands.
@@ -233,7 +263,10 @@ impl Page {
             .filter(|(_, g)| {
                 matches!(
                     g.does,
-                    rules::Does::Hunts | rules::Does::Hews | rules::Does::Hurts
+                    rules::Does::Hunts
+                        | rules::Does::Hews
+                        | rules::Does::Hurts
+                        | rules::Does::Reels
                 )
             })
             .map(|(id, g)| Mark {
@@ -262,8 +295,23 @@ impl Page {
                 What::Hurt if mine => self.struck = (self.now, 1.0),
                 What::Bites if mine => {
                     self.struck = (self.now, 0.35);
-                    self.bit = (self.now, 0.6);
+                    // The last of a row and a heavy one are felt the most.
+                    let me = &self.table.world().heroes[self.table.me()].fight;
+                    let hard = if me.does == fight::Does::Heavy
+                        || me.n > 0 && usize::from(me.n) + 1 == ARMS.quick.len()
+                    {
+                        1.0
+                    } else {
+                        0.6
+                    };
+                    self.bit = (self.now, hard);
                     self.aim.bites();
+                }
+                What::Parries if mine => self.bit = (self.now, 1.0),
+                What::Bears if mine => self.struck = (self.now, 0.5),
+                What::Slams if mine => {
+                    self.struck = (self.now, 0.6);
+                    self.bit = (self.now, 1.0);
                 }
                 // It was the blow just before that did it.
                 What::Beaten if self.bit.0 == self.now => self.bit.1 = 1.0,
@@ -307,7 +355,9 @@ impl Page {
     /// The player wants it kept under their Vy-ID as well. The client may ask
     /// who they are, so it is only done after a press.
     pub(crate) fn shelves(&mut self) {
-        self.shelf.begins(&SAVES);
+        if ROOMS {
+            self.shelf.begins(&SAVES);
+        }
     }
 
     pub(crate) fn is_shelved(&self) -> bool {
@@ -443,7 +493,7 @@ impl Page {
         let rules = self.table.world();
         f.scene(&self.scene())?;
         self.world.meshes(f, &self.veil)?;
-        people.meshes(f)?;
+        people.meshes(f, self.eye.at)?;
         f.look(&Look {
             exposure: 1.0,
             bloom: 0.3,
@@ -478,7 +528,7 @@ impl Page {
             crease: 55.0,
         })?;
         self.world.many(f, self.eye.at)?;
-        people.bends(f, rules)?;
+        people.bends(f, rules, self.eye.at)?;
         self.world.glass(f, &self.veil)?;
         self.fx.draws(f, rules, &self.world, self.now)
     }
@@ -491,9 +541,9 @@ impl Page {
                 let seed = (1000.0 * self.now) as u64;
                 self.table.alone(seed, name.as_bytes());
             }
+            // `seat` says why when it is no.
             Some(code) => {
-                if self.table.joins(code, name.as_bytes()).is_err() {
-                    // `seat` says why.
+                if !ROOMS || self.table.joins(code, name.as_bytes()).is_err() {
                     return;
                 }
             }
@@ -615,7 +665,7 @@ impl App for Page {
         }
         // One who has kept their game under Vy-ID before finds it here again,
         // without being asked anything.
-        if page.shelf.has_been(&SAVES) {
+        if ROOMS && page.shelf.has_been(&SAVES) {
             page.shelf.begins(&SAVES);
         }
         Ok(page)
@@ -710,7 +760,7 @@ impl Page {
 
     /// Whether the player lies on the ground.
     pub(crate) fn lies(&self) -> bool {
-        self.table.world().heroes[self.table.me()].act == Does::Lies
+        !self.table.world().heroes[self.table.me()].fight.up()
     }
 }
 

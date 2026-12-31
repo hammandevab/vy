@@ -92,6 +92,11 @@ impl Hosted {
         Ok((accounts, dropped))
     }
 
+    /// Whether somebody has the account `name` here.
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.service().as_ref().is_some_and(|s| s.has(name))
+    }
+
     /// The text of `/.well-known/vy-id`, when the site is a service with
     /// accounts of its own.
     pub(crate) fn key_file(&self) -> Option<String> {

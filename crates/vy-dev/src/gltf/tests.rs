@@ -649,16 +649,21 @@ fn import_refuses_hostile_sizes_before_it_reserves() {
 #[test]
 fn kullens_figures_are_what_the_import_makes() {
     let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/kulle/res");
-    let swordsman: &[&str] = &[
-        "Hugg", "Vakt", "Spring", "Rulla", "Traff", "Faller", "Hugg2",
-    ];
-    let shadow: &[&str] = &["Hugg", "Spring", "Vakt", "Traff", "Faller"];
-    for (name, file, most, clips) in [
-        ("svardsman", "hjalte", None, swordsman),
-        ("skugga", "vakt", Some(2_500), shadow),
+    // What the swordsman does is lent, all of it; the shadow has its own
+    // clips and two of the lent.
+    let moves = std::fs::read(res.join("rorelser.vyt")).unwrap();
+    let all = Asset::parse(&moves).unwrap();
+    let swordsman: Vec<&str> = all.clips.iter().map(|c| c.name).collect();
+    let shadow: &[&str] = &["Hugg", "Spring", "Vakt", "Traff", "Faller", "Ga", "Snurr"];
+    let lent: &[&str] = &["Ga", "Snurr"];
+    for (name, file, most, only, clips) in [
+        ("svardsman", "hjalte", None, None, &swordsman[..]),
+        ("skugga", "vakt", Some(2_500), Some(lent), shadow),
     ] {
         let glb = std::fs::read(res.join(format!("{file}.glb"))).unwrap();
-        let made = convert_to(&glb, name, &none, most).unwrap();
+        let mut made = convert_to(&glb, name, &none, most).unwrap();
+        lends(&mut made, &moves, only).unwrap();
+        assert_eq!(made.summary.clips, clips.len());
         let kept = std::fs::read(res.join(format!("{file}.vyt"))).unwrap();
         assert!(
             made.asset == kept,
@@ -674,6 +679,80 @@ fn kullens_figures_are_what_the_import_makes() {
         assert_eq!(a.skins.len(), 1, "{file}");
         assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
     }
+}
+
+/// What is lent is how the limbs point: another figure of another build, whose
+/// joints have other ways of their own, does the same with it, and its feet
+/// are on the same ground.
+#[test]
+fn a_lent_movement_is_the_same_on_another_figure() {
+    let res = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/kulle/res");
+    let read = |name: &str| std::fs::read(res.join(name)).unwrap();
+    let (moves, guard) = (read("rorelser.vyt"), read("vakt.vyt"));
+    let (from, to) = (Asset::parse(&moves).unwrap(), Asset::parse(&guard).unwrap());
+    let at = |a: &Asset, clip: Option<(&str, f32)>| {
+        let mut pose = a.rest();
+        if let Some((clip, t)) = clip {
+            a.sample(a.clip(clip).unwrap(), t, &mut pose);
+        }
+        let world = a.world(&pose);
+        let places = a.nodes.iter().zip(world);
+        places
+            .map(|(n, m)| (n.name.to_string(), [m[3], m[7], m[11]]))
+            .collect::<HashMap<_, _>>()
+    };
+    let way = |p: &HashMap<String, [f32; 3]>, (a, b): (&str, &str)| {
+        let v: [f32; 3] = std::array::from_fn(|i| p[b][i] - p[a][i]);
+        let long = v.iter().map(|v| v * v).sum::<f32>().sqrt();
+        v.map(|v| v / long)
+    };
+    let low = |p: &HashMap<String, [f32; 3]>| p["LeftFoot"][1].min(p["RightFoot"][1]);
+    let still = (low(&at(&from, None)), low(&at(&to, None)));
+    // At rest their arms hang apart, or this would show nothing.
+    let arm = ("LeftForeArm", "LeftHand");
+    let (a, b) = (way(&at(&from, None), arm), way(&at(&to, None), arm));
+    assert!(a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>() < 0.98);
+    for clip in ["Ga", "Snurr"] {
+        let long = from.clips[from.clip(clip).unwrap()].duration;
+        for k in 0..20 {
+            let t = long * k as f32 / 20.0;
+            let (a, b) = (at(&from, Some((clip, t))), at(&to, Some((clip, t))));
+            for limb in moves::LIMBS {
+                let along: f32 = way(&a, limb)
+                    .iter()
+                    .zip(way(&b, limb))
+                    .map(|(a, b)| a * b)
+                    .sum();
+                assert!(along > 0.9999, "{clip} {t}: {limb:?} {along}");
+            }
+            let (a, b) = (low(&a) - still.0, low(&b) - still.1);
+            assert!((a - b).abs() < 0.05, "{clip} {t}: {a} {b}");
+        }
+    }
+    // What cannot be lent is said.
+    let glb = read("vakt.glb");
+    let mut made = convert_to(&glb, "skugga", &none, Some(2_500)).unwrap();
+    let was = made.asset.clone();
+    let e = lends(&mut made, &moves, Some(&["Flyger"]))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("Flyger") && e.contains("Snurr"), "{e}");
+    assert!(lends(&mut made, b"no asset", None).is_err());
+    assert!(made.asset == was);
+    // Kullen's hero has a cloak of joints. The shadow has none, and is told so.
+    let cloaked = read("../../kullen/res/hjalte.vyt");
+    lends(&mut made, &cloaked, Some(&["Ga"])).unwrap();
+    let told = made.notes.iter().filter(|n| n.contains("no joint"));
+    assert_eq!(told.count(), 1, "{:?}", made.notes);
+    // A figure without such joints gets nothing.
+    let mut arch = convert(
+        &read("../../../conformance/figurer/valv.glb"),
+        "valv",
+        &none,
+    )
+    .unwrap();
+    let e = lends(&mut arch, &moves, None).unwrap_err().to_string();
+    assert!(e.contains("no joint"), "{e}");
 }
 
 /// The far arch is what `vy-dev import --triangles 5000 --name valv-langt`

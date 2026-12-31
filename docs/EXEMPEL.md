@@ -16,8 +16,8 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
 | Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
-| Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 440 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
-| Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB, tre bilder, och en regelmodul om 84 KB på servern |
+| Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 480 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
+| Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 263 KB, två figurer om 1,3 MB, tre bilder, och en regelmodul på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1116,21 +1116,27 @@ radion), vars ljudlistor står i `conformance/sound/ljud-hus.txt`.
 
 ## Kullen (`kullen`)
 
-Samma spel som mallen nedan, på en ö i kvällssol. Reglerna är mallens med ett tillägg: havet runt ön, som man kan vada
-ut i en bit (`modules/kullen/rules`, `hill::keeps`). Den ligger på `vy://www.vyber.se/kullen` och går att spela i
+Spelet i mallen nedan, på en ö i kvällssol och med en strid att växa i. Reglerna är egna (`modules/kullen/rules`): havet
+runt ön, som man kan vada ut i en bit, och striden ur `vy_sdk::fight`. Den ligger på `vy://www.vyber.se/kullen` och går att spela i
 webbläsaren. Sidan kräver ABI 1.10, som klienten har från v0.9.0.
 
 - **Allt man ser** är skrivet som kod och bakat till Vy:s egna modeller (`.vyt`) och bilder: figurerna, träden med bark
-  och kvistar, stenarna, murarna, fyren, gräset, sanden och skummet. Bara skeletten i de två figurerna är köpta.
-  Rörelserna är räknade: foten rullar från häl till tå, och manteln, kjolen och lyktan svänger efter.
+  och kvistar, stenarna, murarna, fyren, gräset, sanden och skummet. Bara skeletten i de två figurerna är köpta,
+  och hjältens inspelade rörelser.
 - **Havet** är sex ringar vatten (SPEC-L.14) med fyra vågor i, tätare nära och längre långt ut, och speglar det som står
   vid stranden (SPEC-L.22). Över det ligger det grunda som ett glas med en bild på: sand, grönt och skum, som tunnas ut
   tolv meter från land, så att bottnen inte har några trappsteg.
+- **Striden**: tre hugg i rad, ett tungt som man håller och släpper, skydd som parerar i sista stund, rulle, rusning, hugg
+  ned ur ett språng, och en andning som rulle, rusning, tungt hugg och ett buret slag tar av. En väktares slag med gul
+  solfjäder går att parera, och då raglar den och är öppen en stund. Ett med violett går det bara att rulla undan från.
+  Skyddet vänder honom mot den som slår först. Det ligger på F, och på Ctrl: i en webbläsare stänger Ctrl och W fliken.
+- **Hjälten** rörs av `vy_sdk::moves`: tyngden i huggen, lutningen i svängen, knäna i landningen. Manteln, kjolen och
+  lyktan är räknade av vår egen kod och följer med i varje rörelse.
 - **Gräset** läggs i rutor kring kameran, och glesas när fler spelar, så att en bild håller budgeten.
 - **Titeln** står bredvid ön i ett brett fönster och över den i ett smalt.
 - **I ett rum** är man upp till fyra.
 
-En bildruta kostar mellan 2,5 och 4,9 miljoner av de 8 en sida får, det senare med fyra spelare i bild, och den dyraste,
+En bildruta kostar mellan 2,5 och 5,4 miljoner av de 8 en sida får, det senare med fyra spelare i strid, och den dyraste,
 medan ön byggs, 5,9. Fallen: `kullen-1280x800@1` och `kullen-844x390@2-start`.
 
 ## Kullen, spelmallen (`kulle`)
@@ -1139,18 +1145,20 @@ Ett helt litet spel att börja sitt eget från: det är vad `vy-dev new <namn> -
 kulle har slocknat och vaktas av tre skuggor. Man tar sig upp, slår dem och tänder den. Sidan kräver ABI 1.10 (SPEC
 bilaga M), som klienten har från v0.9.0, och ligger inte på den publika servern: där ligger den stora.
 
-- **Att spela.** WASD går, musen ser sig om, vänster musknapp eller E slår, höger musknapp eller Skift rullar undan och
-  mellanslag hoppar. Handkontroll och telefon fungerar likadant. "Spela med andra" går till ett rum, det med koden
-  om man skrivit en, med upp till fyra.
+- **Att spela.** Samma strid och samma tangenter som i Kullen ovan: vänster musknapp eller E hugger, tre gånger i rad;
+  höger musknapp eller R hålls in till ett tungt hugg; F eller Ctrl är skyddet, som i sista stund kastar av slaget; Skift
+  rullar undan, och hålls den in rusar man; mellanslag hoppar, och ett hugg i luften går i marken. Vart tredje slag från en
+  vakt är violett: det går bara att komma undan. Handkontroll och telefon fungerar likadant. "Spela med andra" går till
+  ett rum, det med koden om man skrivit en, med upp till fyra.
 - **Reglerna** (`rules/`) är en egen crate utan bild, klocka och anrop. Sidan (`vy_sdk::table::Table`) och servern
-  (`room/`, en rad) kör samma kod. Fem spelar spelet i proven: en bra och en van vinner på omkring 32 sekunder utan
-  att falla, en långsam och en ny på drygt 40 och faller ibland, och den sämsta på två minuter. Ett annat går in i varje hörn av kullen.
+  (`room/`, en rad) kör samma kod. Fem spelar spelet i proven: en bra och en van vinner på omkring 40 sekunder utan
+  att falla, en långsam och en ny på omkring 50 och faller ibland, och den sämsta på en och en halv minut. Ett annat går in i varje hörn av kullen.
 - **Sidan** använder det mesta som finns för spel i SDK:n: laddning en sak i taget (`store`), handlingar i stället för
-  knappar (`acts`), kamera bakom ryggen (`follow`), sikte utan mus (`aim`), fötter som står (`Figure::stands`), slagets takt (`beat`), gnistor
-  (`burst`), mixerbordet (`sound`) och sparning, med en knapp i pausen för den som vill ha
+  knappar (`acts`), kamera bakom ryggen (`follow`), sikte utan mus (`aim`), fötter som står (`Figure::stands`), striden (`fight`) och kroppen i
+  den (`moves`), slagets takt (`beat`), gnistor (`burst`), mixerbordet (`sound`) och sparning, med en knapp i pausen för den som vill ha
   den under sitt Vy-ID (`keep`).
 - **Proven på sidan** (`src/tests.rs`) går igenom varje meny i fyra fönster och säger om en text ligger på en annan, och
   att det går att vinna, börja om och hitta sitt sparade igen. `shots.txt` är bilderna som tas av den.
 
-En bildruta kostar omkring 1,8 miljoner, och den dyraste, medan kullen byggs, 4,8. Fallen: `kulle-1280x800@1` och
+En bildruta kostar omkring 1,9 miljoner, och den dyraste, medan kullen byggs, 5,4. Fallen: `kulle-1280x800@1` och
 `kulle-1280x800@1-start`.

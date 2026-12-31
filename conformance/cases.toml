@@ -9477,7 +9477,7 @@ events = [
   {kind = "key_up", code = 7, after_frames = 20},
 ]
 
-# kullen: Kullen på sajten (modules/kullen), mallen nedan på en ö i havet, med egna regler (modules/kullen/rules) och
+# kullen: Kullen på sajten (modules/kullen), en ö i havet med egna regler (modules/kullen/rules), och
 # figurer, träd, stenar och murar skrivna som kod och bakade till .vyt (ABI 1.10). Det ena fallet är titeln på en telefon, det andra börjar spelet och går en bit upp.
 
 [[case]]
