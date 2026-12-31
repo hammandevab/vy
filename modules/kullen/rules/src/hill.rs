@@ -1,19 +1,20 @@
 //! The place: how high the hill is and what stands on it. The rules walk on
 //! it, the page draws it, and the eye keeps out of it: there is one hill.
 //!
-//! Make it your own: another `height`, other trees. The tests in `tests.rs`
-//! walk into every corner of it.
+//! How high it is lies in `mark.bin`, which `smide/kullen.py` of the vy2
+//! repository makes from the places below and a few heights between them.
+//! Make it your own: another table or another [`height`], other trees. The
+//! tests in `tests.rs` walk into every corner of it.
 
 use vy_rules::lazy::Lazy;
-use vy_rules::math::{cos, sin, sqrt};
+use vy_rules::math::sqrt;
 use vy_rules::walk::{self, Block, Gait, Land, Solid, V2};
 use vy_rules::ways::Ways;
 
 /// Where one comes in, and the beacon at the top.
 pub const START: V2 = [0.0, -25.0];
 pub const TOP: V2 = [0.0, 0.0];
-/// How wide the hill is, and about how far out the shore goes round it.
-pub const FOOT: f32 = 24.0;
+/// About how far out the shore goes round it.
 pub const EDGE: f32 = 30.0;
 /// How high the sea is, and how far out into it one wades.
 pub const SEA: f32 = -0.45;
@@ -34,31 +35,31 @@ pub const PATH: [V2; 9] = [
 
 /// Trees, and how large each is; stones, and how wide.
 pub const TREES: [(V2, f32); 16] = [
-    ([-6.0, -23.5], 1.0),
-    ([8.5, -25.0], 0.9),
-    ([-13.0, -19.0], 1.15),
-    ([17.5, -17.0], 1.1),
-    ([6.5, -12.0], 0.85),
-    ([-4.5, -14.5], 0.95),
-    ([21.5, -6.5], 1.2),
-    ([-20.0, -9.0], 1.1),
-    ([-13.5, -5.5], 0.9),
-    ([18.5, 7.0], 1.0),
-    ([-22.0, 4.5], 1.25),
-    ([12.0, 15.0], 1.05),
-    ([-13.0, 12.5], 1.0),
-    ([2.5, 20.5], 1.2),
-    ([-6.0, 23.0], 0.95),
-    ([22.0, 16.0], 1.1),
+    ([-7.6, -20.0], 1.1),
+    ([7.6, -24.4], 0.8),
+    ([-13.0, -18.6], 1.0),
+    ([-15.2, -16.9], 0.85),
+    ([-11.8, -15.6], 0.9),
+    ([17.8, -13.6], 1.1),
+    ([20.8, -8.4], 1.0),
+    ([-19.5, -6.5], 1.2),
+    ([-12.2, -6.4], 0.9),
+    ([21.3, 4.0], 1.15),
+    ([17.5, 11.0], 1.1),
+    ([14.0, 15.5], 1.25),
+    ([9.2, 17.6], 0.95),
+    ([-15.5, 11.5], 1.1),
+    ([-4.0, 19.0], 1.0),
+    ([-7.4, 21.0], 0.9),
 ];
 pub const STONES: [(V2, f32); 8] = [
-    ([2.8, -16.5], 0.8),
-    ([16.8, -9.5], 0.7),
-    ([7.5, 1.5], 1.0),
-    ([-2.0, 13.0], 0.9),
-    ([-10.0, 5.0], 0.75),
-    ([-9.5, -10.5], 1.1),
-    ([9.5, 10.5], 0.6),
+    ([2.6, -16.2], 0.9),
+    ([16.6, -10.6], 0.8),
+    ([7.8, 1.2], 1.0),
+    ([-2.4, 13.4], 0.9),
+    ([-10.2, 5.4], 0.8),
+    ([-8.4, -10.6], 1.2),
+    ([8.6, 11.4], 0.7),
     ([-17.0, 17.0], 1.2),
 ];
 /// What is left of a house by the top: walls along the axes, their middle and
@@ -73,11 +74,6 @@ pub const WALL_HIGH: f32 = 2.2;
 pub const TRUNK: f32 = 0.32;
 /// The bowl the beacon burns in.
 pub const BOWL: f32 = 0.7;
-
-fn soft(u: f32) -> f32 {
-    let u = u.clamp(0.0, 1.0);
-    u * u * (3.0 - 2.0 * u)
-}
 
 /// How far out from the middle the shore is towards `p`: capes and coves.
 pub fn shore(p: V2) -> f32 {
@@ -94,20 +90,30 @@ pub fn out(p: V2) -> f32 {
     sqrt(p[0] * p[0] + p[1] * p[1]) - shore(p)
 }
 
+/// How high the ground is every [`STEP`] metres, `ROW` each way, in parts of
+/// 4 096 to a metre from [`DEEP`] and up.
+static GROUND: &[u8] = include_bytes!("mark.bin");
+const ROW: usize = 241;
+const STEP: f32 = 0.3;
+const DEEP: f32 = -8.0;
+const HALF: f32 = 0.5 * STEP * (ROW - 1) as f32;
+
 /// How high the ground is at `p`.
 pub fn height(p: V2) -> f32 {
-    let r = sqrt(p[0] * p[0] + p[1] * p[1]);
-    let hill = 6.5 * soft(1.0 - r / FOOT);
-    let waves = 0.22 * sin(0.21 * p[0] + 0.6) * cos(0.18 * p[1]);
-    let land = hill + waves + 0.35;
-    // The beach goes down into the sea, and the lower of the two is the
-    // ground, with no edge where they meet. Inland it is soon far above the
-    // hill: what it is there depends on the way to the shore, which turns
-    // round in the middle.
-    let o = out(p);
-    let beach = SEA - 0.17 * o - 0.02 * o * o.abs();
-    let d = land - beach;
-    (0.5 * (land + beach - sqrt(d * d + 0.25))).max(-5.0)
+    let along = |v: f32| ((v + HALF) * (1.0 / STEP)).clamp(0.0, ROW as f32 - 1.001);
+    let (x, z) = (along(p[0]), along(p[1]));
+    let (i, j) = (x as usize, z as usize);
+    let (u, v) = (x - i as f32, z - j as f32);
+    // Two beside each other, in the nearer row and in the further.
+    let pair = |k: usize| {
+        let b = GROUND.get(k..).and_then(|b| b.first_chunk::<4>());
+        let [a, b, c, d] = *b.unwrap_or(&[0; 4]);
+        let from = f32::from(u16::from_le_bytes([a, b]));
+        from + (f32::from(u16::from_le_bytes([c, d])) - from) * u
+    };
+    let k = 2 * (j * ROW + i);
+    let (near, far) = (pair(k), pair(k + 2 * ROW));
+    DEEP + (near + (far - near) * v) * (1.0 / 4096.0)
 }
 
 /// `p`, or where one who would go further out into the sea stays.
