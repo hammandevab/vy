@@ -235,3 +235,22 @@ jobbet fäller den om något är fel.
 Signaturen ändrar binären. `SHA256SUMS` har därför för ett signerat mål både de levererade filerna
 (`vy-<version>-<mål>/…`) och de osignerade (`vy-<version>-<mål>.unsigned/…`), och ett ombygge
 jämförs med de senare. `BUILD.md` säger per mål om binärerna är signerade och hur.
+
+## Vad första sidan visar
+
+En sajt visar alla sina sidor på den första. Med filen `flagships.json` i mappen som `vy-serve` visar (`VY_DIR`, `/srv` i
+den publika serverns bild) och en bild för vart och ett i `previews/` kommer något annat överst:
+
+```json
+{
+  "flagships": [
+    { "name": "Mitt spel", "line": "En mening om det.", "image": "mitt-spel",
+      "browser": "https://spelet.exempel.se/webb/mitt-spel", "address": "vy://spelet.exempel.se/mitt-spel" }
+  ],
+  "pages": ["en-av-sajtens-sidor"]
+}
+```
+
+`image` är `previews/mitt-spel.webp`, gärna 1 440 × 900 punkter. Spelet får ligga på en annan server. `pages` är de av
+sajtens egna sidor som kommer efter, och listan med alla flyttar till `/exempel`. www.vyber.se har sin
+i `sajt/`, och `Dockerfile` kopierar den. En post som inte är hel lämnas ut, och servern säger det i sin logg.

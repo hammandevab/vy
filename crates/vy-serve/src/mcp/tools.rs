@@ -503,6 +503,7 @@ impl Site {
             Ok(r) => r,
             Err(why) => return failed(&format!("the files do not hold: {why}")),
         };
+        self.notes_build(who, &request, now);
         match self.bygg.queue_turn(turn, request) {
             Ok((job, _)) => self.job_result(who, &job, now),
             Err(no) => failed(&format!("not built ({}): {}", no.status, reply_text(&no))),

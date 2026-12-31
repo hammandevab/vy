@@ -21,6 +21,7 @@
 //! gets nothing for it: the code goes to the other's browser, and the
 //! assistant's client refuses one it did not ask for there (`state`).
 
+use crate::registret::{place_of, How};
 use crate::sidor::Who;
 use crate::{sidor_text as text, Reply, Site};
 use serde_json::{json, Value};
@@ -39,6 +40,11 @@ const STATE: u8 = 5;
 const REMOVE_ASSISTANT: u8 = 6;
 const REMOVE_PAGE: u8 = 7;
 const REMOVE_KEY: u8 = 8;
+/// The register (`registret.rs`), for the site's owner: all of it, an
+/// address on another server written in, and one struck out.
+const ALL: u8 = 9;
+const WRITE_IN: u8 = 10;
+const STRIKE: u8 = 11;
 
 /// The most characters of a key's name.
 const LABEL: usize = 40;
@@ -134,8 +140,62 @@ impl Site {
                     r
                 }
             }
+            // Another is told that there is nothing, as on a site without one.
+            ALL | WRITE_IN | STRIKE if !self.sidor.is_owner(&who.name) => text(404, "not found"),
+            ALL => self.all_pages(),
+            WRITE_IN => {
+                // An address, and after a space what the page is called.
+                let (at, title) = label.trim().split_once(' ').unwrap_or((label.trim(), ""));
+                let Some(at) = place_of(at) else {
+                    return text(
+                        400,
+                        "not an address: vy://host/page or https://host/webb/page",
+                    );
+                };
+                let said = (title, "");
+                let registret = &self.sidor.registret;
+                registret.saw(How::Elsewhere, &at, said, true, now / 1000);
+                self.all_pages()
+            }
+            STRIKE => {
+                if self.sidor.registret.strikes(label) {
+                    self.all_pages()
+                } else {
+                    text(404, "no such line")
+                }
+            }
             _ => text(400, "malformed"),
         }
+    }
+
+    /// What `/alla` shows: every page there has been, the latest first.
+    fn all_pages(&self) -> Reply {
+        let pages: Vec<Value> = self
+            .sidor
+            .registret
+            .all()
+            .iter()
+            .map(|(at, e)| {
+                // An account's page is on this site; any other says where.
+                let open = match at.strip_prefix('~') {
+                    Some(own) => own.split_once('/').and_then(|(label, page)| {
+                        self.sidor.addresses(label, page).into_iter().next()
+                    }),
+                    // Somebody's page is at the same address in a browser.
+                    None => at.split_once('/').map(|(host, page)| match page {
+                        "" => format!("https://{host}/"),
+                        p if p.starts_with('~') => format!("https://{host}/{p}"),
+                        p => format!("https://{host}/webb/{p}"),
+                    }),
+                };
+                json!({
+                    "at": at, "how": e.how.word(), "title": e.title, "who": e.who,
+                    "first": e.first, "last": e.last, "times": e.times, "gone": e.gone,
+                    "open": open.filter(|_| !e.gone && e.how != How::Built),
+                })
+            })
+            .collect();
+        answer(&json!({ "pages": pages, "full": self.sidor.registret.full() }))
     }
 
     /// The assistant that asked with `handle` is `who`'s: where the
@@ -200,6 +260,7 @@ impl Site {
             .collect();
         answer(&json!({
             "name": who.name,
+            "owner": self.sidor.is_owner(&who.name),
             "builds": self.bygg.is_ready(),
             "may": self.sidor.refusal(&who.name).is_none(),
             "link": self.mcp.server().map(|s| s.resource()),

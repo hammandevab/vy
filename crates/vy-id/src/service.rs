@@ -654,6 +654,12 @@ impl Service {
         crate::key_file(&self.host, &self.public)
     }
 
+    /// Whether the name is somebody's, or was: one that is removed is not
+    /// given to another.
+    pub fn has(&self, name: &str) -> bool {
+        self.by_name.contains_key(name)
+    }
+
     /// How many accounts there are, the removed ones not counted.
     pub fn accounts(&self) -> usize {
         self.accounts.values().filter(|a| a.live.is_some()).count()

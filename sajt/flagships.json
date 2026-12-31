@@ -1,0 +1,19 @@
+{
+  "flagships": [
+    {
+      "name": "Neon Night",
+      "line": "En stad om natten, från tak till tak. Ta lyktan och för hem den innan tiden är ute, ensam eller med vänner.",
+      "image": "neon-night",
+      "browser": "https://neon-night-production.up.railway.app/webb/neon-night",
+      "address": "vy://neon-night-production.up.railway.app/neon-night"
+    },
+    {
+      "name": "Aruvana",
+      "line": "Ett sagolikt rollspel där lyktorna aldrig slocknar. Stig i land i Saltvik med tre levande totem på ryggen.",
+      "image": "aruvana",
+      "browser": "https://aruvana-production.up.railway.app/webb/aruvana",
+      "address": "vy://aruvana-production.up.railway.app/aruvana"
+    }
+  ],
+  "pages": ["brev"]
+}

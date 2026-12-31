@@ -99,7 +99,7 @@ const profile = mkdtempSync(join(tmpdir(), 'vy-konto-chrome-'));
 let [serveA, serveB, chrome] = [];
 try {
   // It shows people's pages, and its build service does not answer.
-  serveA = await startServe(siteA, portA, { idDir: join(dirs[0], 'id'), hostName: hostA, args: ['--sidor-browser', '--bygg-url', 'http://127.0.0.1:9'] });
+  serveA = await startServe(siteA, portA, { idDir: join(dirs[0], 'id'), hostName: hostA, owners: 'ada_l', args: ['--sidor-browser', '--bygg-url', 'http://127.0.0.1:9'] });
   const known = (await (await fetch(`http://127.0.0.1:${portA}/.well-known/vy-id`)).text()).split('\n').find((l) => l.startsWith('vy-id1 '));
   serveB = await startServe(siteB, portB, { idDir: dirs[1], hostName: hostB, trust: known });
   console.log(`the accounts at ${hostA}, another site at ${hostB} that takes them`);
@@ -323,7 +323,7 @@ try {
   check(s.state === 'inne' && s.text.includes(`http://${hostA}/_vy/mcp`) && s.text.includes('Byggtjänsten är inte igång'),
     `/bygg: ${s.state}, the link is there, and that nothing is built just now`);
   await picture('bygg');
-  await press('Gör en nyckel');
+  await press('Hämta min nyckel');
   s = await until((x) => /vybk_[0-9a-f]{64}/.test(x.text));
   const made = s.text.match(/vybk_[0-9a-f]{64}/)?.[0] ?? '';
   const mcp = (bearer, body) => fetch(`http://127.0.0.1:${portA}/_vy/mcp`, {
@@ -372,6 +372,23 @@ try {
   const up = await at('/_vy/sidor/upload/raknare', new Uint8Array([1, ...token, ...Buffer.from(key64, 'hex'), ...readFileSync(join(siteA.dir, 'raknare.vyp'))]));
   const link = new TextDecoder().decode(up.body).trim();
   check(up.status === 200 && link === `http://${hostA}/~bo-ek/raknare`, `published: ${up.status} ${link}`);
+
+  // ---- every page there has been, for the site's owner ----
+  await open(`http://${hostA}/alla`);
+  s = await until((x) => x.state === 'alla');
+  check(s.h1 === 'Alla sidor och spel' && s.text.includes('bo_ek, utlagd här') && s.text.includes('sajtens egen'), `/alla: "${s.said}"`);
+  await evaluate("document.querySelector('input[name=adress]').value = 'spel.example/natt'");
+  await press('Lägg till');
+  s = await until((x) => x.said.includes('ingen adress'));
+  check(s.said.includes('https://'), `what is no address is told so: "${s.said}"`);
+  await evaluate("document.querySelector('input[name=adress]').value = 'https://spel.example/webb/natt Natten'");
+  await press('Lägg till');
+  s = await until((x) => x.text.includes('Natten') && x.buttons.includes('Stryk'));
+  check(s.text.includes('på en annan server'), 'one on another server is written in');
+  await picture('alla');
+  await press('Stryk');
+  s = await until((x) => !x.text.includes('Natten'));
+  check(!s.buttons.includes('Stryk'), 'and struck out');
   const pressed = async (code, n) => { for (let i = 0; i < n; i++) { for (const t of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type: t, code, key: 'a', windowsVirtualKeyCode: 65 }); } };
   const count = async () => {
     const px2 = await evaluate(`(() => { const c = document.getElementById('vy'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;

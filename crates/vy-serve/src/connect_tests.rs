@@ -220,7 +220,7 @@ fn spec_7_2_13_a_users_page_opens_in_a_browser_on_the_site() {
         "/~ada-l/hello",
         "/~ada-l/../hello",
         "/~bo/",
-        "/~bo/spel",
+        "/~bosse/spel",
         "/~",
         "/~/",
         "/~Ada",
@@ -448,7 +448,7 @@ fn the_page_with_the_link_is_where_pages_are_shown() {
     let (site, dir, _) = world();
     let r = get(&site, "/bygg", HTML);
     assert_eq!(r.status, 200);
-    assert!(text(&r).contains("bygg.mjs") && text(&r).contains("Bygg med Claude"));
+    assert!(text(&r).contains("bygg.mjs") && text(&r).contains("Bygg en egen"));
     assert_eq!(header(&r, "Content-Security-Policy"), CSP_WEBB);
     assert!(header(&r, "Permissions-Policy").contains("clipboard-write=(self)"));
     let konto = get(&site, "/konto", HTML);
@@ -849,6 +849,83 @@ fn spec_7_2_14_a_password_replaced_with_a_code_ends_what_the_old_one_opened() {
         &[&[1u8][..], &nonce, &old].concat(),
     );
     assert_eq!(r.status, 403, "the old identity publishes");
+    drop(site);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The register of every page there has been (`docs/registret/README.md`):
+/// the owner sees it and nobody else, it has what was built, published,
+/// removed and written in, and it outlives the server.
+#[test]
+fn the_owner_sees_every_page_there_has_been() {
+    let (site, dir, package) = world();
+    let (ada, bo) = (register(&site, "ada_l"), register(&site, "bosse"));
+    let (owner, other) = (Browser::new(61), Browser::new(62));
+    owner.login(&site, &ada);
+    other.login(&site, &bo);
+    // No owner is named: there is no page, and nobody is told anything.
+    assert_eq!(get(&site, "/alla", HTML).status, 404);
+    assert_eq!(owner.asks(&site, 9, &[], "", now_ms()).status, 404);
+    site.sidor.set_owners(&["ada_l".into()]);
+    assert_eq!(get(&site, "/alla", HTML).status, 200);
+    assert_eq!(owner.told(&site, 5, &[], "")["owner"], true);
+    assert_eq!(other.told(&site, 5, &[], "")["owner"], false);
+    for what in [9, 10, 11] {
+        assert_eq!(
+            other
+                .asks(&site, what, &[], "vy://a.example/x", now_ms())
+                .status,
+            404
+        );
+    }
+
+    let key = SigningKey::from_seed(&[9; 32]);
+    assert_eq!(publish(&site, &bo, &package, "spel", &key).status, 200);
+    let all = owner.told(&site, 9, &[], "");
+    let line = |all: &Value, at: &str| -> Option<Value> {
+        let pages = all["pages"].as_array().unwrap();
+        pages.iter().find(|p| p["at"] == at).cloned()
+    };
+    let spel = line(&all, "~bosse/spel").unwrap();
+    assert_eq!(
+        (&spel["how"], &spel["who"]),
+        (&json!("utlagd"), &json!("bosse"))
+    );
+    assert_eq!((&spel["gone"], &spel["times"]), (&json!(false), &json!(1)));
+    assert!(
+        spel["open"].as_str().unwrap().ends_with("/~bosse/spel"),
+        "{spel}"
+    );
+
+    // One on another server is written in, and struck out.
+    let r = owner.asks(&site, 10, &[], "ingen adress", now_ms());
+    assert_eq!(r.status, 400);
+    let said = "https://spel.example/webb/natt Natten";
+    let all = owner.told(&site, 10, &[], said);
+    let natt = line(&all, "spel.example/natt").unwrap();
+    assert_eq!(
+        (&natt["title"], &natt["how"]),
+        (&json!("Natten"), &json!("annanstans"))
+    );
+    assert_eq!(natt["open"], "https://spel.example/webb/natt");
+    assert_eq!(
+        owner.asks(&site, 11, &[], "~bosse/spel", now_ms()).status,
+        404
+    );
+    let all = owner.told(&site, 11, &[], "spel.example/natt");
+    assert!(line(&all, "spel.example/natt").is_none());
+
+    // Removed, its line says so, and so it does after a new start.
+    assert_eq!(other.asks(&site, 7, &[], "spel", now_ms()).status, 200);
+    let gone = line(&owner.told(&site, 9, &[], ""), "~bosse/spel").unwrap();
+    assert_eq!((&gone["gone"], &gone["open"]), (&json!(true), &Value::Null));
+    drop(site);
+    let site = open(&dir, &[]);
+    site.sidor.set_owners(&["ada_l".into()]);
+    assert_eq!(
+        line(&owner.told(&site, 9, &[], ""), "~bosse/spel").unwrap(),
+        gone
+    );
     drop(site);
     let _ = std::fs::remove_dir_all(dir);
 }

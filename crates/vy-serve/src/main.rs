@@ -21,7 +21,8 @@
 //! (account names, separated by spaces, that may not publish and whose
 //! pages are not served), `VY_SIDOR_REMOVE` (account names whose pages and
 //! keys are removed at start; a deleted account the site blocked goes
-//! whole), `VY_SIDOR_MAX_MB` (what the whole zone may hold, 2048 when
+//! whole), `VY_SIDOR_OWNERS` (account names that see the register of every
+//! page there has been, at `/alla`; docs/registret/README.md), `VY_SIDOR_MAX_MB` (what the whole zone may hold, 2048 when
 //! not given; set it to fit the volume beside the accounts and Brev's
 //! queues), `--bygg-url` (`VY_BYGG_URL`: the build service, `vy-bygg`, as
 //! `http://<host>:<port>` on a private network; with it and users' pages,
@@ -76,6 +77,7 @@ fn main() -> ExitCode {
     };
     let sidor_blocked = names("VY_SIDOR_BLOCKED");
     let sidor_removed = names("VY_SIDOR_REMOVE");
+    let sidor_owners = names("VY_SIDOR_OWNERS");
     let sidor_max_bytes = match env("VY_SIDOR_MAX_MB").map(|v| v.parse::<u64>()) {
         None => None,
         Some(Ok(mb)) => Some(mb.saturating_mul(1024 * 1024)),
@@ -189,6 +191,7 @@ fn main() -> ExitCode {
         sidor_dir,
         sidor_blocked,
         sidor_removed,
+        sidor_owners,
         sidor_max_bytes,
         bygg_url,
     };

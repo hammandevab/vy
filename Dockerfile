@@ -90,7 +90,9 @@ RUN set -eu; \
     fi; \
     VY_SITE_ORIGIN="$origin" VY_SITE_ROOMS="$rooms" VY_SITE_WEBB=1 tools/publish_site.sh /srv $key; \
     rm -rf /tmp/key; \
-    test -s /srv/webb/vy-webb.wasm
+    test -s /srv/webb/vy-webb.wasm; \
+    cp sajt/flagships.json /srv/; cp sajt/*.webp /srv/previews/; \
+    cp "conformance/golden/brev2-800x600@1-skriv.png" /srv/previews/brev.png
 
 FROM scratch
 COPY --from=build /src/target/x86_64-unknown-linux-musl/release/vy-serve /vy-serve

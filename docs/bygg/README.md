@@ -250,6 +250,8 @@ når i steg 1 bara sin egen värd, och där finns ingen.
 
 Ägarens beslut (genom samordnaren, 20 december 2026):
 
+- `VY_SIDOR_OWNERS` (kontonamn, åtskilda med blanksteg) får se alla sidor som har funnits, på `/alla`
+  (`docs/registret/README.md`).
 - `VY_SIDOR_BLOCKED` (kontonamn eller värdnamn, åtskilda med blanksteg), satt hos Railway, spärrar
   konton: deras värd svarar **410** på allt, och de kan varken ladda upp, ta bort sidor, göra eller
   ta tillbaka nycklar eller börja om, varken på `publicera` eller med `vy-dev`.
@@ -452,7 +454,8 @@ aldrig i adressen och aldrig i loggen.
 | `POST /_vy/bygg/job/<id>/publish` | `{"page": "<sida>"}` | sidans `vy://`-adress; `409` när kontots nyckel är dess egen eller bygget inte höll |
 
 Ett jobb tillhör kontot bakom nyckeln och ingen annan (ett annat kontos nyckel får `404`); resultatet
-glöms 30 minuter efter att det är klart. Utan `VY_BYGG_URL`, eller utan användares sidor
+glöms 30 minuter efter att det är klart. Att sidan har byggts, vad den heter, kontot och tiden står kvar i sajtens register
+(`docs/registret/README.md`), som bara sajtens ägare ser; `/bygg` säger det till den som bygger. Utan `VY_BYGG_URL`, eller utan användares sidor
 (`VY_SIDOR_ZONE`), svarar allt under `/_vy/bygg/` 404.
 
 Mellan `vy-serve` och `vy-bygg` (bara på det privata nätet): `GET /hello`, `GET /health` och
@@ -1123,7 +1126,7 @@ timmen. `VY_SIDOR_BLOCKED=<namn>` hos Railway tar ned ett kontos sidor, som för
 2. **I Claude:** klistra in länken, `https://www.vyber.se/_vy/mcp`, som en anpassad koppling. Claude öppnar
    sajten, som frågar "Koppla Claude?". Ett tryck på Tillåt räcker; ingen kod skrivs av. Den som är
    inloggad i VyberWeb och inte i webbläsaren kan fortfarande godkänna med koden på `koppla`.
-3. **I Claude Code**, och annat som tar en nyckel: "Gör en nyckel" ger en rad att köra, med länken och
+3. **I Claude Code**, och annat som tar en nyckel: "Hämta min nyckel" ger en rad att köra, med länken och
    nyckeln (`vybk_…`) i. Nyckeln visas en gång, gäller i ett år och öppnar det en godkänd assistent får
    göra och ingenting annat. Servern har bara dess SHA-256.
 4. Be om en sida. `vy_publish` svarar med adressen som fungerar i webbläsaren.

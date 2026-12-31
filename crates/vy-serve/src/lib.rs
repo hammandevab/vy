@@ -52,6 +52,11 @@ pub const BLOB_PREFIX: &str = "/_vy/";
 pub const PREVIEW_PREFIX: &str = "/_previews/";
 /// Subdirectory of `dir` holding the preview images.
 pub const PREVIEW_DIR: &str = "previews";
+/// The file in `dir` that says what the site shows first ([`html::Front`]):
+/// `{"flagships": [{"name", "line", "image", "browser", "address"}],
+/// "pages": ["brev"]}`, where `image` is a WebP in [`PREVIEW_DIR`] by its
+/// name. Without it the front page has every package.
+pub const FLAGSHIPS: &str = "flagships.json";
 /// `Cache-Control` of manifests, packages and HTML (SPEC-7.3.2).
 pub const CACHE_CONTROL_PAGE: &str = "max-age=60";
 /// `Cache-Control` of blobs: the URL names the bytes (SPEC-7.3.1).
@@ -90,6 +95,7 @@ mod connect;
 mod id;
 mod keep;
 mod mcp;
+mod registret;
 mod rooms;
 mod sidor;
 mod webb;
@@ -110,6 +116,7 @@ pub use mcp::{
     MODERN_VERSIONS as MCP_MODERN_VERSIONS, PENDING_MS as MCP_PENDING_MS, PRM_PATH as MCP_PRM_PATH,
     REGISTER_PATH as MCP_REGISTER_PATH, TOKEN_PATH as MCP_TOKEN_PATH, WAIT_S as MCP_WAIT_S,
 };
+pub use registret::ALLA_PAGE;
 pub use rooms::{check_room, ROOM_EXTENSION, ROOM_PREFIX};
 pub use sidor::{
     label_of as sidor_label, page_name_ok as sidor_page_name_ok, parse_token_text, token_text,
@@ -169,6 +176,9 @@ pub struct Config {
     pub sidor_blocked: Vec<String>,
     /// Account names whose pages and keys the owner removes at start.
     pub sidor_removed: Vec<String>,
+    /// The accounts of the site's owner, who see the register
+    /// (`docs/registret/README.md`).
+    pub sidor_owners: Vec<String>,
     /// The most bytes of packages the whole zone holds.
     pub sidor_max_bytes: Option<u64>,
     /// The build service (`vy-bygg`, `http://<host>[:<port>]` on a private
@@ -272,6 +282,7 @@ impl Config {
             sidor_dir: None,
             sidor_blocked: Vec::new(),
             sidor_removed: Vec::new(),
+            sidor_owners: Vec::new(),
             sidor_max_bytes: None,
             bygg_url: None,
             webb_issuer_key: None,
@@ -768,7 +779,7 @@ impl Site {
                 return sidor_text(405, "method not allowed").header("Allow", "POST");
             }
             return match self.bygg.take_turn(&who, body.len(), now) {
-                Ok(turn) => self.bygg_submit(turn, body),
+                Ok(turn) => self.bygg_submit(&who, turn, body, now),
                 Err(no) => no,
             };
         }
@@ -803,10 +814,51 @@ impl Site {
         }
     }
 
+    /// A page is built here: the register has it from then on. The draft's
+    /// name becomes the page's address when it is published under no other.
+    fn notes_build(&self, who: &sidor::Who, request: &vy_bygg::wire::Request, now: u64) {
+        let title = request.files.draft().name;
+        let at = registret::built_at(&sidor_label(&who.name), &title);
+        let said = (title.as_str(), who.name.as_str());
+        self.sidor
+            .registret
+            .saw(registret::How::Built, &at, said, true, now / 1000);
+    }
+
+    /// The site's own pages, and the ones on other servers that it shows
+    /// first, are in the register too.
+    fn notes_own(&self, now: u64) {
+        let host = self.host_name.lock().unwrap().clone();
+        let mut there = Vec::new();
+        for (name, page) in self.entries() {
+            let said = (page.manifest.name.as_str(), "");
+            let at = format!("{host}/{name}");
+            there.push(at.clone());
+            self.sidor
+                .registret
+                .saw(registret::How::Site, &at, said, false, now / 1000);
+        }
+        // One that is no longer in the image is gone.
+        self.sidor
+            .registret
+            .only(registret::How::Site, "", &there, now / 1000);
+        for f in self.front().map(|f| f.flagships).unwrap_or_default() {
+            if let Some(at) = registret::place_of(&f.address) {
+                let said = (f.name.as_str(), "");
+                self.sidor
+                    .registret
+                    .saw(registret::How::Elsewhere, &at, said, false, now / 1000);
+            }
+        }
+    }
+
     /// Queue the build `body` with the account's `turn`, or say why not.
-    fn bygg_submit(&self, turn: bygg::Turn, body: &[u8]) -> Reply {
+    fn bygg_submit(&self, who: &sidor::Who, turn: bygg::Turn, body: &[u8], now: u64) -> Reply {
         match vy_bygg::wire::Request::from_json(body) {
-            Ok(r) => self.bygg.submit_turn(turn, r),
+            Ok(r) => {
+                self.notes_build(who, &r, now);
+                self.bygg.submit_turn(turn, r)
+            }
             Err(why) => sidor_text(400, &why),
         }
     }
@@ -1023,6 +1075,53 @@ impl Site {
             .then(|| format!("{PREVIEW_PREFIX}{name}.png"))
     }
 
+    /// What the site shows first, when it says so ([`FLAGSHIPS`]). One whose
+    /// picture is not here, or whose addresses are not what they are to be,
+    /// is left out and said on standard error: a visitor sees the others.
+    fn front(&self) -> Option<html::Front> {
+        let bytes = std::fs::read(self.dir.join(FLAGSHIPS)).ok()?;
+        let said: serde_json::Value = match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("vy-serve: {FLAGSHIPS}: {e}");
+                return None;
+            }
+        };
+        let list = |key: &str| said[key].as_array().cloned().unwrap_or_default();
+        let flagship = |v: &serde_json::Value| {
+            let text = |key: &str| v[key].as_str().map(str::to_string);
+            let image = text("image").filter(|n| package_name(&format!("/{n}")).is_some())?;
+            let file = self.dir.join(PREVIEW_DIR).join(format!("{image}.webp"));
+            Some(html::Flagship {
+                name: text("name")?,
+                line: text("line")?,
+                image: file
+                    .is_file()
+                    .then(|| format!("{PREVIEW_PREFIX}{image}.webp"))?,
+                browser: text("browser").filter(|u| u.starts_with("https://"))?,
+                address: text("address").filter(|u| u.starts_with("vy://"))?,
+            })
+        };
+        let flagships: Vec<_> = list("flagships")
+            .iter()
+            .filter_map(|v| {
+                let f = flagship(v);
+                if f.is_none() {
+                    eprintln!("vy-serve: {FLAGSHIPS}: left out: {}", v["name"]);
+                }
+                f
+            })
+            .collect();
+        let pages = list("pages");
+        (!flagships.is_empty()).then(|| html::Front {
+            flagships,
+            pages: pages
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect(),
+        })
+    }
+
     /// Every package in name order, (re)loaded, for the index page: the
     /// directory is scanned again so a package published after start is
     /// listed, like it is served by name.
@@ -1175,6 +1274,7 @@ impl Site {
         // A package of the site's by that name is that page.
         let account = webb::account_page(path)
             .filter(|p| *p != webb::Account::Bygg || self.sidor.is_shown())
+            .filter(|p| *p != webb::Account::Alla || self.sidor.has_owner())
             .filter(|_| self.id.issuer().is_some() && self.load(&path[1..]).is_none());
         if let Some(page) = account {
             if let (Some(viewer), Some(host)) = (&self.viewer, self.id.paired_host()) {
@@ -1383,20 +1483,30 @@ impl Site {
         }
 
         if let Some(rest) = path.strip_prefix(PREVIEW_PREFIX) {
-            let Some(stem) = rest.strip_suffix(".png") else {
-                return (self.not_found(path, accept), Counted::None);
+            // A package's picture, or a flagship's.
+            let (stem, webp) = match (rest.strip_suffix(".png"), rest.strip_suffix(".webp")) {
+                (Some(stem), _) => (stem, false),
+                (_, Some(stem)) => (stem, true),
+                _ => return (self.not_found(path, accept), Counted::None),
             };
             let Some(name) = package_name(&format!("/{stem}")) else {
                 return (bad_request(), Counted::None);
             };
-            return match std::fs::read(self.preview_path(&name)) {
+            let (file, media) = match webp {
+                true => (
+                    self.preview_path(&name).with_extension("webp"),
+                    "image/webp",
+                ),
+                false => (self.preview_path(&name), "image/png"),
+            };
+            return match std::fs::read(file) {
                 Ok(body) => {
                     let etag = etag_of(&body);
                     if req.if_none_match.as_deref() == Some(etag.as_str()) {
                         return (not_modified(&etag), Counted::Preview);
                     }
                     (
-                        Reply::new(200, body, "image/png")
+                        Reply::new(200, body, media)
                             .header("ETag", &etag)
                             .header("Cache-Control", CACHE_CONTROL_PREVIEW),
                         Counted::Preview,
@@ -1414,7 +1524,12 @@ impl Site {
             return (bad_request(), Counted::None);
         };
         let wants_vy = accepts(accept, MEDIA_MANIFEST) || accepts(accept, MEDIA_PACKAGE);
-        if path == "/" && !wants_vy {
+        // A package of that name is what is there, as on `/bygg`.
+        let list = path == html::EXAMPLES && self.load(&name).is_none();
+        let front = (path == "/" || list) && !wants_vy;
+        let front = front.then(|| self.front());
+        // The list has a page of its own only where the first has flagships.
+        if path == "/" && front.is_some() || matches!(front, Some(Some(_))) {
             let entries = self.entries();
             let entries: Vec<Entry<'_>> = entries
                 .iter()
@@ -1425,7 +1540,12 @@ impl Site {
                     browser: self.in_browser(name, l),
                 })
                 .collect();
-            let html = html::index(&self.host_for(req), &entries, self.sidor.is_shown());
+            let (host, builds) = (self.host_for(req), self.sidor.is_shown());
+            let html = match &front {
+                Some(Some(_)) if path != "/" => html::examples(&host, &entries),
+                Some(Some(front)) => html::front(&host, front, &entries, builds),
+                _ => html::index(&host, &entries, builds),
+            };
             return (
                 Reply::new(200, html.into_bytes(), "text/html; charset=utf-8")
                     .header("Cache-Control", CACHE_CONTROL_PAGE)
@@ -1851,6 +1971,17 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             };
             let names_only = config.sidor_zone.is_none();
             site.sidor.show_at(format!("{scheme}://{host}"), names_only);
+        }
+        if matches!(opened, Some((Ok(_), _))) {
+            site.sidor.set_owners(&config.sidor_owners);
+            // Whoever makes the account sees the register then.
+            for name in &config.sidor_owners {
+                if !site.id.has(name) {
+                    eprintln!("VY_SIDOR_OWNERS: there is no account {name:?} here, and whoever makes one of that name sees /alla: take it away, or make it now");
+                }
+            }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            site.notes_own(now.map_or(0, |d| d.as_millis() as u64));
         }
         match opened {
             Some((Ok(accounts), dir)) if log => {
@@ -2320,7 +2451,7 @@ fn bygg_request(site: &Arc<Site>, mut request: tiny_http::Request, log: bool) {
                     Ok(n) => body.extend_from_slice(&chunk[..n]),
                 }
             }
-            let reply = site.bygg_submit(turn, &body);
+            let reply = site.bygg_submit(&who, turn, &body, now);
             finish(request, reply);
         });
         return;
@@ -2981,6 +3112,93 @@ mod tests {
         assert!(!html.contains("<b>"));
         assert_eq!(site.stats().snapshot().html, 5);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A site that says what it shows first has that on its front page, the
+    /// pictures from its own previews, and the list of every package on
+    /// `/exempel`; one that does not is as it was. What is not whole is left
+    /// out: an address that is not `https`, a picture that is not there.
+    #[test]
+    fn a_site_says_what_it_shows_first() {
+        let (dir, _, _) = site_dir();
+        let mut c = config(&dir);
+        c.host_name = Some("www.vyber.se".into());
+        let site = Site::open(&c).unwrap();
+        let page = |url: &str| {
+            let r = get(&site, url, "text/html");
+            (r.status, String::from_utf8(r.body).unwrap())
+        };
+        assert!(page("/").1.contains("id=\"sidor\">Alla sidor"));
+        assert_eq!(page("/exempel").0, 404);
+
+        std::fs::write(dir.join(PREVIEW_DIR).join("stad.webp"), b"RIFF").unwrap();
+        let flagship = |name: &str, image: &str, browser: &str| {
+            format!(
+                "{{\"name\":\"{name}\",\"line\":\"x\",\"image\":\"{image}\",\"browser\":\"{browser}\",\
+                 \"address\":\"vy://spel.example/stad\"}}"
+            )
+        };
+        let good = "https://spel.example/webb/stad";
+        let said = [
+            flagship("Staden", "stad", good),
+            flagship("Script", "stad", "javascript:alert(1)"),
+            flagship("Borta", "borta", good),
+            flagship("Utanför", "../dev.key", good),
+        ]
+        .join(",");
+        let file = dir.join(FLAGSHIPS);
+        std::fs::write(
+            &file,
+            format!("{{\"flagships\":[{said}],\"pages\":[\"hello\"]}}"),
+        )
+        .unwrap();
+        let (_, html) = page("/");
+        assert!(html.contains(">Staden</a></h2>") && html.contains("vy://www.vyber.se/hello"));
+        for never in ["javascript", "Borta", "Utanför", "Alla sidor"] {
+            assert!(!html.contains(never), "{never}");
+        }
+        let (status, list) = page("/exempel");
+        assert!(status == 200 && list.contains("Alla sidor") && list.contains("/hello"));
+        let r = get(&site, "/_previews/stad.webp", "image/webp");
+        assert_eq!((r.status, &r.body[..]), (200, &b"RIFF"[..]));
+        assert_eq!(r.get("Content-Type"), Some("image/webp"));
+
+        // Not JSON, or nothing whole in it: the front page of any site.
+        assert_eq!(get(&site, "/_previews/../stad.webp", "*/*").status, 400);
+        for broken in ["{", "{}", "{\"flagships\":[7]}"] {
+            std::fs::write(&file, broken).unwrap();
+            assert!(page("/").1.contains("Alla sidor"), "{broken}");
+            assert_eq!(page("/exempel").0, 404);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The public site's own file: every flagship of it is whole, and the
+    /// packages it names have a line. A slip there gives no error but the
+    /// old front page.
+    #[test]
+    fn the_public_sites_flagships_are_whole() {
+        let (dir, _, _) = site_dir();
+        let sajt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sajt");
+        for entry in std::fs::read_dir(&sajt).unwrap() {
+            let from = entry.unwrap().path();
+            let to = match from.extension().unwrap().to_str().unwrap() {
+                "json" => dir.clone(),
+                _ => dir.join(PREVIEW_DIR),
+            };
+            std::fs::copy(&from, to.join(from.file_name().unwrap())).unwrap();
+        }
+        let said = std::fs::read(sajt.join(FLAGSHIPS)).unwrap();
+        let said: serde_json::Value = serde_json::from_slice(&said).unwrap();
+        let front = Site::open(&config(&dir)).unwrap().front().unwrap();
+        assert_eq!(
+            front.flagships.len(),
+            said["flagships"].as_array().unwrap().len()
+        );
+        for page in &front.pages {
+            assert!(html::FEATURED.iter().any(|(n, _)| n == page), "{page}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Previews are PNG files served under `/_previews/` with a one-hour

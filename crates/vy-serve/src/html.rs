@@ -91,6 +91,28 @@ pub const FEATURED: [(&str, &str); 4] = [
     ),
 ];
 
+/// A page the site shows first, large, and that may be on a server of its
+/// own: the site says so in [`crate::FLAGSHIPS`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Flagship {
+    pub name: String,
+    pub line: String,
+    /// URL path of its picture on this site.
+    pub image: String,
+    /// `https://`: its web view.
+    pub browser: String,
+    /// Its `vy://` address.
+    pub address: String,
+}
+
+/// What the site shows first: its flagships, and which of its own packages
+/// come after them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Front {
+    pub flagships: Vec<Flagship>,
+    pub pages: Vec<String>,
+}
+
 /// The style of every page: light, in the manner of a Scandinavian studio.
 /// Paper, ink, hairlines on a grid, and one accent (a deep spruce, as in
 /// VyberWeb's window) for the download and the `vy://` links. Heavy
@@ -132,13 +154,27 @@ h2{margin:0;font-size:clamp(1.6rem,3vw,2.3rem);line-height:1.1;font-weight:800;l
 .featured img,.pages img,.shot{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;\
 border:1px solid var(--rule);background:var(--stone)}\
 .shot{display:grid;place-items:center;font-size:3.5rem;font-weight:800;letter-spacing:-.04em;color:var(--muted)}\
-h3{font-size:1.2rem;line-height:1.25;letter-spacing:-.01em;margin:1rem 0 .3rem}h3 a{text-decoration:none}\
-.featured h3{font-size:1.45rem}\
+.pages h2,.featured h2,h3{font-weight:700;font-size:1.2rem;line-height:1.25;letter-spacing:-.01em;margin:1rem 0 .3rem}h3 a,.pages h2 a,.featured h2 a{text-decoration:none}\
+.featured h2,.featured h3{font-size:1.45rem}\
 li p{margin:0 0 .75rem}\
 .pages li>p:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;\
 color:var(--muted);font-size:.92rem}\
 .open{margin-top:auto!important;font-size:.85rem;color:var(--muted)}\
 .open a{display:block;overflow-wrap:anywhere;color:var(--accent)}\
+.first{display:grid;gap:.75rem 3rem;align-items:end;padding:clamp(1.75rem,4vw,3rem) 0 clamp(1.5rem,3vw,2.25rem)}\
+@media(min-width:56rem){.first{grid-template-columns:auto 1fr}}\
+.first h1{font-size:clamp(3rem,8vw,6.5rem)}.first .lead{max-width:34ch;padding-bottom:.2rem}\
+.wide{width:min(110rem,100% - 2.5rem);margin:0 auto}\
+.flagships{list-style:none;padding:0;display:grid;gap:3rem clamp(1.25rem,2vw,2rem)}\
+@media(min-width:52rem){.flagships{grid-template-columns:repeat(2,1fr)}}\
+.flagships img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;background:var(--stone)}\
+.flagships h2{font-size:clamp(1.9rem,3.6vw,3.1rem);margin:1.1rem 0 .35rem}.flagships h2 a{text-decoration:none}\
+.flagships p{max-width:44ch}.play{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem 1.5rem;margin:1.1rem 0 0!important}\
+.play .button{min-width:9rem;text-align:center;font-size:1.1rem}.play a:not(.button){color:var(--accent)}\
+.more{display:grid;gap:3rem;margin-top:clamp(3.5rem,8vw,6.5rem);padding-top:1.75rem;border-top:2px solid var(--ink)}\
+@media(min-width:52rem){.more{grid-template-columns:repeat(2,1fr)}}\
+.more .featured{grid-template-columns:1fr}.more .featured img{max-height:20rem}.more .get,.head .get{margin-top:1.25rem}.head .fine{margin-top:1rem}\
+.head h1{font-size:clamp(2.25rem,6vw,3.5rem);line-height:1.05;letter-spacing:-.035em}\
 .doc{padding:2.5rem 0 4rem}.doc>*{max-width:46rem}\
 .doc h1{font-size:clamp(2.25rem,6vw,3.5rem);line-height:1.05;letter-spacing:-.035em;margin:1.5rem 0 1rem}\
 .doc h2{font-size:1.4rem;margin:1.5rem 0 .5rem}\
@@ -190,9 +226,14 @@ fn document(lang: &str, title: &str, body: &str) -> String {
 
 /// The top of every page: the mark, and where else to go.
 fn header() -> String {
+    header_with("")
+}
+
+/// The same with a link more, first.
+fn header_with(more: &str) -> String {
     format!(
         "<header class=\"wrap top\">\n{BRAND}\n<nav aria-label=\"Sajten\">\
-         <a href=\"/#sidor\">Sidor</a><a href=\"{DOWNLOAD}\">Ladda ner</a>\
+         {more}<a href=\"/#sidor\">Sidor</a><a href=\"{DOWNLOAD}\">Ladda ner</a>\
          <a href=\"{SOURCE}\">Källkod</a></nav>\n</header>\n"
     )
 }
@@ -278,7 +319,7 @@ fn fallback(manifest: &Manifest, top: &str, identity: &Hash, preview: Option<&st
         "{header}<main class=\"wrap doc\">\n<div class=\"card\">\n{open}{preview}{body}</div>\n\
          <footer>\n<p>Det här är en Vy-sida: en WebAssembly-modul som ritar sig själv i VyberWeb. \
          Webbläsaren visar reservtexten ur manifestet.</p>\n\
-         <p>Paket: {identity}</p>\n<p><a href=\"/\">Alla sidor</a></p>\n\
+         <p>Paket: {identity}</p>\n<p><a href=\"/\">Till första sidan</a></p>\n\
          <p><a href=\"{DOWNLOAD}\">Ladda ner VyberWeb för Windows</a></p>\n\
          </footer>\n</main>\n",
         header = header(),
@@ -304,7 +345,7 @@ pub struct Entry<'a> {
 
 /// A card of one package: its preview or a ground with its initial, its
 /// name over `text`, and "open in VyberWeb".
-fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool) -> String {
+fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool, h: &str) -> String {
     let href = escape(&format!("/{}", e.name));
     let title = escape(&e.manifest.name);
     let shot = match e.preview.as_deref() {
@@ -322,17 +363,121 @@ fn card(host: &str, e: &Entry<'_>, text: &str, lazy: bool) -> String {
         }
     };
     format!(
-        "<li lang=\"{lang}\">\n{shot}<h3><a href=\"{href}\">{title}</a></h3>\n<p>{text}</p>\n{open}</li>\n",
+        "<li lang=\"{lang}\">\n{shot}<{h}><a href=\"{href}\">{title}</a></{h}>\n<p>{text}</p>\n{open}</li>\n",
         lang = escape(&e.manifest.lang),
         text = escape(text),
         open = open_lines(&format!("vy://{host}/{}", e.name), e.browser.as_deref()),
     )
 }
 
-/// The front page: VyberWeb, what it is and where it is downloaded, the
-/// [`FEATURED`] pages the site has, and every package with its name,
-/// summary, "open in VyberWeb" link and preview, for the host `host` of
-/// the `vy://` links.
+/// A flagship: its picture as wide as there is room, and one thing to do.
+fn flagship(f: &Flagship) -> String {
+    let (name, web, vy) = (escape(&f.name), escape(&f.browser), escape(&f.address));
+    format!(
+        "<li>\n<a href=\"{web}\"><img src=\"{image}\" alt=\"{name}\" width=\"1440\" height=\"900\"></a>\n\
+         <h2><a href=\"{web}\">{name}</a></h2>\n<p>{line}</p>\n\
+         <p class=\"play\"><a class=\"button\" href=\"{web}\" aria-label=\"Spela {name}\">Spela</a>\
+         <a href=\"{vy}\" aria-label=\"Öppna i VyberWeb: {name}\">Öppna i VyberWeb</a></p>\n</li>\n",
+        image = escape(&f.image),
+        line = escape(&f.line),
+    )
+}
+
+/// The front page of a site with flagships: they come first, then the
+/// packages the site names, how one gets a key and builds a page of one's
+/// own, and the download. Every package is on [`EXAMPLES`].
+pub fn front(host: &str, front: &Front, entries: &[Entry<'_>], builds: bool) -> String {
+    let flagships: String = front.flagships.iter().map(flagship).collect();
+    let named = front.pages.iter();
+    let own: String = named
+        .filter_map(|name| {
+            let line = FEATURED.iter().find(|(n, _)| n == name).map(|(_, l)| *l);
+            let e = entries.iter().find(|e| e.name == name)?;
+            Some(card(
+                host,
+                e,
+                line.unwrap_or(&e.manifest.summary),
+                true,
+                "h2",
+            ))
+        })
+        .collect();
+    let own = match own.is_empty() {
+        true => own,
+        false => format!("<ul class=\"featured\">\n{own}</ul>\n"),
+    };
+    let build = if builds {
+        "<div>\n<h2 id=\"bygg\">Bygg en egen</h2>\n\
+         <p>Berätta för Claude vad du vill ha: ett spel, en sida, ett verktyg. Claude bygger det och lägger ut \
+         det på en länk du kan skicka till vem som helst.</p>\n\
+         <p class=\"get\"><a class=\"button\" href=\"/bygg\">Hämta din nyckel</a></p>\n\
+         <p class=\"fine\">Den kostar inget. Du behöver ett Vy-ID, som tar ett par sekunder att skapa, och ett \
+         konto hos Claude.</p>\n</div>\n"
+    } else {
+        ""
+    };
+    let main = format!(
+        "<a class=\"skip\" href=\"#sidor\">Till spelen</a>\n{header}<main>\n\
+         <section class=\"wrap first\" aria-labelledby=\"rubrik\">\n\
+         <h1 id=\"rubrik\">VyberWeb</h1>\n\
+         <p class=\"lead\">Spel och sidor som ritar sig själva. Inget att installera: tryck Spela.</p>\n\
+         </section>\n\
+         <ul class=\"wide flagships\" id=\"sidor\">\n{flagships}</ul>\n\
+         <section class=\"wrap list more\">\n{own}{build}</section>\n\
+         <section class=\"wrap list\" aria-labelledby=\"klienten\">\n<div class=\"head\">\
+         <h2 id=\"klienten\">Ladda ner VyberWeb</h2>\n<div>\n\
+         <p>Med programmet når du också Brev, och spelen ritas direkt på grafikkortet utan en webbläsare emellan.</p>\n\
+         <p class=\"get\"><a class=\"button\" href=\"{DOWNLOAD}\">För Windows</a></p>\n\
+         <p class=\"fine\">Det är inte signerat än, så Windows kan varna: välj Mer information och sedan Kör ändå. \
+         Hellre en mapp med exempel och verktyg? <a href=\"{FOLDER}\">Ladda ner zip-filen</a>.</p>\n\
+         </div>\n</div>\n</section>\n</main>\n\
+         <footer class=\"wrap\">\n<p><a href=\"{EXAMPLES}\">Exempelsidor</a> för den som bygger</p>\n\
+         <p>Källkoden: <a href=\"{SOURCE}\">{SOURCE}</a></p>\n\
+         <p>Utgivarnyckel: <a href=\"/.well-known/vy-key\">/.well-known/vy-key</a></p>\n</footer>\n",
+        header = header_with(match builds {
+            true => "<a href=\"/bygg\">Hämta nyckel</a>",
+            false => "",
+        }),
+    );
+    document("sv", "VyberWeb", &main)
+}
+
+/// Where a site with flagships has the list of all its packages.
+pub const EXAMPLES: &str = "/exempel";
+
+/// Every package of a site that has its own front page ([`front`]).
+pub fn examples(host: &str, entries: &[Entry<'_>]) -> String {
+    let main = format!(
+        "{header}<main>\n{list}</main>\n<footer class=\"wrap\">\n<p><a href=\"/\">Till första sidan</a></p>\n\
+         <p>Källkoden: <a href=\"{SOURCE}\">{SOURCE}</a></p>\n</footer>\n",
+        header = header(),
+        list = every(host, entries, "h1"),
+    );
+    document("sv", &format!("Exempelsidor på {host}"), &main)
+}
+
+/// The list of every package, under a heading that is an `h` element.
+fn every(host: &str, entries: &[Entry<'_>], h: &str) -> String {
+    let mut items = String::new();
+    let under = if h == "h1" { "h2" } else { "h3" };
+    for e in entries {
+        items.push_str(&card(host, e, &e.manifest.summary, true, under));
+    }
+    format!(
+        "<section class=\"wrap list\" aria-labelledby=\"sidor\">\n<div class=\"head\">\
+         <{h} id=\"sidor\">Alla sidor</{h}>\n\
+         <p>{count} sidor på {host}. Varje sida är en WebAssembly-modul som ritar sig \
+         själv i VyberWeb; webbläsaren visar förhandsvisningen och reservtexten ur manifestet.</p></div>\n\
+         <ul class=\"pages\">\n{items}</ul>\n</section>\n",
+        count = entries.len(),
+        host = escape(host),
+    )
+}
+
+/// The front page of a site without flagships: VyberWeb, what it is and
+/// where it is downloaded, the [`FEATURED`] pages the site has, and every
+/// package with its name, summary, "open in VyberWeb" link and preview, for
+/// the host `host` of the `vy://` links.
 pub fn index(host: &str, entries: &[Entry<'_>], builds: bool) -> String {
     let featured: Vec<(&Entry<'_>, &str)> = FEATURED
         .iter()
@@ -340,7 +485,7 @@ pub fn index(host: &str, entries: &[Entry<'_>], builds: bool) -> String {
         .collect();
     let mut lifted = String::new();
     for (e, line) in &featured {
-        lifted.push_str(&card(host, e, line, false));
+        lifted.push_str(&card(host, e, line, false, "h3"));
     }
     let lifted = if lifted.is_empty() {
         lifted
@@ -361,10 +506,6 @@ pub fn index(host: &str, entries: &[Entry<'_>], builds: bool) -> String {
     } else {
         ""
     };
-    let mut items = String::new();
-    for e in entries {
-        items.push_str(&card(host, e, &e.manifest.summary, true));
-    }
     let main = format!(
         "<a class=\"skip\" href=\"#sidor\">Till alla sidor</a>\n{header}<main>\n\
          <section class=\"wrap hero\" aria-labelledby=\"rubrik\">\n\
@@ -376,17 +517,12 @@ pub fn index(host: &str, entries: &[Entry<'_>], builds: bool) -> String {
          signerat än, så Windows kan varna: välj Mer information och sedan Kör ändå. Hellre en mapp med \
          exempel och verktyg? <a href=\"{FOLDER}\">Ladda ner zip-filen</a>.</p>\n\
          </div>\n</div>\n</section>\n{lifted}{build}\
-         <section class=\"wrap list\" aria-labelledby=\"sidor\">\n<div class=\"head\">\
-         <h2 id=\"sidor\">Alla sidor</h2>\n\
-         <p>{count} sidor på {host}. Varje sida är en WebAssembly-modul som ritar sig \
-         själv i VyberWeb; webbläsaren visar förhandsvisningen och reservtexten ur manifestet.</p></div>\n\
-         <ul class=\"pages\">\n{items}</ul>\n</section>\n</main>\n\
+         {every}</main>\n\
          <footer class=\"wrap\">\n<p>Utgivarnyckel: <a href=\"/.well-known/vy-key\">/.well-known/vy-key</a></p>\n\
          <p>Källkoden: <a href=\"{SOURCE}\">{SOURCE}</a></p>\n\
          <p>Sajten har ingen spårning och hämtar inget från andra sajter.</p>\n</footer>\n",
         header = header(),
-        count = entries.len(),
-        host = escape(host),
+        every = every(host, entries, "h2"),
     );
     document("sv", &format!("VyberWeb – sidor på {host}"), &main)
 }
@@ -484,7 +620,8 @@ pub fn account(page: crate::webb::Account, assets: &str, host: &str) -> String {
     let (title, name, script) = match page {
         Account::LogIn => ("Logga in med Vy-ID", "logga-in", "konto"),
         Account::Mine => ("Ditt Vy-ID", "konto", "konto"),
-        Account::Bygg => ("Bygg med Claude", "bygg", "bygg"),
+        Account::Bygg => ("Bygg en egen", "bygg", "bygg"),
+        Account::Alla => ("Alla sidor och spel", "alla", "bygg"),
     };
     format!(
         "<!doctype html>\n<html lang=\"sv\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -509,7 +646,7 @@ pub fn account(page: crate::webb::Account, assets: &str, host: &str) -> String {
 pub fn not_found(path: &str) -> String {
     let main = format!(
         "{header}<main class=\"wrap doc\">\n<h1>Ingen sida här</h1>\n\
-         <p>Det finns inget Vy-paket på <code>{}</code>.</p>\n<p><a href=\"/\">Alla sidor</a></p>\n</main>\n",
+         <p>Det finns inget Vy-paket på <code>{}</code>.</p>\n<p><a href=\"/\">Till första sidan</a></p>\n</main>\n",
         escape(path),
         header = header(),
     );
@@ -593,6 +730,53 @@ mod tests {
         assert!(!page.contains("<img"));
         let page = page_with_preview(&plain);
         assert!(page.contains("<img src=\"/_previews/hello.png\""));
+    }
+
+    /// The front page of a site with flagships: they come first, each with
+    /// its picture from this site, what it is and where it is played; then
+    /// the packages the site names, the way to a key and the download. The
+    /// list of every package is on a page of its own. No script, and nothing
+    /// is loaded from the flagships' servers.
+    #[test]
+    fn flagships_come_first() {
+        let draft = vy_manifest::Draft::from_json(include_str!(
+            "../../../conformance/manifests/hello.json"
+        ))
+        .unwrap();
+        let (hello, brev) = (draft.clone().finish(&[], &[]), draft.finish(&[], &[]));
+        let entry = |name, manifest| Entry {
+            name,
+            manifest,
+            preview: None,
+            browser: None,
+        };
+        let entries = [entry("hello", &hello), entry("brev", &brev)];
+        let said = Front {
+            flagships: vec![Flagship {
+                name: "Stad & <natt>".into(),
+                line: "En stad.".into(),
+                image: "/_previews/stad.webp".into(),
+                browser: "https://spel.example/webb/stad".into(),
+                address: "vy://spel.example/stad".into(),
+            }],
+            pages: vec!["brev".into(), "nope".into()],
+        };
+        let html = front("www.vyber.se", &said, &entries, true);
+        let at = |what: &str| html.find(what).unwrap_or_else(|| panic!("{what}"));
+        assert!(at("src=\"/_previews/stad.webp\"") < at("vy://www.vyber.se/brev"));
+        assert!(at("vy://www.vyber.se/brev") < at("id=\"klienten\""));
+        at("Stad &amp; &lt;natt&gt;");
+        at("<a class=\"button\" href=\"https://spel.example/webb/stad\"");
+        at("href=\"vy://spel.example/stad\"");
+        at("<a class=\"button\" href=\"/bygg\">Hämta din nyckel</a>");
+        at("<a href=\"/exempel\">");
+        assert!(!html.contains("www.vyber.se/hello") && !html.contains("<script"));
+        assert!(!html.contains("src=\"https:") && !html.contains("url("));
+        assert!(!front("www.vyber.se", &said, &entries, false).contains("/bygg"));
+
+        let list = examples("www.vyber.se", &entries);
+        assert!(list.contains("vy://www.vyber.se/hello") && list.contains("2 sidor på"));
+        assert!(list.contains("<h1 id=\"sidor\">"));
     }
 
     /// The front page for browsers: VyberWeb, what it is, the download of
