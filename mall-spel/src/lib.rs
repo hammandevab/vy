@@ -65,6 +65,9 @@ pub(crate) const PAGE: &str = env!("CARGO_PKG_NAME");
 /// Whether the server it lies on has its room and its accounts. Without them
 /// one plays alone, and what is kept is kept on the computer.
 pub(crate) const ROOMS: bool = true;
+/// Whether it begins to play as soon as all is there, without a press: for a
+/// picture of the game itself. Put it back before anybody else is to have it.
+const STARTS: bool = false;
 
 /// The images and files, in the manifest's order (SPEC-4.5.1).
 pub(crate) const SPARK: ResourceId = ResourceId(1);
@@ -136,7 +139,9 @@ impl Default for Home {
     }
 }
 
-pub(crate) const SAVES: Saves<Home> = Saves::new("home", 1, &[]);
+/// Under the page's own name: a site's pages keep what they keep in the same
+/// place.
+pub(crate) const SAVES: Saves<Home> = Saves::new(concat!(env!("CARGO_PKG_NAME"), "-home"), 1, &[]);
 
 /// What the page shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -195,6 +200,9 @@ impl Page {
         if spent == 0 && self.world.builds()? && self.store.is_there() && self.sounds.makes() {
             self.people = People::of(&self.store);
             self.whole = self.people.is_some();
+            if STARTS && self.whole {
+                self.begins(None);
+            }
         }
         Ok(self.whole)
     }
