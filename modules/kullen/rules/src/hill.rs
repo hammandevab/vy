@@ -96,20 +96,24 @@ static GROUND: &[u8] = include_bytes!("mark.bin");
 const ROW: usize = 241;
 const STEP: f32 = 0.3;
 const DEEP: f32 = -8.0;
+const HALF: f32 = 0.5 * STEP * (ROW - 1) as f32;
 
 /// How high the ground is at `p`.
 pub fn height(p: V2) -> f32 {
-    let along = |v: f32| (v / STEP + 0.5 * (ROW - 1) as f32).clamp(0.0, ROW as f32 - 1.001);
+    let along = |v: f32| ((v + HALF) * (1.0 / STEP)).clamp(0.0, ROW as f32 - 1.001);
     let (x, z) = (along(p[0]), along(p[1]));
     let (i, j) = (x as usize, z as usize);
     let (u, v) = (x - i as f32, z - j as f32);
-    let at = |i: usize, j: usize| {
-        let k = 2 * (j * ROW + i);
-        f32::from(u16::from_le_bytes([GROUND[k], GROUND[k + 1]]))
+    // Two beside each other, in the nearer row and in the further.
+    let pair = |k: usize| {
+        let b = GROUND.get(k..).and_then(|b| b.first_chunk::<4>());
+        let [a, b, c, d] = *b.unwrap_or(&[0; 4]);
+        let from = f32::from(u16::from_le_bytes([a, b]));
+        from + (f32::from(u16::from_le_bytes([c, d])) - from) * u
     };
-    let near = at(i, j) + (at(i + 1, j) - at(i, j)) * u;
-    let far = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * u;
-    DEEP + (near + (far - near) * v) / 4096.0
+    let k = 2 * (j * ROW + i);
+    let (near, far) = (pair(k), pair(k + 2 * ROW));
+    DEEP + (near + (far - near) * v) * (1.0 / 4096.0)
 }
 
 /// `p`, or where one who would go further out into the sea stays.

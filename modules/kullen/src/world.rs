@@ -20,7 +20,7 @@ use vy_sdk::store::Store;
 use crate::sky::{self, Sky};
 use crate::{
     CLIFF, EARTH, GRASS, LOW_FILE, MARK_FILE, PLANTS, PLANTS_FILE, ROCKS_FILE, SAND, SHALLOWS, SKY_IMAGES,
-    WOOD_FILE,
+    STONES_FILE, WOOD_FILE,
 };
 
 /// The sea in rings from the shore out: how far out each goes, metres, and
@@ -35,6 +35,7 @@ const SEA: [(f32, V3); 6] = [
 ];
 /// In how many goes the sea and what stands in it are built.
 const ROUNDS: u32 = 3;
+const STREWS: u32 = 1;
 /// How much of the files of the place is handed to the client in a frame, bytes.
 const PORTION: usize = 110_000;
 /// The ground's coats in the order `mark.bin` has them: the picture of each,
@@ -52,14 +53,7 @@ pub(crate) fn on(p: [f32; 2], y: f32) -> V3 {
 }
 
 /// The sorts of things there are a model for, by the store's names.
-const SORTS: [&str; 6] = [
-    "block-ett",
-    "block-tva",
-    "mur-hel",
-    "mur-glugg",
-    "mur-bruten",
-    "fyr",
-];
+const SORTS: [&str; 1] = ["fyr"];
 /// What grows is drawn and left out by squares, this wide and so many each
 /// way: `skriv` in `smide/kullen.py` has the same numbers.
 const SQUARE: f32 = 2.6;
@@ -68,9 +62,9 @@ const SQUARES: usize = 26;
 /// to how far off it has its first form and its second, and where the last
 /// of it is gone, metres; and whether it is in the picture that sways.
 const LOW: [(f32, f32, f32); 11] = [
-    (6.5, 16.0, 44.0),
-    (7.5, 18.0, 50.0),
-    (6.0, 15.0, 46.0),
+    (5.5, 14.0, 44.0),
+    (6.5, 16.0, 50.0),
+    (5.5, 13.0, 46.0),
     (8.0, 20.0, 50.0),
     (8.0, 20.0, 42.0),
     (6.0, 16.0, 42.0),
@@ -92,10 +86,29 @@ pub(crate) const RING: usize = 2;
 /// A piece of wall: how long it is, how high, and which stand in each wall,
 /// from the end that stands to the one that has fallen.
 const PIECE: V3 = [1.8, 2.92, 0.7];
-const PIECED: [&[usize]; 3] = [&[2, 3, 2, 4], &[3, 4], &[2, 4]];
+const PIECED: [&[usize]; 3] = [&[0, 1, 0, 2], &[1, 2], &[0, 2]];
 
-/// The plain forms of the first of them.
-const PLAIN: [&str; 2] = ["block-ett-liten", "block-tva-liten"];
+/// What is of stone, in the order of `sten.bin`: two blocks, two crags and
+/// three pieces of wall, each whole, plain and plainest; and their pictures.
+const BLOCK: usize = 0;
+const CRAG: usize = 2;
+const WALL: usize = 4;
+const ROCKS: [ResourceId; 7] = [
+    crate::STONE,
+    crate::STONE,
+    crate::CRAG,
+    crate::CRAG,
+    crate::WALL,
+    crate::WALL,
+    crate::WALL,
+];
+/// How large a stone is in the window when it has its whole form and its plain
+/// one, when it is left out, and how large one is whose shadow is followed
+/// from beside it: pixels, and metres.
+const WHOLE: f32 = 110.0;
+const PLAIN: f32 = 36.0;
+const SPECK: f32 = 8.0;
+const SHADES: f32 = 0.6;
 
 /// The sorts of trees in the order of `trad.bin`, and which the rules' trees
 /// are of.
@@ -104,25 +117,32 @@ const BIRCH: usize = 1;
 const ROWAN: usize = 2;
 const PINE: usize = 3;
 const FIR: usize = 4;
-const WOODS: [ResourceId; 5] = [
+const WOODS: [ResourceId; 9] = [
     crate::OAK,
     crate::GOLD,
     crate::ROWAN,
     crate::PINE,
     crate::FIR,
+    // Brushwood, and then what lies: a trunk, a stump and driftwood.
+    crate::GOLD,
+    crate::PINE,
+    crate::OAK,
+    crate::GOLD,
 ];
+/// Those of the wood after the trees that stand up: brushwood and stumps.
+const STANDS: [usize; 2] = [5, 7];
 const TREES: [usize; hill::TREES.len()] = [
     OAK, ROWAN, BIRCH, BIRCH, BIRCH, PINE, PINE, OAK, ROWAN, PINE, FIR, FIR, FIR, OAK, BIRCH, BIRCH,
 ];
 /// From how far off a tree has its plain form.
-const COARSE: f32 = 30.0;
+const COARSE: f32 = 21.0;
 
-/// What a thing is drawn with: a body of the store, or a tree of the wood by
-/// its place there, and its colour.
+/// What a thing is drawn with: a body of the store, or a tree or a stone by
+/// its place among theirs, where, and its colour.
 enum Drawn {
-    /// The whole body, its plain form, and from how far off it has that.
-    Body(Things<'static>, Option<Things<'static>>, f32),
+    Body(Things<'static>),
     Tree(usize, M34, V3),
+    Stone(usize, M34, V3),
 }
 
 /// Something that stands on the hill, and that may stand in the way: what it
@@ -156,7 +176,9 @@ pub(crate) struct World {
     forms: Vec<Shape>,
     things: Vec<Thing>,
     /// Stones that only are seen: small ones, and those in the steep places.
-    rocks: Vec<Things<'static>>,
+    rocks: Vec<(usize, M34, V3)>,
+    /// Brushwood, and trunks and stumps that lie: as `rocks`, of the wood.
+    wild: Vec<(usize, M34, V3)>,
     /// What grows, a square of the hill after the other, with its sort and
     /// its turn when only a share of them is seen; where each square begins.
     plants: Vec<(Instance, u8, f32)>,
@@ -167,13 +189,15 @@ pub(crate) struct World {
     low: Vec<ModelId>,
     /// The trees' forms: for each sort two trees, each near and far off.
     wood: Vec<(ModelId, (V3, f32))>,
+    /// The stones' forms, each whole, plain and plainest.
+    stones: Vec<(ModelId, (V3, f32))>,
     /// On the ground: a fan as wide as a guard's blow, its edge, and a ring.
     marks: [Option<ModelId>; 3],
     built: u32,
 }
 
 /// How many frames it takes.
-pub(crate) const STEPS: u32 = 4 + ROUNDS + STAND + sky::STEPS as u32;
+pub(crate) const STEPS: u32 = 5 + ROUNDS + STREWS + STAND + sky::STEPS as u32;
 /// How much of what grows is read in a frame.
 const SOWS: usize = 2400;
 /// How many things the rules have: one a frame, since each goes through its
@@ -425,9 +449,10 @@ impl World {
     /// The next piece of it; true when there is no more to build.
     #[inline(never)]
     pub(crate) fn builds(&mut self, store: &Store) -> Result<bool, VyError> {
-        const FORMS: u32 = 2;
+        const FORMS: u32 = 3;
         const AROUND: u32 = FORMS + ROUNDS;
-        const STANDS: u32 = AROUND + STAND;
+        const ROCKS: u32 = AROUND + STREWS;
+        const STANDS: u32 = ROCKS + STAND;
         const HEAVEN: u32 = STANDS + sky::STEPS as u32;
         const SOWN: u32 = HEAVEN + 1;
         match self.built {
@@ -440,6 +465,8 @@ impl World {
                 // The guards' map of the hill is made here, and not in the
                 // frame when the first of them has somebody to go to.
                 hill::WAYS.get();
+            }
+            2 => {
                 let mut wall = Model::new();
                 cuboid(&mut wall, [-1.0, 0.0, -1.0], [1.0; 3], [0; 3], 0.0);
                 self.forms = [tree(), stone(), wall]
@@ -447,8 +474,9 @@ impl World {
                     .map(|m| Shape::of(&m.to_bytes()))
                     .collect();
             }
-            k if k < AROUND => self.surrounds(store, k - FORMS)?,
-            k if k < STANDS => self.stands(store, (k - AROUND) as usize)?,
+            k if k < AROUND => self.surrounds(k - FORMS)?,
+            k if k < ROCKS => self.strewn()?,
+            k if k < STANDS => self.stands(store, (k - ROCKS) as usize)?,
             k if k < HEAVEN => self.sky.builds()?,
             k if k < SOWN => {
                 if !self.grows()? {
@@ -477,7 +505,7 @@ impl World {
     /// The ground, what grows on it and the trees, a portion at a time. True
     /// when all of it lies there.
     fn lies(&mut self) -> Result<bool, VyError> {
-        const FILES: [ResourceId; 3] = [MARK_FILE, LOW_FILE, WOOD_FILE];
+        const FILES: [ResourceId; 4] = [MARK_FILE, LOW_FILE, WOOD_FILE, STONES_FILE];
         let Some((bytes, left)) = &mut self.open else {
             let Some(file) = FILES.get(self.opened) else {
                 return Ok(true);
@@ -500,7 +528,8 @@ impl World {
             match self.opened {
                 0 => self.ground.push((sort, id, ball)),
                 1 => self.low.push(id),
-                _ => self.wood.push((id, ball)),
+                2 => self.wood.push((id, ball)),
+                _ => self.stones.push((id, ball)),
             }
             spent += to - from;
             left.pop();
@@ -514,11 +543,16 @@ impl World {
     pub(crate) fn share(&self) -> f32 {
         // The files are most of it.
         let left = self.open.as_ref().map_or(0.0, |(_, left)| {
-            let had = [self.ground.len(), self.low.len(), self.wood.len()];
+            let had = [
+                self.ground.len(),
+                self.low.len(),
+                self.wood.len(),
+                self.stones.len(),
+            ];
             let done = had.get(self.opened).copied().unwrap_or(0);
             done as f32 / (done + left.len()).max(1) as f32
         });
-        0.2 * (self.opened as f32 + left) + 0.4 * self.built as f32 / STEPS as f32
+        0.15 * (self.opened as f32 + left) + 0.4 * self.built as f32 / STEPS as f32
     }
 
     /// The `which`th thing where the rules have it.
@@ -526,14 +560,14 @@ impl World {
         let body = |k: usize| -> Result<Body<'static>, VyError> {
             store.body(SORTS[k]).ok_or(VyError::Resource)
         };
+        const STONY: usize = 100;
         let many = |n: usize, k: u32| chance(n as u32, k, 21);
         let mut put =
             |kind: usize, at: M34, tint: V3, form: Option<(usize, M34)>| -> Result<(), VyError> {
                 let drawn = if kind < SORTS.len() {
-                    let plain = PLAIN.get(kind).and_then(|name| store.body(name));
-                    let plain = plain.map(|b| Things::of(b, alloc::vec![(at, tint)]));
-                    let whole = Things::of(body(kind)?, alloc::vec![(at, tint)]);
-                    Drawn::Body(whole, plain, 14.0)
+                    Drawn::Body(Things::of(body(kind)?, alloc::vec![(at, tint)]))
+                } else if kind >= STONY {
+                    Drawn::Stone(kind - STONY, at, tint)
                 } else {
                     Drawn::Tree(kind - SORTS.len(), at, tint)
                 };
@@ -542,7 +576,7 @@ impl World {
                     at: [at[3], at[7], at[11]],
                     form,
                     yields: 0.0,
-                    joins: (2..5).contains(&kind) && form.is_none(),
+                    joins: kind >= STONY + WALL && form.is_none(),
                 });
                 Ok(())
             };
@@ -564,7 +598,7 @@ impl World {
             let turn = 1.7 * n as f32;
             let w = 1.62 * wide;
             put(
-                n % 2,
+                STONY + BLOCK + n % 2,
                 sized(place(on(*p, -0.22 * wide), turn), [w, 1.05 * w, 1.1 * w]),
                 [0.95 + 0.1 * many(n, 5); 3],
                 Some((1, place_sized(on(*p, 0.0), turn, *wide))),
@@ -603,53 +637,47 @@ impl World {
                 ];
                 // The eye goes round the wall, not round each piece.
                 let form = (k == 0).then_some((2, whole));
-                put(kind, sized(place(at, turn), to), [1.0; 3], form)?;
+                put(STONY + WALL + kind, sized(place(at, turn), to), [1.0; 3], form)?;
             }
         }
         if which == trees + stones + walls {
-            put(5, place(on(hill::TOP, 0.0), 0.6), [1.0; 3], None)?;
+            put(0, place(on(hill::TOP, 0.0), 0.6), [1.0; 3], None)?;
         }
         Ok(())
     }
 
     /// The stones out of `stenar.bin` (`stenlista` in `smide/kullen.py`):
     /// twelve bytes each, for its form, its turn, where, how deep it sits, how
-    /// large it is each way and how light. An odd form is a plain one.
-    fn strewn(&mut self, store: &Store) -> Result<(), VyError> {
+    /// large it is each way and how light.
+    fn strewn(&mut self) -> Result<(), VyError> {
         let bytes = res::read(ROCKS_FILE)?;
-        let mut of: [Vec<(M34, V3)>; 8] = Default::default();
         for b in bytes.chunks_exact(12) {
             let word = |k: usize| f32::from(u16::from_le_bytes([b[k], b[k + 1]]));
             let p = [2, 4].map(|k| word(k) * (72.0 / 65_535.0) - 36.0);
             let turn = TAU * f32::from(b[1]) / 256.0;
             let size = [b[8], b[9], b[10]].map(|v| 1.62 * f32::from(v) / 80.0);
-            let at = sized(place(on(p, -0.001 * word(6)), turn), size);
-            of[usize::from(b[0]) % 8].push((at, [f32::from(b[11]) / 128.0; 3]));
-        }
-        const FORMS: [&str; 8] = [
-            "block-ett",
-            "block-ett-liten",
-            "block-tva",
-            "block-tva-liten",
-            "klippa-ett",
-            "klippa-ett-liten",
-            "klippa-tva",
-            "klippa-tva-liten",
-        ];
-        for (name, at) in FORMS.iter().zip(of) {
-            let body = store.body(name).ok_or(VyError::Resource)?;
-            let mut things = Things::of(body, at);
-            things.lined = false;
-            self.rocks.push(things);
+            let m = sized(place(on(p, -0.001 * word(6)), turn), size);
+            let tint = [f32::from(b[11]) / 128.0; 3];
+            match usize::from(b[0]) {
+                k if k < 10 => self.rocks.push((k % WALL, m, tint)),
+                // Wood: one of the two of its sort. What lies follows the slope.
+                k => {
+                    let one = 2 * usize::from(b[1] % 2);
+                    let mut m = place_sized(on(p, 0.0), turn, size[0] / 1.62);
+                    if !STANDS.contains(&(k - 10)) {
+                        m = leaned(m, p);
+                    }
+                    self.wild.push((4 * (k - 10) + one, m, tint));
+                }
+            }
         }
         Ok(())
     }
 
     /// The sea and what stands in it: rocks off the shore, and land far off.
-    fn surrounds(&mut self, store: &Store, which: u32) -> Result<(), VyError> {
+    fn surrounds(&mut self, which: u32) -> Result<(), VyError> {
         match which {
             0 => {
-                self.strewn(store)?;
                 let c = |n: u32, k: u32| chance(n, k, 33);
                 for n in 0..46u32 {
                     let a = TAU * (n as f32 + 0.7 * c(n, 1)) / 46.0;
@@ -666,16 +694,9 @@ impl World {
                         place(foot, a + 1.2 * c(n, 4)),
                         [1.2 * w, (0.75 + 0.5 * c(n, 5)) * w, w],
                     );
-                    let name = ["klippa-ett", "klippa-tva"][n as usize % 2];
-                    let body = store.body(name).ok_or(VyError::Resource)?;
                     let tint = [0.92 + 0.16 * c(n, 7); 3];
-                    let mut drawn = Things::of(body, alloc::vec![(at, tint)]);
-                    drawn.lined = false;
-                    let plain = ["klippa-ett-liten", "klippa-tva-liten"][n as usize % 2];
-                    let plain = store.body(plain);
-                    let plain = plain.map(|b| Things::of(b, alloc::vec![(at, tint)]));
                     self.things.push(Thing {
-                        drawn: Drawn::Body(drawn, plain, 30.0),
+                        drawn: Drawn::Stone(CRAG + n as usize % 2, at, tint),
                         at: foot,
                         form: None,
                         yields: 0.62 * w,
@@ -712,19 +733,29 @@ impl World {
             return Ok(false);
         };
         let rest = bytes.get(HEAD + EACH * *done..).unwrap_or_default();
+        // Which square the first of them is in.
+        let mut square = self.squares.partition_point(|&at| at <= *done) - 1;
         for (k, b) in rest.chunks_exact(EACH).take(SOWS).enumerate() {
+            let k = *done + k;
+            while self.squares.get(square + 1).is_some_and(|&at| at <= k) {
+                square += 1;
+            }
+            // They come in no order: the first share of them is spread as all
+            // are, and what is drawn of a square is its first share.
+            let from = self.squares[square];
+            let all = self.squares.get(square + 1).map_or(1, |to| to - from);
+            let turn = (k - from) as f32 / all.max(1) as f32;
             let along = |a: u8, b: u8| f32::from(u16::from_le_bytes([a, b])) * (72.0 / 65_535.0) - 36.0;
             let p = [along(b[2], b[3]), along(b[4], b[5])];
             let size = 0.01 * f32::from(b[6]);
-            let turn = TAU * f32::from(b[1]) / 256.0;
+            let round = TAU * f32::from(b[1]) / 256.0;
             self.plants.push((
                 Instance {
-                    matrix: leaned(place_sized(on(p, 0.0), turn, size), p),
+                    matrix: leaned(place_sized(on(p, 0.0), round, size), p),
                     tint: [b[7], b[8], b[9]].map(|v| f32::from(v) / 110.0),
                 },
                 b[0].min(LOW.len() as u8 - 1),
-                // The golden mean: any share of them is spread as all are.
-                (0.618_034 * (*done + k) as f32) % 1.0,
+                turn,
             ));
         }
         *done += SOWS;
@@ -908,6 +939,7 @@ impl World {
         // grass ends nearer, and a tree is simple sooner.
         let more = heroes.saturating_sub(1).min(3) as f32;
         let coarse = COARSE - 2.5 * more;
+        let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
         // Which plain form it is, counted as `veils` does.
         let mut forms = 0;
         for t in &self.things {
@@ -920,44 +952,93 @@ impl World {
             if shown {
                 let d = [t.at[0] - eye[0], t.at[2] - eye[2]];
                 match &t.drawn {
-                    Drawn::Body(_, Some(plain), from) if long(d) > *from => {
-                        plain.draw_seen(f, sight)?;
-                    }
-                    Drawn::Body(body, ..) => body.draw_seen(f, sight)?,
+                    Drawn::Body(body) => body.draw_seen(f, sight)?,
+                    Drawn::Stone(k, at, tint) => self.lays(&mut beds, sight, eye, (*k, at, *tint)),
                     Drawn::Tree(k, at, tint) => {
-                        let k = k + usize::from(long(d) > coarse);
-                        let Some((id, ball)) = self.wood.get(k) else {
-                            continue;
-                        };
-                        let (mid, r) = sight::moved(at, *ball);
-                        if !(sight.sees(mid, r) || sight.sees_shadow(mid, r)) {
-                            continue;
-                        }
-                        f.many(
-                            *id,
-                            &Many {
-                                image: Some(WOODS[k / 4 % WOODS.len()]),
-                                gloss: 0.12,
-                                unlit: false,
-                                casts: true,
-                                receives: true,
-                                lined: false,
-                                instances: &[Instance {
-                                    matrix: *at,
-                                    tint: *tint,
-                                }],
-                            },
-                        )?;
+                        self.stems(f, sight, (*k, at, *tint), long(d) > coarse)?;
                     }
                 }
             }
         }
-        let mut plain = *sight;
-        plain.least = 2.5;
-        for rocks in &self.rocks {
-            rocks.draw_seen(f, &plain)?;
+        for (k, at, tint) in &self.wild {
+            let d = long([at[3] - eye[0], at[11] - eye[2]]);
+            if d < 45.0 {
+                self.stems(f, sight, (*k, at, *tint), d > coarse)?;
+            }
+        }
+        for (k, at, tint) in &self.rocks {
+            self.lays(&mut beds, sight, eye, (*k, at, *tint));
+        }
+        for (k, instances) in beds.iter().enumerate().filter(|b| !b.1.is_empty()) {
+            let Some((id, _)) = self.stones.get(k) else {
+                break;
+            };
+            f.many(
+                *id,
+                &Many {
+                    image: Some(ROCKS[k / 3]),
+                    gloss: 0.10,
+                    unlit: false,
+                    casts: true,
+                    receives: true,
+                    lined: false,
+                    instances,
+                },
+            )?;
         }
         self.meadow(f, sight, eye, 1.0 - 0.13 * more)
+    }
+
+    /// A tree, or what else is of wood, in its first form or its plain one.
+    fn stems(
+        &self,
+        f: &mut Frame,
+        sight: &Sight,
+        (k, at, tint): (usize, &M34, V3),
+        plain: bool,
+    ) -> Result<(), VyError> {
+        let k = k + usize::from(plain);
+        let Some((id, ball)) = self.wood.get(k) else {
+            return Ok(());
+        };
+        let (mid, r) = sight::moved(at, *ball);
+        if !(sight.sees(mid, r) || sight.sees_shadow(mid, r)) {
+            return Ok(());
+        }
+        f.many(
+            *id,
+            &Many {
+                image: Some(WOODS[k / 4 % WOODS.len()]),
+                gloss: 0.12,
+                unlit: false,
+                casts: true,
+                receives: true,
+                lined: false,
+                instances: &[Instance { matrix: *at, tint }],
+            },
+        )
+    }
+
+    /// A stone among those of its form, whole or plain, if it or its shadow is
+    /// seen.
+    fn lays(
+        &self,
+        beds: &mut [Vec<Instance>],
+        sight: &Sight,
+        eye: V3,
+        (form, at, tint): (usize, &M34, V3),
+    ) {
+        let Some((_, ball)) = self.stones.get(3 * form) else {
+            return;
+        };
+        let (mid, r) = sight::moved(at, *ball);
+        let d = [mid[0] - eye[0], mid[1] - eye[1], mid[2] - eye[2]];
+        // As large as it is in a window 690 pixels high.
+        let wide = 770.0 * r / sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).max(0.1);
+        if wide < SPECK || !(sight.sees(mid, r) || r > SHADES && sight.sees_shadow(mid, r)) {
+            return;
+        }
+        beds[3 * form + usize::from(wide < WHOLE) + usize::from(wide < PLAIN)].push(Instance { matrix: *at, tint });
     }
 
     /// What grows, as far as it is seen, with all that is meant for near by
@@ -967,7 +1048,10 @@ impl World {
     fn meadow(&self, f: &mut Frame, sight: &Sight, eye: V3, reach: f32) -> Result<(), VyError> {
         let mut beds: Vec<Vec<Instance>> = Vec::new();
         beds.resize(LOW.len() * FORMS, Vec::new());
-        let most = 52.0 * reach;
+        for k in [1, 2, 4, 5, 7, 8] {
+            beds[k].reserve(256);
+        }
+        let (most, back) = (50.0 * reach, 1.0 / reach);
         for k in 0..self.squares.len().saturating_sub(1) {
             let (from, to) = (self.squares[k], self.squares[k + 1]);
             if from == to {
@@ -979,26 +1063,35 @@ impl World {
             if off > most || !sight.sees(on(p, 0.3), 0.75 * SQUARE + 0.6) {
                 continue;
             }
-            for (plant, sort, turn) in self.plants.get(from..to).unwrap_or_default() {
-                let sort = usize::from(*sort);
-                let (first, second, gone) = LOW[sort];
-                let m = &plant.matrix;
-                let d = long([m[3] - eye[0], m[11] - eye[2]]) / reach;
+            // Of each sort: how many of it, how wide and high, and its form.
+            // One for the whole square, so that a plant costs next to nothing.
+            let d = off * back;
+            let as_seen = LOW.map(|(first, second, gone)| {
                 let left = ((gone - d) / (gone - first)).clamp(0.0, 1.0);
-                let share = left * (0.35 + 0.65 * left);
-                if *turn >= share {
+                let share = left * (0.06 + 0.94 * left * left);
+                let form = usize::from(d > first) + usize::from(d > second);
+                (share, 1.35 - 0.35 * share, 1.15 - 0.15 * share, form)
+            });
+            let share = as_seen.iter().fold(0.0f32, |most, s| most.max(s.0));
+            let to = to.min(from + (share * (to - from) as f32) as usize + 1);
+            for (plant, sort, turn) in self.plants.get(from..to).unwrap_or_default() {
+                let sort = usize::from(*sort) % LOW.len();
+                let (share, wide, high, form) = as_seen[sort];
+                let up = 7.0 * (share - turn);
+                if up <= 0.0 {
                     continue;
                 }
-                let near = 0.92 + 0.16 * turn;
-                let form = if d < first * near {
-                    0
-                } else {
-                    1 + usize::from(d > second * near)
-                };
-                let up = ((share - turn) * 7.0).min(1.0);
-                let wide = up * (1.0 / sqrt(share)).min(1.7);
+                let up = up.min(1.0);
+                let (wide, high) = (wide * up, high * up);
+                let [a, b, c, x, d, e, g, y, h, i, j, z] = plant.matrix;
+                #[rustfmt::skip]
+                let matrix = [
+                    a * wide, b * high, c * wide, x,
+                    d * wide, e * high, g * wide, y,
+                    h * wide, i * high, j * wide, z,
+                ];
                 beds[FORMS * sort + form].push(Instance {
-                    matrix: sized(*m, [wide, up * (0.7 + 0.3 * wide), wide]),
+                    matrix,
                     tint: plant.tint,
                 });
             }
