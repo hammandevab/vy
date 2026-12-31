@@ -547,7 +547,10 @@ async function main() {
     // On the whole screen these words are all there is of the browser and
     // the row, so they say whose page it is too (SPEC-7.2.15).
     const whose = document.body.dataset.full === '1' ? `${location.host}: ` : '';
-    say(locked ? `${whose}Musen är låst. Escape släpper den.` : rowText, 'running');
+    // Where Escape is the web view's (keysToKeep) it leaves the whole screen
+    // only when it is held, and the user may not have asked to be there.
+    const out = document.fullscreenElement !== null && typeof navigator.keyboard?.lock === 'function' ? ' Håll den nere för att lämna helskärmen.' : '';
+    say(locked ? `${whose}Musen är låst. Escape släpper den.${out}` : rowText, 'running');
     document.body.dataset.lock = locked ? 'held' : '';
     keepKeys();
   };
@@ -563,12 +566,19 @@ async function main() {
     if (keys) navigator.keyboard?.lock?.(keys)?.catch(() => {});
     else navigator.keyboard?.unlock?.();
   };
-  /** The user has left the whole screen themselves: it is not taken again, not on the next visit either, until they go there by the button. */
+  /**
+   * The user has left the whole screen of this page themselves: it is not
+   * taken again, not on the next visit either, until they go there by the
+   * button. The browser leaves it by itself too, for its own question
+   * (beforeunload) and as another tab is shown: that is no wish of theirs.
+   */
   let leftWhole = false;
-  try { leftWhole = localStorage.getItem('vy-window') === '1'; } catch {}
+  let browserLeaves = false;
+  const WINDOW_KEPT = `vy-window:${name}`;
+  try { leftWhole = localStorage.getItem(WINDOW_KEPT) === '1'; } catch {}
   const inWindow = (yes) => {
     leftWhole = yes;
-    try { localStorage.setItem('vy-window', yes ? '1' : ''); } catch {}
+    try { if (yes) localStorage.setItem(WINDOW_KEPT, '1'); else localStorage.removeItem(WINDOW_KEPT); } catch {}
   };
   /** The game takes the whole screen with the mouse, where that gives it Ctrl+W (wholeWithLock). */
   const wholeForKeys = () => {
@@ -644,6 +654,7 @@ async function main() {
     if (own) {
       rules.granted();
       ownLock = true;
+      hadLock = true;
       keysUsed = false;
       lockRow();
       padSeen();
@@ -710,8 +721,8 @@ async function main() {
     // A browser whose request has no promise says it here.
     if (!stopped && !byPromise) refuse(3);
   });
-  // Leaving the page while the mouse is locked, or while a Ctrl held since
-  // it was let go is down, is asked about first: the browser's question
+  // Leaving the page while the mouse is locked, or while a Ctrl is down in
+  // a page that has had the lock, is asked about first: the browser's question
   // stands in for the client's second Ctrl+W (SPEC-11.3.7), so that a
   // player who ducks with Ctrl and steps with W closes no tab. Without the
   // lock nothing is asked.
@@ -724,6 +735,7 @@ async function main() {
     // hand and not a wish to leave: its own menu may have let go of it.
     const slip = hadLock && ctrlDown();
     if (stopped || (ownLock && !keysUsed) || !(rules.underLock() || slip)) return;
+    browserLeaves = true;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -1201,9 +1213,17 @@ async function main() {
     keepKeys();
     if (!stopped && rules.held() && !ownLock) lockRow();
   };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) browserLeaves = true; });
   document.addEventListener('fullscreenchange', () => {
-    if (!document.fullscreenElement) inWindow(true);
     wholeSeen();
+    if (document.fullscreenElement) {
+      browserLeaves = false;
+      return;
+    }
+    // Whether the tab was left with it is known only a moment after.
+    setTimeout(() => {
+      if (!document.fullscreenElement && !browserLeaves && !document.hidden) inWindow(true);
+    }, 300);
   });
   byF11.addEventListener?.('change', wholeSeen);
   wholeSeen();

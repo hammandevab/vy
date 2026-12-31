@@ -508,7 +508,7 @@ export async function servedViewer({ send, evaluate }) {
     // so that the row's words about the lock are tried against it.
     await open('/webb/las');
     // These look at the row above a page in its window (SPEC-7.2.15 has its own test below).
-    await evaluate("localStorage.setItem('vy-window', '1')");
+    await evaluate("localStorage.setItem('vy-window:las', '1')");
     await open('/webb/las');
     const lockState = () => evaluate(`(() => {
       const c = document.getElementById('vy');
@@ -733,7 +733,7 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(600);
     const wide3 = await screenNow();
     check(wide3.locked && wide3.bar === 'flex' && !wide3.corner && wide3.whole && wide3.page
-      && wide3.words === `${new URL(here).host}: Musen är låst. Escape släpper den.` && ['vy-status', 'vy-status,vy-sound'].includes(wide3.seen),
+      && wide3.words === `${new URL(here).host}: Musen är låst. Escape släpper den. Håll den nere för att lämna helskärmen.` && ['vy-status', 'vy-status,vy-sound'].includes(wide3.seen),
       `the lock there: "${wide3.words}", whole ${wide3.whole}, and beside it only the sound's mark: ${wide3.seen}`);
     await key('Escape', 'Escape', 27, 'rawKeyDown');
     await key('Escape', 'Escape', 27, 'keyUp');
@@ -757,12 +757,30 @@ export async function servedViewer({ send, evaluate }) {
     };
     const stays = await locksIn();
     check(stays.locked && !stays.full, `a user who has left the whole screen plays in the window: locked ${stays.locked}, whole ${stays.full}`);
-    await evaluate("localStorage.removeItem('vy-window')");
+    await evaluate("localStorage.removeItem('vy-window:las')");
     const goes = await locksIn();
     check(goes.locked && goes.full, `and else the game takes it with the mouse: locked ${goes.locked}, whole ${goes.full}`);
+    // The browser leaves it for its own question: no wish of the user's.
+    const asked = await asksToLeave();
+    await evaluate('document.exitFullscreen()');
+    await sleep(700);
+    check(asked && await evaluate("localStorage.getItem('vy-window:las')") === null, 'the browser leaving it for its question is not remembered');
+    await locksIn();
     await evaluate('document.fullscreenElement && document.exitFullscreen()');
-    await sleep(500);
-    check(await evaluate("localStorage.getItem('vy-window')") === '1', 'leaving it is remembered');
+    await sleep(700);
+    check(await evaluate("localStorage.getItem('vy-window:las')") === '1', 'the user leaving it is remembered');
+    // A Ctrl in a page that has had the mouse is a player's, though the page
+    // has let go of it: asked about first, and not once it is up (SPEC-7.2.4).
+    await locksIn();
+    await key('Escape', 'Escape', 27, 'rawKeyDown');
+    await key('Escape', 'Escape', 27, 'keyUp');
+    await sleep(300);
+    const without = await asksToLeave();
+    await key('ControlLeft', 'Control', 17, 'rawKeyDown');
+    const withCtrl = await asksToLeave();
+    await key('ControlLeft', 'Control', 17, 'keyUp');
+    const upAgain = await asksToLeave();
+    check(!without && withCtrl && !upAgain, `a Ctrl after the lock: leaving asks ${withCtrl}, and without it ${without} and ${upAgain}`);
 
     // ---- W3: the 3D layer with WebGL 2 ------------------------------------------------
     const w3 = Date.now();

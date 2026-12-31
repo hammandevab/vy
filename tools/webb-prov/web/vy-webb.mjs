@@ -1389,7 +1389,7 @@ const CHORDS = ['KeyW', 'KeyT', 'KeyN'];
 
 /**
  * Which keys the web view asks the browser for (its Keyboard Lock), or null
- * for none: Escape on the whole screen the user asked it for, so that it
+ * for none: Escape on the whole screen the web view went to, so that it
  * lets go of the mouse and does not leave the screen too, and the chords
  * that close a tab while the mouse is locked. Never Tab or Meta: with them
  * the browser would take the system's own way to another window.
