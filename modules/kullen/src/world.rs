@@ -119,8 +119,8 @@ const ROCKS: [ResourceId; 7] = [
 /// How large a stone is in the window when it has its whole form and its plain
 /// one, when it is left out, and how large one is whose shadow is followed
 /// from beside it: pixels, and metres.
-const WHOLE: f32 = 100.0;
-const PLAIN: f32 = 34.0;
+const WHOLE: f32 = 64.0;
+const PLAIN: f32 = 26.0;
 const SPECK: f32 = 10.0;
 const SHADES: f32 = 0.6;
 
@@ -842,6 +842,9 @@ impl World {
             (GRASS, 0.05),
             (EARTH, 0.05),
             (CLIFF, 0.06),
+            (crate::OAK, 0.012),
+            (crate::GOLD, 0.006),
+            (crate::PINE, 0.010),
             (SAND, 0.03),
             (crate::STONE, 0.012),
             (crate::CRAG, 0.02),
@@ -894,12 +897,12 @@ impl World {
             ripple: 26.0,
         })?;
         for (image, amount) in [
-            (PLANTS, 0.5),
-            (crate::OAK, 0.45),
-            (crate::GOLD, 0.5),
-            (crate::ROWAN, 0.45),
-            (crate::FIR, 0.18),
-            (crate::PINE, 0.25),
+            (PLANTS, 0.26),
+            (crate::OAK, 0.34),
+            (crate::GOLD, 0.42),
+            (crate::ROWAN, 0.38),
+            (crate::FIR, 0.12),
+            (crate::PINE, 0.18),
         ] {
             f.sheer(&Sheer { image, amount })?;
         }
