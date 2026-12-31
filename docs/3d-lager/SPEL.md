@@ -50,6 +50,7 @@ den och reglerna behöver inte veta att de finns.
 vy-dev import svardsman.glb res                        # hela modellen
 vy-dev import skugga.glb res --triangles 2500          # grövre, för många på en gång
 vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till ur samma fil
+vy-dev import min.glb res --moves res/hjalte.vyt       # din figur, med alla rörelser som hjälten har
 ```
 
 - glTF 2.0 (`.glb` eller `.gltf`), y uppåt och framåt längs +z, med färgen i en PNG vars sida är en
@@ -59,7 +60,14 @@ vy-dev import trad.glb res --triangles 900 --name trad-langt   # en variant till
   den i modulen i stället, som får vara högst 8 MB; filerna får vara 32 MB var och 192 MB tillsammans med bilderna.
 - Riktvärden: huvudpersonen 6 000–14 000 trianglar, en av många 2 500, ett träd nära 2 400 och långt
   bort omkring 1 000.
-- En figur med samma ledernas namn kan låna en annans klipp.
+- **Rörelserna finns redan.** `--moves <figur.vyt>` lägger en annan figurs klipp på din, om lederna heter lika (`Hips`,
+  `Spine02`, `RightArm`, `LeftUpLeg` …, som figurer med skelett från Meshy har). Det är hur varje led är vriden som lånas,
+  så din figur får vara längre, bredare och stå annorlunda i vila; höften går så långt som dess ben räcker. `--clips Ga,Snurr`
+  tar bara några. Spelmallens `res/hjalte.vyt` har femton: vakt, stå, gå, springa, rusa, skydd, fyra hugg, nedslag, hopp,
+  rulle, träff och fall. Du behöver alltså bara en figur med skelett, inte en enda köpt rörelse.
+- **En ny figur från en bildtjänst** (till exempel Higgsfield): en bild av den rakt framifrån med armarna ut från kroppen,
+  bild till 3D, skelett på, och hämta som `.glb` med bilden högst 1024 på sidan. Sedan raden ovan, och `vy-dev gait`
+  för stegens längd. Det den håller i handen görs bäst för sig och sätts på `RightHand`.
 
 ## 3. Laddningen: så mycket en frame rymmer, plats för plats
 
@@ -146,8 +154,8 @@ svängen, landningen tas med knäna, och den som blir träffad kastas åt det h�
    `moves.cuts()` när bladet skär luften och `moves.fell()` vilken fot som kom ned.
 
 Kullen (`modules/kullen`) är hela exemplet: `rules/src/lib.rs` har striden, `src/people.rs` kroppen, `src/fx.rs`
-gnistorna och ljuset efter bladet, `src/lib.rs` skaket i ögat. Dess rörelser i `res/hjalte.vyt` går att låna till en figur
-med samma leder.
+gnistorna och ljuset efter bladet, `src/lib.rs` skaket i ögat. Spelmallen (`modules/kulle`, det `vy-dev
+new --game` ger) har samma strid. Rörelserna i `res/hjalte.vyt` läggs på en egen figur med `vy-dev import --moves`.
 
 ### Kameran bakom ryggen
 

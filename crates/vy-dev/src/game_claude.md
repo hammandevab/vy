@@ -1,7 +1,7 @@
 # {name} – ett spel i Vy
 
-Det här är ett helt litet spel att göra om till sitt eget. En kulle med en stig, en figur som går,
-hoppar, rullar undan och slår, vakter som varnar innan de slår, upp till fyra i samma rum, paus,
+Det här är ett helt litet spel att göra om till sitt eget. En kulle med en stig, en figur som går, rusar,
+hoppar, rullar undan, parerar och hugger tre gånger i rad, vakter som varnar innan de slår, upp till fyra i samma rum, paus,
 ljud, sparning, telefon och handkontroll. Allt det fungerar från början. **Ändra en sak i taget och
 kör proven emellan**, så vet du alltid vad som gick sönder.
 
@@ -46,14 +46,18 @@ värden bygger och kontrollerar resten (`Dockerfile`).
 
 ## Vanliga ändringar
 
-- **Ett nytt drag** (en sköld, ett skott): en bit till i `Ask::press`, ett läge i `Act`, det det gör i
-  `hero_step`, en rad i `ACTS` i `src/lib.rs`, en ställning i `src/people.rs`, ett ord i `src/words.rs`.
+- **Hur striden känns:** den är färdig i SDK:t (`vy_sdk::fight`), och spelet väljer vapen: `Arms::SWORD`, `GREATSWORD`,
+  `HAMMER`, `SPEAR` eller `FISTS` i `rules/src/lib.rs`, eller en egen `Arms`. Vad vakterna gör och tål står först i `guards.rs`.
+- **Ett nytt drag** (ett skott, en förtrollning): en siffra till i `Ask::press`, det det gör i `hero_step`, en rad i `ACTS`
+  i `src/lib.rs`, en ställning i `src/people.rs`, ett ord i `src/words.rs`.
   Kan en telefon trycka på det ska det också stå i `manifest.json` under `touch`.
 - **En annan plats:** höjden och det som står där i `rules/src/hill.rs`, utseendet i `src/world.rs`.
   Provet `every_place_has_a_way_to_the_top` säger om någon kan fastna.
-- **En annan figur:** `vy-dev import figur.glb res` gör filerna, `vy-dev gait res/figur.vyt --out
-  src/steg.rs` mäter stegen. Skriv in dem i `manifest.json` och `WARES`. Rörelserna heter som i filen
-  du köpte eller gjorde; namnen står i `src/people.rs`.
+- **En annan figur:** `vy-dev import figur.glb res --moves res/hjalte.vyt` gör filerna och ger den alla rörelser som
+  hjälten har: gå, springa, rusa, hugga, skydda sig, rulla, hoppa och falla. Den behöver bara ett skelett med de vanliga
+  namnen (`Hips`, `Spine02`, `RightArm` …, som figurer från Meshy och Higgsfield har). `vy-dev gait res/figur.vyt` mäter
+  stegen: skriv talen i `src/steg.rs`. Skriv in filerna i `manifest.json` och `WARES`. Bladet i handen är leden `svärd`
+  (`blade` i `src/people.rs`): har din figur inget sådant sätter du dit det den ska hålla vid `RightHand`.
 - **Sparat med Vy-ID** finns i pausen. Har spelaren gått vidare både här och på en annan dator frågar sidan vilket
   som ska gälla. Bara den som loggar in får det, och sajten behöver en volym (`docs/RAILWAY.md`).
 - **Något mer att spara:** ett fält i `Home`, och en siffra till i `SAVES` med en funktion som läser den

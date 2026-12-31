@@ -89,6 +89,18 @@ pub fn height(p: V2) -> f32 {
     hill + waves + LEDGE * soft(out / 0.5) + far
 }
 
+/// `p`, or where one who would come up over the ledge stays: a leap out of a
+/// rush, and one more off its side, might bring one there.
+pub fn keeps(p: V2) -> V2 {
+    let r = sqrt(p[0] * p[0] + p[1] * p[1]);
+    let most = EDGE + 0.2;
+    if r <= most {
+        p
+    } else {
+        p.map(|v| v * most / r)
+    }
+}
+
 /// The hill as the walking body asks for it.
 pub struct Hill;
 

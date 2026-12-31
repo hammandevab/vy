@@ -17,7 +17,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 480 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
-| Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 217 KB, två figurer om 1,2 MB, tre bilder, och en regelmodul om 84 KB på servern |
+| Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 263 KB, två figurer om 1,3 MB, tre bilder, och en regelmodul på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
 ritar ringen. Fönster från 400 × 600 till 1600 × 1000 och skalorna 1, 1,5 och 2. Utan `storage`
@@ -1144,18 +1144,20 @@ Ett helt litet spel att börja sitt eget från: det är vad `vy-dev new <namn> -
 kulle har slocknat och vaktas av tre skuggor. Man tar sig upp, slår dem och tänder den. Sidan kräver ABI 1.10 (SPEC
 bilaga M), som klienten har från v0.9.0, och ligger inte på den publika servern: där ligger den stora.
 
-- **Att spela.** WASD går, musen ser sig om, vänster musknapp eller E slår, höger musknapp eller Skift rullar undan och
-  mellanslag hoppar. Handkontroll och telefon fungerar likadant. "Spela med andra" går till ett rum, det med koden
-  om man skrivit en, med upp till fyra.
+- **Att spela.** Samma strid och samma tangenter som i Kullen ovan: vänster musknapp eller E hugger, tre gånger i rad;
+  höger musknapp eller R hålls in till ett tungt hugg; Ctrl eller F är skyddet, som i sista stund kastar av slaget; Skift
+  rullar undan, och hålls den in rusar man; mellanslag hoppar, och ett hugg i luften går i marken. Vart tredje slag från en
+  vakt är violett: det går bara att komma undan. Handkontroll och telefon fungerar likadant. "Spela med andra" går till
+  ett rum, det med koden om man skrivit en, med upp till fyra.
 - **Reglerna** (`rules/`) är en egen crate utan bild, klocka och anrop. Sidan (`vy_sdk::table::Table`) och servern
-  (`room/`, en rad) kör samma kod. Fem spelar spelet i proven: en bra och en van vinner på omkring 32 sekunder utan
-  att falla, en långsam och en ny på drygt 40 och faller ibland, och den sämsta på två minuter. Ett annat går in i varje hörn av kullen.
+  (`room/`, en rad) kör samma kod. Fem spelar spelet i proven: en bra och en van vinner på omkring 40 sekunder utan
+  att falla, en långsam och en ny på omkring 50 och faller ibland, och den sämsta på en och en halv minut. Ett annat går in i varje hörn av kullen.
 - **Sidan** använder det mesta som finns för spel i SDK:n: laddning en sak i taget (`store`), handlingar i stället för
-  knappar (`acts`), kamera bakom ryggen (`follow`), sikte utan mus (`aim`), fötter som står (`Figure::stands`), slagets takt (`beat`), gnistor
-  (`burst`), mixerbordet (`sound`) och sparning, med en knapp i pausen för den som vill ha
+  knappar (`acts`), kamera bakom ryggen (`follow`), sikte utan mus (`aim`), fötter som står (`Figure::stands`), striden (`fight`) och kroppen i
+  den (`moves`), slagets takt (`beat`), gnistor (`burst`), mixerbordet (`sound`) och sparning, med en knapp i pausen för den som vill ha
   den under sitt Vy-ID (`keep`).
 - **Proven på sidan** (`src/tests.rs`) går igenom varje meny i fyra fönster och säger om en text ligger på en annan, och
   att det går att vinna, börja om och hitta sitt sparade igen. `shots.txt` är bilderna som tas av den.
 
-En bildruta kostar omkring 1,8 miljoner, och den dyraste, medan kullen byggs, 4,8. Fallen: `kulle-1280x800@1` och
+En bildruta kostar omkring 1,9 miljoner, och den dyraste, medan kullen byggs, 5,4. Fallen: `kulle-1280x800@1` och
 `kulle-1280x800@1-start`.

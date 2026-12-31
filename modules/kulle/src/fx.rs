@@ -4,18 +4,24 @@
 //! nothing is remembered here but the blade's last places.
 
 use alloc::vec::Vec;
-use rules::{Act, Does, What, World as Rules, GUARD_HEW, HEW, LIGHTS, SEATS};
+use rules::{Does, What, World as Rules, GUARD_HEW, LIGHTS, SEATS};
 use vy_sdk::burst::{burst, puffs, spark, Burst};
 use vy_sdk::m3::{Light, Spark, Sparks, Trail, TrailPoint};
 use vy_sdk::math::sin;
 use vy_sdk::prelude::*;
-use vy_sdk::space::{chance, lerp, V3};
+use vy_sdk::space::{add, chance, length, lerp, scale, sub, unit, V3};
 
 use crate::people::People;
 use crate::world::{on, World};
 use crate::SPARK;
 
+/// A blow one may throw off, and one that no guard helps against.
 const RED: V3 = [2.6, 0.16, 0.08];
+const VOID: V3 = [1.1, 0.10, 2.6];
+/// How long the light behind a blade is seen, and in how many pieces it goes
+/// between two frames.
+const FADES: f32 = 0.12;
+const BOW: usize = 5;
 const FIRE: V3 = [9.0, 3.6, 0.9];
 
 /// Where a hero's blade has been this last while.
@@ -28,11 +34,10 @@ impl Fx {
     /// A frame: `now` seconds by the page.
     pub(crate) fn frame(&mut self, w: &Rules, people: &People, now: f32) {
         for (seat, blade) in self.blades.iter_mut().enumerate() {
-            blade.retain(|b| now - b.0 < 0.14);
+            blade.retain(|b| now - b.0 < FADES);
             let h = &w.heroes[seat];
             // It is seen while the blow is on its way.
-            let swings = h.act == Act::Hews && (0.5 * HEW.warn..HEW.warn + HEW.blow).contains(&h.t);
-            if h.here && swings {
+            if h.here && people.cuts(seat) {
                 blade.push((now, people.blade(seat, 0.35), people.blade(seat, 1.0)));
             }
         }
@@ -50,7 +55,11 @@ impl Fx {
                 reach: 5.0 + 9.0 * burns,
             });
         }
-        for h in w.happened.iter().filter(|h| h.what == What::Bites) {
+        for h in w
+            .happened
+            .iter()
+            .filter(|h| matches!(h.what, What::Bites | What::Parries))
+        {
             let k = 1.0 - w.since(h) / 0.16;
             if k > 0.0 {
                 out.push(Light {
@@ -77,7 +86,8 @@ impl Fx {
             let u = g.t / GUARD_HEW.warn;
             if u < 1.12 {
                 let much = 0.16 + 0.5 * (u * u).min(1.0);
-                world.mark(f, true, (g.body.at, g.yaw, 2.5), (RED, much))?;
+                let hue = if g.void { VOID } else { RED };
+                world.mark(f, true, (g.body.at, g.yaw, 2.5), (hue, much))?;
             }
         }
         if w.lit == 0 && w.left() == 0 {
@@ -105,6 +115,19 @@ impl Fx {
                     over(&mut hot, at, h.n, age, &Burst::air(40, 0.9, 7.0, 0.12));
                     puffs(&mut dust, ground, h.n, 18, age, 1.0, 2.2);
                 }
+                What::Parries => {
+                    let at = on(h.at, 1.3);
+                    over(&mut gold, at, h.n, age, &Burst::air(46, 0.5, 9.5, 0.10));
+                }
+                What::Bears => {
+                    let at = on(h.at, 1.2);
+                    over(&mut gold, at, h.n, age, &Burst::air(10, 0.3, 5.0, 0.07));
+                }
+                What::Glints => {
+                    let at = on(h.at, 0.9);
+                    over(&mut gold, at, h.n, age, &Burst::air(18, 0.6, 3.0, 0.06));
+                }
+                What::Slams => puffs(&mut dust, ground, h.n, 26, age, 0.8, 2.6),
                 What::Lands => puffs(&mut dust, ground, h.n, 9, age, 0.5, 0.9),
                 What::Rolls => puffs(&mut dust, ground, h.n, 10, age, 0.6, 1.0),
                 What::Lit => over(
@@ -138,18 +161,38 @@ impl Fx {
             if blade.len() < 2 {
                 continue;
             }
-            let points: Vec<TrailPoint> = blade
-                .iter()
-                .map(|(at, hilt, tip)| {
-                    let left = (1.0 - (now - at) / 0.14).clamp(0.0, 1.0);
-                    TrailPoint {
-                        // The outer part of the blade alone.
-                        at: lerp(*hilt, *tip, 0.8),
-                        width: 0.34 * left,
-                        rgba: [255, 246, 220, (170.0 * left) as u8],
-                    }
-                })
-                .collect();
+            // A blow is over in a few frames: between them the blade went in
+            // a bow, and not from corner to corner.
+            let n = blade.len();
+            let mut points: Vec<TrailPoint> = Vec::with_capacity(BOW * n);
+            for k in 0..(n - 1) * BOW + 1 {
+                let (a, u) = (k / BOW, (k % BOW) as f32 / BOW as f32);
+                let b = |k: isize| &blade[(a as isize + k).clamp(0, n as isize - 1) as usize];
+                let (p, q, r, s) = (b(-1), b(0), b(1), b(2));
+                let bow = |of: fn(&(f32, V3, V3)) -> V3| -> V3 {
+                    let (p, q, r, s) = (of(p), of(q), of(r), of(s));
+                    core::array::from_fn(|i| {
+                        let (p, q, r, s) = (p[i], q[i], r[i], s[i]);
+                        q + 0.5
+                            * u
+                            * (r - p
+                                + u * (2.0 * p - 5.0 * q + 4.0 * r - s
+                                    + u * (3.0 * (q - r) + s - p)))
+                    })
+                };
+                // About the hand, so that it is a bow however far it went.
+                let hilt = bow(|b| b.1);
+                let way = unit(bow(|b| unit(sub(b.2, b.1))));
+                let tip = add(hilt, scale(way, length(sub(q.2, q.1))));
+                let age = now - (q.0 + (r.0 - q.0) * u);
+                let left = (1.0 - age / FADES).clamp(0.0, 1.0);
+                points.push(TrailPoint {
+                    // The outer part of the blade alone, thin where it ends.
+                    at: lerp(hilt, tip, 0.86),
+                    width: 0.02 + 0.13 * left,
+                    rgba: [255, 240, 214, (190.0 * left * left) as u8],
+                });
+            }
             let look = Trail {
                 image: None,
                 tint: [1.6, 1.5, 1.3],

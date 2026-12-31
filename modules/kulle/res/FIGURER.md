@@ -4,7 +4,8 @@
 | --- | --- |
 | `hjalte.glb` | svärdsmannen: nät med hud på 24 leder, svärdet som stel del på leden `svärd` under `RightHand`, sju klipp |
 | `vakt.glb` | skuggan: nät med hud och fem klipp |
-| `hjalte.vyt`, `vakt.vyt` | vad `vy-dev import` gör av dem (vakten med `--triangles 2500`) |
+| `rorelser.vyt` | bara ett skelett och femton klipp: striden och stegen, tagna ur ett större spel av samma ägare |
+| `hjalte.vyt`, `vakt.vyt` | vad `vy-dev import` gör av dem med `--moves rorelser.vyt` (vakten med `--triangles 2500 --clips Ga,Snurr`) |
 | `hjalte.png`, `vakt.png` | deras målade bilder, som importen skriver ut ur filerna |
 | `gnista.png` | gnistan i eld och slag |
 

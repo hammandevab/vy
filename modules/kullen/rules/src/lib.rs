@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 
 pub use guards::{Does, Guard, GUARDS, GUARD_HEW, GUARD_LIFE, HURTS};
 use hill::Hill;
-use vy_rules::fight::{self, aims, Arms, Blow, Fighter, Hit, Took};
+use vy_rules::fight::{self, aims, round_about, Arms, Blow, Fighter, Hit, Took};
 use vy_rules::math::{atan2, sin_cos, sqrt};
 use vy_rules::room::{Account, Rules};
 use vy_rules::walk::{self, Gait, Walker, V2};
@@ -308,25 +308,17 @@ impl World {
             let at = self.heroes[seat].body.at;
             return self.tells(What::Rises, at, seat as u8);
         }
-        hero.goes = out.go;
+        // A guard is as solid as he is: only a roll gets one past it.
+        let past = hero.fight.does == fight::Does::Rolls || hero.body.y >= 1.0;
+        let solid = self.guards.iter();
+        let solid = solid.filter(|g| !past && g.does != Does::Lies);
+        hero.goes = round_about(at, out.go, solid.map(|g| g.body.at), APART, DT);
         let moves = walk::Ask {
-            go: out.go,
+            go: hero.goes,
             leap: out.leap,
             ..walk::Ask::default()
         };
         let came = hero.body.step(&Hill, &Gait::HUMAN, &moves);
-        // A guard is as solid as he is: only a roll gets one past it.
-        if hero.fight.does != fight::Does::Rolls && hero.body.y < 1.0 {
-            for g in self.guards.iter().filter(|g| g.does != Does::Lies) {
-                let d = far(g.body.at, hero.body.at);
-                if d < APART && d > 1.0e-3 {
-                    let k = (APART - d) / d;
-                    for (v, o) in hero.body.at.iter_mut().zip(g.body.at) {
-                        *v += k * (*v - o);
-                    }
-                }
-            }
-        }
         hero.body.at = hill::keeps(hero.body.at);
         let began = out.begins.and_then(|d| match d {
             fight::Does::Hews | fight::Does::Heavy | fight::Does::Dives => Some(What::Swings),

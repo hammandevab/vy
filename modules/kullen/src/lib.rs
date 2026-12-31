@@ -540,7 +540,7 @@ impl Page {
         let rules = self.table.world();
         f.scene(&self.scene())?;
         self.world.meshes(f)?;
-        people.meshes(f)?;
+        people.meshes(f, self.eye.at)?;
         f.look(&Look {
             exposure: 1.4,
             bloom: 0.3,
@@ -568,7 +568,7 @@ impl Page {
         let sight = Sight::new(&self.scene(), (self.window.width, self.window.height));
         // The figures first: a list has room for so much, and the last of the
         // grass is what can be left out.
-        people.bends(f, rules)?;
+        people.bends(f, rules, self.eye.at)?;
         match self.world.many(
             f,
             &sight,

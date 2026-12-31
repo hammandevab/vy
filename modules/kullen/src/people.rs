@@ -189,8 +189,16 @@ impl People {
             .point("grepp", [0.0, 0.05 + 0.76 * u, 0.0])
     }
 
-    pub(crate) fn meshes(&self, f: &mut Frame) -> Result<(), VyError> {
-        for (k, one) in self.all.iter().enumerate().filter(|(_, o)| o.seen) {
+    /// Those that are seen, and their numbers. One the eye is in, or as good
+    /// as, is left out: there is nothing to see but the inside of it.
+    fn drawn(&self, eye: V3) -> impl Iterator<Item = (usize, &One)> {
+        let near = move |o: &One| far(o.at, [eye[0], eye[2]]) < 0.8 && eye[1] < on(o.at, 2.6)[1];
+        let all = self.all.iter().enumerate();
+        all.filter(move |(_, o)| o.seen && !near(o))
+    }
+
+    pub(crate) fn meshes(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
+        for (k, one) in self.drawn(eye) {
             // Where the hand's grip is, and which way its own ways point.
             let p = |v: V3| one.figure.point("grepp", v);
             let (o, x, y, z) = (
@@ -211,14 +219,14 @@ impl People {
     }
 
     /// Draws them, each hero in a shade of its own.
-    pub(crate) fn bends(&self, f: &mut Frame, w: &World) -> Result<(), VyError> {
+    pub(crate) fn bends(&self, f: &mut Frame, w: &World, eye: V3) -> Result<(), VyError> {
         const SHADES: [V3; SEATS] = [
             [1.0, 1.0, 1.0],
             [0.72, 0.95, 1.25],
             [0.8, 1.2, 0.75],
             [1.3, 1.05, 0.6],
         ];
-        for (k, one) in self.all.iter().enumerate().filter(|(_, o)| o.seen) {
+        for (k, one) in self.drawn(eye) {
             let mut tint = if k < SEATS { SHADES[k] } else { [1.0; 3] };
             // Struck, it is light for a moment.
             let (stop, hurt) = if k < SEATS {

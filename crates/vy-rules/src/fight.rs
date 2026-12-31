@@ -394,6 +394,31 @@ pub fn aims(at: V2, want: f32, reach: f32, foes: impl Iterator<Item = (V2, f32)>
     best.1
 }
 
+/// The way `go` of one at `at`, metres a second, where nobody goes through
+/// another: `solid` is where each stands, and nobody comes nearer to one than
+/// `apart`. It is a way to go and not a place, so that walls and edges hold
+/// one who is pushed as well (`walk::Walker::step`).
+pub fn round_about(at: V2, mut go: V2, solid: impl Iterator<Item = V2>, apart: f32, dt: f32) -> V2 {
+    for there in solid {
+        let d = [at[0] - there[0], at[1] - there[1]];
+        let far = sqrt(d[0] * d[0] + d[1] * d[1]);
+        if far < 1.0e-3 {
+            continue;
+        }
+        let out = times(d, 1.0 / far);
+        // How fast one may come nearer, and out again at most as fast as one runs.
+        let most = ((far - apart) / dt).max(-5.0);
+        let nears = -(go[0] * out[0] + go[1] * out[1]);
+        if nears > most {
+            go = [
+                go[0] + (nears - most) * out[0],
+                go[1] + (nears - most) * out[1],
+            ];
+        }
+    }
+    go
+}
+
 impl Fighter {
     /// Whole, and turned along +z.
     pub const fn new() -> Self {
@@ -977,5 +1002,27 @@ mod tests {
         let mut f = Fighter::new();
         f.step(&Arms::SWORD, &asks(HEWS, RUSHES), true, DT);
         assert_eq!(Fighter::from_bytes(&f.to_bytes()), Some(f));
+    }
+
+    /// Nobody goes through another: straight at one he stops, askew he goes
+    /// round, and one who stands in another comes out.
+    #[test]
+    fn nobody_goes_through_another() {
+        let there = [0.0, 5.0];
+        for (at, go, passes) in [
+            ([0.0, 0.0], [0.0, 6.0], false),
+            ([0.4, 0.0], [0.0, 6.0], true),
+            ([0.1, 5.1], [0.0, 0.0], false),
+        ] {
+            let mut at: V2 = at;
+            for k in 0..180 {
+                let v = round_about(at, go, [there].into_iter(), 0.85, DT);
+                at = [at[0] + DT * v[0], at[1] + DT * v[1]];
+                let d = [at[0] - there[0], at[1] - there[1]];
+                let far = sqrt(d[0] * d[0] + d[1] * d[1]);
+                assert!(far > 0.849 || k < 30, "{far} at {k}");
+            }
+            assert_eq!(at[1] > 6.0, passes, "{at:?}");
+        }
     }
 }

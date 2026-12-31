@@ -20,7 +20,7 @@ fn usage() -> ExitCode {
          vy-dev unpublish <page> [--to <site>]\n  \
          vy-dev host <site> [--data <dir>]   (serves built packages, signed here: docs/RAILWAY.md)\n  \
          vy-dev handbook [--newest] [--out <file.md>]\n  \
-         vy-dev import <file.glb|file.gltf> <out-dir> [--triangles <most>] [--name <asset>]\n       \
+         vy-dev import <file.glb|file.gltf> <out-dir> [--triangles <most>] [--name <asset>] [--moves <figure.vyt> [--clips <a,b>]]\n       \
          vy-dev gait <file.vyt> [--hips <joint> --left <thigh,shin,foot> --right <thigh,shin,foot>] [--out <file.rs>]"
     );
     ExitCode::from(2)
@@ -228,7 +228,7 @@ fn cmd_host(args: &[String]) -> Result<ExitCode> {
 /// `vy-dev import`: a glTF 2.0 file into an asset and its images
 /// (`vy_dev::gltf`), and the manifest's lines for the images.
 fn cmd_import(args: &[String]) -> Result<ExitCode> {
-    let a = Args::parse(args, &["triangles", "name"], &[])?;
+    let a = Args::parse(args, &["triangles", "name", "moves", "clips"], &[])?;
     let [file, out] = a.positional.as_slice() else {
         return Ok(usage());
     };
@@ -246,7 +246,23 @@ fn cmd_import(args: &[String]) -> Result<ExitCode> {
     if name.is_some_and(|n| n.is_empty() || n.contains(['/', '\\', ':'])) {
         bail!("--name is the asset's name, without a folder");
     }
-    let got = vy_dev::gltf::import_file_as(file, out, triangles, name)?;
+    let clips: Option<Vec<&str>> = a.value("clips").map(|c| {
+        c.split(',')
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .collect()
+    });
+    let moves = a.value("moves").map(Path::new);
+    if clips.is_some() && moves.is_none() {
+        bail!("--clips says which of the clips that --moves lends");
+    }
+    let ways = vy_dev::gltf::Ways {
+        triangles,
+        name,
+        moves,
+        clips: clips.as_deref(),
+    };
+    let got = vy_dev::gltf::import_file_as(file, out, &ways)?;
     let s = got.summary;
     let stem = match name {
         Some(n) => n.into(),
