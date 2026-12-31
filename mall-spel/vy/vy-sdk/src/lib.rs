@@ -66,7 +66,7 @@ pub mod heap;
 
 /// The rules a page and its room share: the numbers, the wire, a body that
 /// walks, and the room itself (docs/multiplayer/README.md).
-pub use vy_rules::{beat, fight, math, room, walk, ways, wire};
+pub use vy_rules::{beat, fight, lazy, math, room, walk, ways, wire};
 
 pub use api::{
     abi_version, clipboard_read, clipboard_write, exit, fetch_begin, fetch_cancel, fetch_poll,

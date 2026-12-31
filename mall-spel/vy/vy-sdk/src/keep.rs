@@ -331,6 +331,9 @@ enum State {
 #[derive(Clone, Debug)]
 pub struct Shelf {
     page: String,
+    /// The site's address, asked for when the shelf opens and nowhere else: a
+    /// page that never opens one need not ask for `net`.
+    site: String,
     state: State,
     ticket: [u8; TICKET],
     /// The mark both had when they were the same, as the bytes are in this
@@ -354,6 +357,7 @@ impl Shelf {
     pub fn new(page: &str) -> Self {
         Shelf {
             page: page.into(),
+            site: String::new(),
             state: State::Off,
             ticket: [0; TICKET],
             last: 0,
@@ -374,6 +378,7 @@ impl Shelf {
             return;
         }
         self.last = saves.last();
+        self.site = crate::site::origin();
         self.asks_who();
     }
 
@@ -507,11 +512,11 @@ impl Shelf {
     }
 
     fn url(&self, what: &str) -> String {
-        alloc::format!("{}/_vy/keep/{}/{what}", crate::site::origin(), self.page)
+        alloc::format!("{}/_vy/keep/{}/{what}", self.site, self.page)
     }
 
     fn asks_who(&mut self) {
-        let url = alloc::format!("{}/_vy/id/nonce", crate::site::origin());
+        let url = alloc::format!("{}/_vy/id/nonce", self.site);
         self.state = match fetch_begin(Method::Post, &url, &[VERSION]) {
             Ok(request) => State::Nonce(request.0),
             Err(_) => self.not(Why::NoShelf),

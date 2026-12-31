@@ -12,7 +12,7 @@ use vy_sdk::table::Seat;
 use vy_sdk::ui::{Button, Checkbox, Input, Label, Palette, Slider, TextBox, Theme, CONTROL_H};
 
 use crate::world::on;
-use crate::{words, Home, Page, Shows, BLOCK, HEAVY, HEW, LEAP, LOCK, ROLL};
+use crate::{words, Home, Page, Shows, BLOCK, HEAVY, HEW, LEAP, LOCK, ROLL, ROOMS};
 
 const INK: Color = Color::rgb(0xF8, 0xF4, 0xEA);
 const DIM: Color = Color::rgb(0xD6, 0xDC, 0xD2);
@@ -126,6 +126,11 @@ impl Page {
         } else {
             0.46
         });
+        if !ROOMS {
+            let (name, alone) = (rows.next(CONTROL_H), rows.next(CONTROL_H + 6.0));
+            let none = Rect::new(alone.x, alone.y + alone.h, 0.0, 0.0);
+            return (name, none, [alone, none]);
+        }
         let [name, code] = rows.two(CONTROL_H);
         let alone = rows.next(CONTROL_H + 6.0);
         let together = rows.next(CONTROL_H);
@@ -154,7 +159,11 @@ impl Page {
         let go_on = rows.next(CONTROL_H + 6.0);
         let [sound, music] = rows.two(56.0);
         let shakes = rows.next(30.0);
-        let [leave, shelve] = rows.two(CONTROL_H);
+        let [leave, shelve] = if ROOMS {
+            rows.two(CONTROL_H)
+        } else {
+            [rows.next(CONTROL_H), Rect::new(0.0, 0.0, 0.0, 0.0)]
+        };
         ([go_on, leave, shelve], [sound, music], shakes)
     }
 
@@ -183,8 +192,10 @@ impl Page {
                 if m.name.event(&mut ui, name, &theme).changed() {
                     self.home.name = m.name.text().into();
                 }
-                let enter = m.code.event(&mut ui, code, &theme).activated();
-                if m.together.event(&mut ui, together, &theme).activated() || enter {
+                let meets = ROOMS
+                    && (m.code.event(&mut ui, code, &theme).activated()
+                        || m.together.event(&mut ui, together, &theme).activated());
+                if meets {
                     let code: String = m.code.text().trim().to_uppercase();
                     self.begins(Some(&code));
                 } else if m.alone.event(&mut ui, alone, &theme).activated() {
@@ -200,7 +211,7 @@ impl Page {
                 set |= m.shakes.event(&mut ui, shakes, &theme).changed();
                 let on = m.go_on.event(&mut ui, go_on, &theme).activated();
                 let out = m.leave.event(&mut ui, leave, &theme).activated();
-                let keep = !shelved && m.shelve.event(&mut ui, shelve, &theme).activated();
+                let keep = ROOMS && !shelved && m.shelve.event(&mut ui, shelve, &theme).activated();
                 if set {
                     self.home.sound = m.sound.value() as u8;
                     self.home.music = m.music.value() as u8;
@@ -314,10 +325,14 @@ impl Page {
         let theme = m.theme;
         m.name
             .draw(f, name, &theme, Label::hidden(words::NAME), words::NAME)?;
-        m.code
-            .draw(f, code, &theme, Label::hidden(words::CODE), words::CODE)?;
+        if ROOMS {
+            m.code
+                .draw(f, code, &theme, Label::hidden(words::CODE), words::CODE)?;
+        }
         m.alone.draw(f, alone, &theme, words::ALONE)?;
-        m.together.draw(f, together, &theme, words::TOGETHER)?;
+        if ROOMS {
+            m.together.draw(f, together, &theme, words::TOGETHER)?;
+        }
         let mut y = together.y + together.h + 12.0;
         y += self.told_of_keeping(f, y)?;
         if !said.is_empty() {
@@ -430,7 +445,7 @@ impl Page {
             );
             f.text(at.x, at.y, shelve.w, small, words::SHELVED)?;
             f.sem.node(Role::Text, at, words::SHELVED)?;
-        } else {
+        } else if ROOMS {
             m.shelve.draw(f, shelve, &theme, words::SHELVE)?;
         }
         let mut y = leave.y + leave.h + 12.0;
