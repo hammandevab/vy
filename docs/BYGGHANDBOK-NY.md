@@ -103,7 +103,9 @@ assistent genom vyber.se".
 ändra i, med en figur som går, rusar, hoppar, rullar undan, parerar och hugger, vakter som varnar innan de slår, sparning,
 ljud, handkontroll och telefon. Svaret säger vad varje fil är, och `read` ger texten i dem du vill ändra. `vy_build` med
 `from: "game:<namn>"` tar bara det du har ändrat, och sedan `from: "<förra jobbet>"`: figurerna och bilderna behöver
-aldrig gå genom chatten. Reglerna ligger i `src/rules.rs` och `src/rules/`, och delarna 11 till 13 handlar om spel. Ska
+aldrig gå genom chatten. Reglerna ligger i `src/rules.rs` och `src/rules/` (där del 13 säger `rules/src/lib.rs`
+menar den projektet), och delarna 11 till 13 handlar om spel. Ett jobb finns kvar i en halvtimme och en utlagd sida har ingen
+källkod: behåll det du ändrat. Ska
 flera spela i samma rum, eller blir spelet större än 8 MB, behöver det ett eget repo och en egen värd: `mall-spel/` i
 Vy:s repo är samma spel som projekt.
 
@@ -153,8 +155,9 @@ detsamma: regelmodulen läggs bredvid paketet som `<namn>.room.wasm`, och två f
 - **En egen sajt på Railway**, ur ett GitHub-repo med mallen `mall/`: varje push bygger och byter
   sidan, med rum om projektet har `room/`. Inga nycklar behövs för att börja. Det är vägen som
   fungerar i dag utan att någon annan gör något (`docs/RAILWAY.md`).
-- **vyber.se:** `vy-dev publish` ger sidan adressen `vy://<namn>.sidor.vyber.se/<sida>`, utan egen
-  server (del 1, "Publicera på vyber.se"). Det är byggt men inte påslaget än, och har inga rum.
+- **vyber.se**, utan egen server: logga in på `https://www.vyber.se/bygg` och koppla en assistent eller hämta en nyckel.
+  Sidan får adressen `https://www.vyber.se/~<namn>/<sida>` och öppnas i en vanlig webbläsare; den har inga rum. En egen värd
+  för kontot, `vy://<namn>.sidor.vyber.se/<sida>` med `vy-dev publish`, är byggd men inte påslagen än (del 1).
 - **En egen värd utan Railway:** sidan signeras med en egen nyckel och serveras av `vy-serve`, med
   nyckeln i DNS (del 1, "Publicera på en egen värd"); regelmodulen ligger bredvid paketet som
   `<namn>.room.wasm`, som ovan.

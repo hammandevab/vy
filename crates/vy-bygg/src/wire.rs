@@ -176,7 +176,8 @@ impl Preview {
         Ok(p)
     }
 
-    fn to_json(&self) -> Value {
+    /// As a request says it.
+    pub fn to_json(&self) -> Value {
         json!({
             "size": format!("{}x{}", self.width, self.height),
             "frames": self.frames,
@@ -223,9 +224,28 @@ impl Request {
             .get("files")
             .and_then(Value::as_object)
             .ok_or("the request has \"files\", an object of paths")?;
-        let mut taken = Vec::with_capacity(files.len());
-        for (path, v) in files {
+        Self::over(Vec::new(), files, o.get("preview"))
+    }
+
+    /// The files `sent`, as a request's JSON has them, over those of `base`:
+    /// one that is sent takes the place of the one there, and one that is
+    /// sent as null is left out. They must hold together ([`Files::new`]).
+    pub fn over(
+        base: Vec<(String, Vec<u8>)>,
+        sent: &Map<String, Value>,
+        preview: Option<&Value>,
+    ) -> Result<Request, String> {
+        let mut taken = base;
+        for (path, v) in sent {
+            let had = taken.iter().position(|(p, _)| p == path);
+            if let Some(k) = had {
+                taken.swap_remove(k);
+            }
             let bytes = match v {
+                Value::Null if had.is_some() => continue,
+                Value::Null => {
+                    return Err(format!("{path}: null leaves a file out, and there is none"))
+                }
                 Value::String(s) => s.as_bytes().to_vec(),
                 Value::Object(b) if b.len() == 1 => b
                     .get("base64")
@@ -241,7 +261,7 @@ impl Request {
             taken.push((path.clone(), bytes));
         }
         let files = Files::new(taken)?;
-        let preview = match o.get("preview") {
+        let preview = match preview {
             None => Preview::default(),
             Some(p) => Preview::from_json(p)?,
         };

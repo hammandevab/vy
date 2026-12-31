@@ -71,6 +71,13 @@ const RULES: [(&str, &str); 3] = [
 
 const DRAFT: &str = include_str!("../../../../conformance/manifests/kulle.json");
 
+/// About how many bytes the files are.
+pub(crate) fn length() -> usize {
+    let texts = PAGE.iter().chain(&RULES).map(|(_, t)| t.len());
+    let files = FILES.iter().map(|(_, b)| b.len());
+    DRAFT.len() + texts.sum::<usize>() + files.sum::<usize>()
+}
+
 /// Every file of a game called `name`, begun on `date`.
 pub(crate) fn files(name: &str, date: &str) -> Vec<(String, Vec<u8>)> {
     let mut out = vec![(MANIFEST.to_string(), manifest(name, date).into_bytes())];
@@ -120,6 +127,7 @@ fn page(path: &str, text: &str, name: &str) -> String {
             .replace("mod people;\n", "mod people;\npub mod rules;\n")
             .replace("env!(\"CARGO_PKG_NAME\")", &format!("\"{name}\""))
             .replace("const ROOMS: bool = true;", "const ROOMS: bool = false;")
+            .replace("up to four in the same room, a pause", "a pause")
             .replace("`rules/src/lib.rs`", "`src/rules.rs`")
             .replace("`rules/src/guards.rs`", "`src/rules/guards.rs`")
             .replace("`rules/src/hill.rs`", "`src/rules/hill.rs`");
@@ -142,6 +150,13 @@ fn rules(text: &str) -> String {
         .replace("extern crate alloc;\n", "")
         .replace("crate::", "crate::rules::")
         .replace("vy_rules::", "vy_sdk::")
+        .replace(
+            " The tests in `tests.rs`\n//! walk into every corner of it.",
+            "\n//! Walk into every corner of it: nobody is to be stuck there.",
+        )
+        .replace("a hill, guards round the beacon at its top, and up to four\n//! who light it again.", "a hill, guards round the beacon at its top, and the\n//! one who lights it again.")
+        .replace("//! The same code runs in the page and in the room on the server\n//! (`vy_sdk::room`), so nothing here", "//! Nothing here")
+        .replace("//! - Here is the world, one step of it, and what the room needs to know.", "//! - Here is the world and one step of it. A game with a server of its own\n//!   runs the same code in a room there (`vy_sdk::room`); this one has none.")
 }
 
 /// The draft with the game's own name, for a page that asks nobody for
@@ -152,7 +167,7 @@ fn manifest(name: &str, date: &str) -> String {
     let title = display_name(name);
     draft["name"] = title.clone().into();
     draft["published"] = date.into();
-    draft["capabilities"] = serde_json::json!({"ime": {}, "storage": {"quota_kb": 64}});
+    draft["capabilities"] = serde_json::json!({"ime": {}, "storage": {"quota_kb": 512}});
     if let Some(d) = draft.as_object_mut() {
         d.remove("source_url");
     }
@@ -224,12 +239,44 @@ mod tests {
         assert!(root.contains("pub mod rules;") && root.contains("ROOMS: bool = false"));
         assert!(root.contains("PAGE: &str = \"min-kulle\""));
         assert!(!root.contains("`room/`"));
+        assert!(root.contains("const STARTS: bool = false;"));
+        assert!(root.contains("concat!(\"min-kulle\", \"-home\")"));
+        // Nothing says that there is a room, a server or a test there is not.
+        for not in ["rum", "server", "fyra"] {
+            let draft = held.manifest.to_lowercase();
+            assert!(!draft.contains(not), "the draft says {not}");
+        }
+        for (path, text) in &held.sources {
+            for not in [
+                "in the same room",
+                "up to four",
+                "tests.rs",
+                "rules/src/",
+                "on the server",
+            ] {
+                assert!(!text.contains(not), "{path} says {not}");
+            }
+        }
         assert!(held.sources["src/words.rs"].contains("TITLE: &str = \"Min kulle\""));
         assert!(!held.manifest.contains("localhost") && !held.manifest.contains("identity"));
         for (path, bytes) in &all {
             let said = about(path, bytes);
             assert!(said.len() > 14 && said.len() < 400, "{path}: {said}");
         }
+    }
+
+    /// A file more in the game is a file more here.
+    #[test]
+    fn all_of_the_games_sources_come_along() {
+        let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../modules/kulle");
+        for (dir, many) in [("src", PAGE.len()), ("rules/src", RULES.len())] {
+            let there = std::fs::read_dir(game.join(dir)).unwrap();
+            let there = there.map(|f| f.unwrap().file_name().into_string().unwrap());
+            let there: Vec<String> = there.filter(|f| f != "tests.rs").collect();
+            assert_eq!(there.len(), many, "{dir}: {there:?}");
+        }
+        let bytes: usize = files("a", "2026-12-31").iter().map(|(_, b)| b.len()).sum();
+        assert!(bytes.abs_diff(length()) < 40_000, "{bytes} {}", length());
     }
 
     /// Set `VY_GAME_OUT` to a folder, and the files are written there, to be

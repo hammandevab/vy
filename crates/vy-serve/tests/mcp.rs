@@ -931,14 +931,35 @@ fn a_game_is_begun_and_changed_with_only_what_is_changed() {
     ));
     let words = read["files"]["src/words.rs"].as_str().unwrap();
     assert!(words.contains("TITLE: &str = \"Natten\""));
-    let all: Vec<_> = listed.keys().filter(|p| p.starts_with("src/")).collect();
     for wrong in [
         serde_json::json!(["res/hjalte.vyt"]),
         serde_json::json!(["../x"]),
-        serde_json::json!(all),
+        serde_json::json!("src/rules.rs"),
+        serde_json::json!([]),
+        serde_json::json!([7]),
     ] {
         let args = serde_json::json!({"name": "natten", "game": true, "read": wrong});
         assert_eq!(ask(&ada, "vy_new_page", args)["isError"], true);
+    }
+    // The ones the answer says to read are read in one go.
+    let first = [
+        "rules.rs",
+        "rules/hill.rs",
+        "rules/guards.rs",
+        "world.rs",
+        "people.rs",
+        "words.rs",
+    ];
+    let first = first.map(|f| format!("src/{f}"));
+    let args = serde_json::json!({"name": "natten", "game": true, "read": first});
+    let r = ask(&ada, "vy_new_page", args);
+    assert_eq!(r["isError"], false, "{}", first_text(&r));
+    for wrong in [
+        serde_json::json!({"name": "natten", "game": "true"}),
+        serde_json::json!({"name": "natten", "read": ["src/lib.rs"]}),
+        serde_json::json!({"name": "", "game": true}),
+    ] {
+        assert_eq!(ask(&ada, "vy_new_page", wrong)["isError"], true);
     }
 
     let words = words.replace("Fyren brinner", "Det är ljust igen");
@@ -972,7 +993,6 @@ fn a_game_is_begun_and_changed_with_only_what_is_changed() {
         (&ada, "0".repeat(32), serde_json::json!({})),
         (&ada, "game:../x".into(), serde_json::json!({})),
         (&ada, "game:".into(), serde_json::json!({})),
-        // What is not there cannot be left out, and what is needed must stay.
         (&ada, last.clone(), serde_json::json!({"src/mer.rs": null})),
         (
             &ada,
@@ -990,7 +1010,20 @@ fn a_game_is_begun_and_changed_with_only_what_is_changed() {
         let r = ask(who, "vy_build", args);
         assert_eq!(r["isError"], true, "{from}: {r}");
     }
+    let r = ask(
+        &ada,
+        "vy_build",
+        serde_json::json!({"from": 7, "files": {}}),
+    );
+    assert_eq!(r["isError"], true);
     assert_eq!(builds.load(Ordering::SeqCst), 3);
+
+    // What was changed is there to read again for as long as the job is.
+    let args = serde_json::json!({"job": last, "read": ["src/words.rs"]});
+    let r = file(&ask(&ada, "vy_preview", args.clone()));
+    let words = r["files"]["src/words.rs"].as_str().unwrap();
+    assert!(words.contains("Det är ljust igen"));
+    assert_eq!(ask(&bo, "vy_preview", args)["isError"], true);
 
     let out = ask(
         &ada,
