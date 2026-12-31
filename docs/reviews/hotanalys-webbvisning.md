@@ -462,8 +462,12 @@ spelas.
   låset raden för sig medan musen är låst: märket, namnet, vägen ut ur canvasen och länken döljs, och
   orden bryts hellre på två rader än kapas. Namnet ger annars alltid plats först, med "…" (granskning
   0144, fynd 2). Webbläsaren visar dessutom sin egen rad om Escape.
-- **Att lämna sidan under låset.** Ctrl+W, Ctrl+T och Ctrl+N är webbläsarens. Medan musen är låst,
-  och medan en Ctrl som hölls när låset släpptes är nere, avbryter visningen `beforeunload`, så att
+- **Att lämna sidan under låset.** Ctrl+W, Ctrl+T och Ctrl+N är webbläsarens, utom i helskärm i Chrome
+  och Edge, dit visningen går själv när en av sajtens egna sidor låser musen (SPEC-7.2.15, granskning
+  0223): en sida under ett konto får det bara när
+  användaren redan har gått till helskärm med F11, för en främmande sida ska inte kunna fylla skärmen utan
+  att användaren har bett om det, och raden överst säger sajtens värd och hur man lämnar. Medan musen är låst,
+  och medan en Ctrl är nere på en sida som har haft musen låst, avbryter visningen `beforeunload`, så att
   webbläsaren frågar innan fliken stängs eller sidan lämnas (SPEC-7.2.4). Utan låset frågas
   ingenting.
 - **Tangenter under låset** är sidans som i klienten (SPEC-F.3.1, SPEC-11.3.7), utom Ctrl+M, som

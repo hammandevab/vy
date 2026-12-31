@@ -42,7 +42,7 @@ import {
   openWorkerParts, readCapped, physical, Stopped, OverBudget,
   MAX_MANIFEST_BYTES, MAX_KEY_FILE_BYTES, MIX_RATE, lockRules, audioGesture, audioOut,
   textOf, pageFetch, modeText, webId, idbStore, idRules, E_DENIED, YES_AFTER_MS,
-  PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, padParts, signSize, touchPad, finePixels, chordOf, keysToKeep,
+  PAD, PAD_ABI, PAD_BITS, PADS, padOf, padWatch, padLayout, padParts, signSize, touchPad, finePixels, chordOf, keysToKeep, wholeWithLock,
 } from './vy-webb.mjs';
 
 /** The media type of a page's bare manifest (SPEC-7.2.1). */
@@ -547,21 +547,58 @@ async function main() {
     // On the whole screen these words are all there is of the browser and
     // the row, so they say whose page it is too (SPEC-7.2.15).
     const whose = document.body.dataset.full === '1' ? `${location.host}: ` : '';
-    say(locked ? `${whose}Musen är låst. Escape släpper den.` : rowText, 'running');
+    // Where Escape is the web view's (keysToKeep) it leaves the whole screen
+    // only when it is held, and the user may not have asked to be there.
+    const out = document.fullscreenElement !== null && typeof navigator.keyboard?.lock === 'function' ? ' Håll den nere för att lämna helskärmen.' : '';
+    say(locked ? `${whose}Musen är låst. Escape släpper den.${out}` : rowText, 'running');
     document.body.dataset.lock = locked ? 'held' : '';
     keepKeys();
   };
-  /** The keys of the whole screen, as the lock is now (keysToKeep). F11 is the browser's own and gives none. */
+  /** The keys of the whole screen (keysToKeep). F11 is the browser's own and gives none. */
   let kept = '';
   const keepKeys = () => {
     // While the row asks something the keys are the browser's again, and so
     // they are when the page has stopped.
-    const locked = rules.held() && !ownLock && document.body.dataset.asking !== '1';
-    const keys = stopped ? null : keysToKeep({ whole: document.fullscreenElement !== null, locked });
+    const keys = stopped ? null : keysToKeep({ whole: document.fullscreenElement !== null, asking: document.body.dataset.asking === '1' });
     if (kept === String(keys)) return;
     kept = String(keys);
     if (keys) navigator.keyboard?.lock?.(keys)?.catch(() => {});
     else navigator.keyboard?.unlock?.();
+  };
+  /**
+   * The user has left the whole screen of this page themselves: it is not
+   * taken again, not on the next visit either, until they go there by the
+   * button. The browser leaves it by itself too, for its own question
+   * (beforeunload) and as another tab is shown: that is no wish of theirs.
+   */
+  let leftWhole = false;
+  let browserLeaves = false;
+  const WINDOW_KEPT = `vy-window:${name}`;
+  /** The browser's own whole screen (F11), or a page's: it says no more than that. */
+  const browsersWhole = matchMedia('(display-mode: fullscreen)');
+  // A page opened on the browser's own whole screen (F11) is opened by one who went there.
+  try { leftWhole = localStorage.getItem(WINDOW_KEPT) === '1' && !browsersWhole.matches; } catch {}
+  const inWindow = (yes) => {
+    leftWhole = yes;
+    try { if (yes) localStorage.setItem(WINDOW_KEPT, '1'); else localStorage.removeItem(WINDOW_KEPT); } catch {}
+  };
+  /** The page takes the whole screen on a press, where that gives it Ctrl+W (wholeWithLock). */
+  const wholeForKeys = () => {
+    const takes = wholeWithLock({
+      may: document.fullscreenEnabled === true,
+      // On a Mac Cmd+W closes the tab and Ctrl+W does not, and the browser
+      // keeps Cmd+W: it would change nothing there either.
+      lends: typeof navigator.keyboard?.lock === 'function' && !mac,
+      whole: document.fullscreenElement !== null,
+      own: USERS === null,
+      left: leftWhole,
+      locked: rules.held() && !ownLock,
+      f11: document.fullscreenElement === null && browsersWhole.matches,
+    });
+    if (!takes || stopped) return;
+    // The press that locked the mouse is the press for this too. Where the
+    // browser says no the game goes on as it is, and the next press asks again.
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
   };
   lockAway = () => {
     if (rules.held()) rules.released(true, false);
@@ -597,6 +634,8 @@ async function main() {
       again.then(() => { canvas.dataset.lockRaw = '0'; }, () => refuse(3));
     });
   };
+  /** The page has had the mouse since it was opened. */
+  let hadLock = false;
   /** The own lock ends, by the user (`b` 1) or because the page is not looked at (2). */
   const lockEnds = (b) => {
     ownLock = false;
@@ -621,6 +660,7 @@ async function main() {
     if (own) {
       rules.granted();
       ownLock = true;
+      hadLock = true;
       keysUsed = false;
       lockRow();
       padSeen();
@@ -667,7 +707,9 @@ async function main() {
       }
       delta.x = 0;
       delta.y = 0;
+      hadLock = true;
       lockRow();
+      wholeForKeys();
       send(page.lock(true, 0, clock()));
       return;
     }
@@ -685,8 +727,8 @@ async function main() {
     // A browser whose request has no promise says it here.
     if (!stopped && !byPromise) refuse(3);
   });
-  // Leaving the page while the mouse is locked, or while a Ctrl held since
-  // it was let go is down, is asked about first: the browser's question
+  // Leaving the page while the mouse is locked, or while a Ctrl is down in
+  // a page that has had the lock, is asked about first: the browser's question
   // stands in for the client's second Ctrl+W (SPEC-11.3.7), so that a
   // player who ducks with Ctrl and steps with W closes no tab. Without the
   // lock nothing is asked.
@@ -695,7 +737,11 @@ async function main() {
     if (!stopped && page.package?.storage) page.keep().catch(() => {});
     // Under the web view's own lock only where there are keys: a telephone's
     // way out of a page is the user's, and nothing they press by mistake.
-    if (stopped || (ownLock && !keysUsed) || !rules.underLock()) return;
+    // And a Ctrl that is down in a game that has had the lock is a player's
+    // hand and not a wish to leave: its own menu may have let go of it.
+    const slip = hadLock && ctrlDown();
+    if (stopped || (ownLock && !keysUsed) || !(rules.underLock() || slip)) return;
+    browserLeaves = true;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -1139,6 +1185,7 @@ async function main() {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
       } else {
+        inWindow(false);
         await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
         // A telephone held upright turns the page too, where it may.
         await screen.orientation?.lock?.('landscape');
@@ -1160,9 +1207,8 @@ async function main() {
   // (SPEC-7.2.15). The row comes by itself when it asks something, when the
   // page has stopped, and as a line of its own words while the mouse is
   // locked.
-  const byF11 = matchMedia('(display-mode: fullscreen)');
   const wholeSeen = () => {
-    const whole = document.fullscreenElement !== null || byF11.matches;
+    const whole = document.fullscreenElement !== null || browsersWhole.matches;
     document.body.dataset.full = whole ? '1' : '';
     document.body.dataset.row = '';
     cornerFull.hidden = whole || !mayWhole;
@@ -1172,8 +1218,33 @@ async function main() {
     keepKeys();
     if (!stopped && rules.held() && !ownLock) lockRow();
   };
-  document.addEventListener('fullscreenchange', wholeSeen);
-  byF11.addEventListener?.('change', wholeSeen);
+  // Going there with F11 is the user's own way there, as the button is.
+  browsersWhole.addEventListener?.('change', () => { if (browsersWhole.matches) inWindow(false); });
+  for (const press of ['pointerdown', 'keydown']) {
+    window.addEventListener(press, (e) => { if (e.isTrusted && e.code !== 'Escape' && e.code !== 'F11') wholeForKeys(); }, { capture: true, passive: true });
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) browserLeaves = true;
+    // Shown again, and on the whole screen still: it left nothing. It is
+    // told of what it did leave only a moment after it is shown.
+    else setTimeout(() => { if (document.fullscreenElement) browserLeaves = false; }, 500);
+  });
+  document.addEventListener('fullscreenchange', () => {
+    wholeSeen();
+    if (document.fullscreenElement) {
+      browserLeaves = false;
+      return;
+    }
+    // From now on, so that a key pressed at once takes nothing back.
+    // Whether the tab was left with it is known only a moment after.
+    leftWhole = true;
+    setTimeout(() => {
+      if (document.fullscreenElement) return;
+      if (browserLeaves || document.hidden) leftWhole = false;
+      else inWindow(true);
+    }, 300);
+  });
+  browsersWhole.addEventListener?.('change', wholeSeen);
   wholeSeen();
   // A telephone's screen is small: a page made to be played there has all
   // of it once the row has been read, and the row is behind the corner.

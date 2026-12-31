@@ -453,7 +453,8 @@ ABI 1.3 finns i klienten från v0.6.0, och manifestet ska ange `"abi": "1.3"`. S
 sidan tangenterna med Ctrl medan musen är låst (SPEC-F.3.1): ett spel kan ha duck på Ctrl utan att
 Ctrl+W stänger fliken. Och från v0.6.1 stängs en flik vars sida har haft musen låst med Ctrl+W först
 vid ett andra tryck inom två sekunder (SPEC-11.3.7), så att ett spel som tappat låset utan att
-spelaren märkte det inte stängs under fingrarna.
+spelaren märkte det inte stängs under fingrarna. I webbvisningen går ett av sajtens egna spel till
+helskärm när det låser musen, där webbläsaren lämnar ut Ctrl+W (Chrome och Edge, SPEC-7.2.15).
 
 ### Ljud i rymden och musik (ABI 1.10)
 
