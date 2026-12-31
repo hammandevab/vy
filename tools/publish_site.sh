@@ -112,8 +112,8 @@ preview_frames() {
     # seven: at frame 6 the arena is there, and the page has not yet been
     # told that there is no server to reach when a preview is drawn.
     arena) echo 6 ;;
-    # Kullen lays its hill and wood while it loads, a thing a frame.
-    kullen) echo 200 ;;
+    # Kullen lays its hill and wood while it loads, a thing a frame; so does Gläntan.
+    kullen | glantan) echo 200 ;;
     *) echo 1 ;;
   esac
 }

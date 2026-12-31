@@ -9,6 +9,10 @@ description = "Vy example page: a glade with a brook at dawn, a whole place made
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# What each part of a frame costs, in fuel: `vy-cli conformance --frames`.
+spans = ["vy-sdk/spans", "vy-place/spans"]
+
 [dependencies]
 vy-place = { path = "../../crates/vy-place" }
 vy-sdk = { path = "../../crates/vy-sdk" }

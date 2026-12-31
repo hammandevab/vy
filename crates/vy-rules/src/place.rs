@@ -18,6 +18,11 @@ use crate::walk::{Land, Solid, V2};
 const MAGIC: &[u8; 4] = b"PLT1";
 /// Four bytes for the name and eleven numbers.
 const HEAD: usize = 48;
+/// How high a trunk is for an eye, metres, how high a stone is for how wide it
+/// is, and how far from either an eye keeps.
+const TALL: f32 = 9.0;
+const LOW: f32 = 1.4;
+const ROOM: f32 = 0.12;
 
 fn number(b: &[u8], k: usize) -> f32 {
     b.get(4 * k..4 * k + 4)
@@ -37,7 +42,8 @@ pub struct Ground {
     start: V2,
     yaw: f32,
     wide: f32,
-    posts: Vec<(V2, f32)>,
+    /// Where each is, how wide from its middle, and how high it stands.
+    posts: Vec<(V2, f32, f32)>,
     /// How many bytes of the file were the ground's: what stands on it and is
     /// only drawn comes after.
     read: usize,
@@ -71,8 +77,14 @@ impl Ground {
             start: [n(5), n(6)],
             yaw: n(7),
             wide: n(8),
+            // A trunk goes on up; a stone and a trunk that lies, which are
+            // written with their width below nothing, are lower than wide.
             posts: near
-                .map(|b| ([number(b, 0), number(b, 1)], number(b, 2)))
+                .map(|b| {
+                    let wide = number(b, 2);
+                    let high = if wide < 0.0 { -LOW * wide } else { TALL };
+                    ([number(b, 0), number(b, 1)], wide.abs(), high)
+                })
                 .collect(),
             read: two,
         })
@@ -121,11 +133,10 @@ impl Ground {
     pub fn open(&self, p: [f32; 3]) -> bool {
         let at = [p[0], p[2]];
         let over = p[1] - self.height(at);
-        let inside = |(mid, wide): &(V2, f32)| {
+        let inside = |(mid, wide, high): &(V2, f32, f32)| {
             let (x, z) = (at[0] - mid[0], at[1] - mid[1]);
-            let wide = wide + 0.12;
-            // A stone is about as high as it is wide; a trunk is thinner.
-            (wide < 0.6 || over < 1.3 * wide) && x * x + z * z < wide * wide
+            let wide = wide + ROOM;
+            over < high + ROOM && x * x + z * z < wide * wide
         };
         over > 0.25 && !self.posts.iter().any(inside)
     }
@@ -146,7 +157,7 @@ impl Land for Ground {
     }
 
     fn solids(&self, p: V2, reach: f32, each: &mut dyn FnMut(&Solid)) {
-        for &(at, wide) in &self.posts {
+        for &(at, wide, _) in &self.posts {
             let near = wide + reach;
             if (at[0] - p[0]).abs() < near && (at[1] - p[1]).abs() < near {
                 each(&Solid::Post(at, wide));
@@ -205,6 +216,28 @@ mod tests {
             hero.at = g.keeps(hero.at);
             let far = sqrt(hero.at[0] * hero.at[0] + hero.at[1] * hero.at[1]);
             assert!(far > 0.6 && far < 1.91, "{far}");
+        }
+    }
+
+    /// An eye goes over a stone and round a trunk, however thin it is.
+    #[test]
+    fn an_eye_goes_over_a_stone_and_not_through_a_trunk() {
+        let mut b = file();
+        let trunk = Ground::read(&b).expect("a ground");
+        let last = b.len() - 4;
+        b[last..].copy_from_slice(&(-0.3f32).to_le_bytes());
+        let stone = Ground::read(&b).expect("a ground");
+        let over = |g: &Ground, y: f32| g.open([0.0, g.height([0.0, 0.0]) + y, 0.0]);
+        assert!(!over(&trunk, 1.5) && !over(&trunk, 0.4));
+        assert!(over(&stone, 1.5) && !over(&stone, 0.4));
+        assert!(!over(&stone, 0.1), "the ground itself");
+        // One walks round both.
+        for g in [&trunk, &stone] {
+            let mut n = 0;
+            g.solids([0.5, 0.0], 0.4, &mut |s| {
+                n += usize::from(matches!(s, Solid::Post(_, w) if *w == 0.3));
+            });
+            assert_eq!(n, 1);
         }
     }
 
