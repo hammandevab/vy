@@ -3973,8 +3973,8 @@ ett arbete per frame: `loads` i `modules/kulle/src/lib.rs`.
 - **`figure::Figure`** för den som har en egen pose: `clip` ger posen, `go` tar figuren dit en bit i
   taget så att språng går över i hugg utan ryck, `meshes` och `bends` ritar.
 - **Lägg klippets träff på reglernas träff.** Reglerna säger att hugget biter efter 0,18 s, klippet att
-  svärdet är framme efter 0,56 s. `blow` i `modules/kulle/src/people.rs` spänner klippet mellan de
-  två, så att det syns när det tar.
+  svärdet är framme efter 0,56 s. `blow` i `modules/kulle/src/people.rs` spänner vakternas klipp mellan de
+  två, så att det syns när det tar; hjältens gör `vy_sdk::moves` ("Kroppen i striden" nedan).
 - **`figure::Crowd`** för många av samma: de som springer delar på fem eller sex poser, de som väntar
   likaså, och bara den som slår, träffas eller faller får en egen. Sortera efter pose.
 - Marken är sällan platt. Låt en funktion, som `height` i `modules/kulle/rules/src/hill.rs`, svara på hur hög den
@@ -3985,8 +3985,9 @@ ett arbete per frame: `loads` i `modules/kulle/src/lib.rs`.
 Fötter som glider är det första ögat ser. Tre saker i `vy_sdk::gait` tar bort det, var och en för sig:
 
 1. **Mät klippet.** `vy-dev gait res/hjalte.vyt` säger för varje klipp hur långt ett varv för kroppen, när varje
-   fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out src/steg.rs` skriver samma tal som
-   konstanter. Gissa inte steglängden: svärdsmannens springklipp i `modules/kulle` är 3,6 m långt på 0,73 s.
+   fot sätts ned, hur mycket fötterna glider och hur högt sulorna är. `--out matt.rs` skriver samma tal som
+   konstanter, att klippa ur till `src/steg.rs`. Gissa inte steglängden: svärdsmannens springklipp i `modules/kulle` är 3,7 m
+   långt på 0,73 s.
 2. **Driv varvet med meter, inte med klockan.** `Stride::goes(meter, GÅ.round)` håller var i varvet han är, och
    `Stride::fell(förut, GÅ.falls)` säger när en fot kom ned, för ljudet och dammet.
 3. **Håll fötterna när han står, vänder eller kliver åt sidan.** `Feet::new(Legs::usual(asset)?)` och

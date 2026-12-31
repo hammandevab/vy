@@ -48,8 +48,9 @@ värden bygger och kontrollerar resten (`Dockerfile`).
 
 - **Hur striden känns:** den är färdig i SDK:t (`vy_sdk::fight`), och spelet väljer vapen: `Arms::SWORD`, `GREATSWORD`,
   `HAMMER`, `SPEAR` eller `FISTS` i `rules/src/lib.rs`, eller en egen `Arms`. Vad vakterna gör och tål står först i `guards.rs`.
-- **Ett nytt drag** (ett skott, en förtrollning): en siffra till i `Ask::press`, det det gör i `hero_step`, en rad i `ACTS`
-  i `src/lib.rs`, en ställning i `src/people.rs`, ett ord i `src/words.rs`.
+- **Ett nytt drag** (ett skott, en förtrollning): en bit till i `Ask::press`, som är 8 (1, 2 och 4 är hugg, rulle och hopp),
+  det den gör i `hero_step`, en rad i `ACTS` i `src/lib.rs` och ett ord i `src/words.rs`. Ställningen gör `vy_sdk::moves` av vad
+  `Fighter` gör: en egen läggs på figuren i `One::fights` i `src/people.rs`, i stället för `moves.frame` medan draget varar.
   Kan en telefon trycka på det ska det också stå i `manifest.json` under `touch`.
 - **En annan plats:** höjden och det som står där i `rules/src/hill.rs`, utseendet i `src/world.rs`.
   Provet `every_place_has_a_way_to_the_top` säger om någon kan fastna.
