@@ -6,23 +6,23 @@ use vy_sdk::moves::Steps;
 
 /// The hero's three gaits, metres a round and seconds: `vy-dev gait hjalte.vyt`.
 pub const HERO: Steps = Steps {
-    walk: [1.371, 1.2],
-    run: [3.817, 0.733],
-    rush: [4.318, 0.6],
+    walk: [1.483, 1.200],
+    run: [4.153, 0.733],
+    rush: [4.527, 0.600],
 };
 
 pub const GUARD_RUNS: Measure = Measure {
     long: 0.8,
-    round: 2.762,
+    round: 2.7847,
     falls: [0.0, 0.5],
     slips: 0.0,
-    sole: [0.0, 0.222],
+    sole: [0.0, 0.2013],
 };
 
 pub const GUARD_WALKS: Measure = Measure {
-    long: 1.267,
-    round: 1.731,
+    long: 1.2667,
+    round: 1.7317,
     falls: [0.0, 0.5],
     slips: 0.0,
-    sole: [0.0, 0.0766],
+    sole: [0.0, 0.0838],
 };

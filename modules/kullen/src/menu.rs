@@ -330,7 +330,7 @@ impl Page {
         if self.aside() {
             f.rect(Rect::new(0.0, 0.0, 2.0 * ASIDE, h), 0.0, PANEL)?;
         } else {
-            let veil = Color::rgba(0x10, 0x1C, 0x1A, 0x50);
+            let veil = Color::rgba(0x10, 0x1C, 0x1A, 0x84);
             f.rect(Rect::new(0.0, 0.0, w, h), 0.0, veil)?;
         }
         let across = self.across();

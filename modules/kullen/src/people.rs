@@ -12,10 +12,10 @@ use rules::hill::height;
 use rules::{far, Does, World, GUARDS, GUARD_HEW, HURTS, SEATS, SWORD};
 use vy_sdk::beat::Beat;
 use vy_sdk::fight::Does as Fights;
-use vy_sdk::figure::{Figure, Things};
+use vy_sdk::figure::{Body, Figure, Things};
 use vy_sdk::gait::{Feet, Legs, Measure, On, Stride};
-use vy_sdk::math::{exp, sin, sqrt};
-use vy_sdk::moves::{turn as bend, Clips, Moves, Stands};
+use vy_sdk::math::{exp, sqrt};
+use vy_sdk::moves::{Clips, Moves, Stands};
 use vy_sdk::prelude::*;
 use vy_sdk::space::{place, turn, V3};
 use vy_sdk::store::Store;
@@ -26,7 +26,15 @@ use crate::world::on;
 /// The blows of a guard: the clip, and where in it it begins, bites and ends.
 /// The first is over its head, and may be parried; the other goes all round.
 const GUARD_BLOWS: [(&str, [f32; 3]); 2] =
-    [("Hugg", [0.0, 1.12, 2.1]), ("Hugg2", [0.0, 0.74, 1.7])];
+    [("Hugg", [0.0, 1.17, 2.2]), ("Hugg2", [0.0, 0.79, 1.75])];
+
+/// How far from the eye a guard is drawn in its simpler shape, and how far
+/// from the one who plays it is posed every other frame.
+const FAR: f32 = 11.0;
+const REMOTE: f32 = 15.0;
+
+/// How long a round of reeling is.
+const REELS: f32 = 2.4;
 
 /// A foot that came down in this frame: whose, and where.
 pub(crate) struct Fell {
@@ -47,6 +55,8 @@ struct One {
     moves: Option<Moves>,
     /// What is in its hand cuts through the air.
     cuts: bool,
+    /// The time it has not been posed for.
+    owed: f32,
 }
 
 /// The heroes first, then the guards.
@@ -55,6 +65,9 @@ pub(crate) struct People {
     fell: Vec<Fell>,
     /// What a hero and a guard hold.
     held: [Things<'static>; 2],
+    /// A guard far off.
+    far: Body<'static>,
+    frame: usize,
 }
 
 /// What one of them does, as the rules have it.
@@ -71,8 +84,6 @@ struct Doing {
     runs: Option<Measure>,
     /// Its feet are held where they stand.
     stands: bool,
-    /// It has lost its footing.
-    reels: bool,
     /// How fast it goes over into the pose.
     quick: f32,
 }
@@ -116,12 +127,15 @@ impl People {
                 },
                 figure,
                 cuts: false,
+                owed: 0.0,
             });
         }
         Some(People {
             all,
             fell: Vec::new(),
             held: [held("svard")?, held("slagga")?],
+            far: store.body("guard-far")?,
+            frame: 0,
         })
     }
 
@@ -129,6 +143,8 @@ impl People {
     #[inline(never)]
     pub(crate) fn pose(&mut self, w: &World, me: usize, dt: f32) -> Result<(), VyError> {
         self.fell.clear();
+        self.frame += 1;
+        let here = w.heroes[me].body.at;
         for (k, one) in self.all.iter_mut().enumerate() {
             if k < SEATS {
                 let h = &w.heroes[k];
@@ -145,6 +161,12 @@ impl People {
                 continue;
             }
             let doing = guard(&w.guards[k - SEATS]);
+            one.owed += dt;
+            if one.seen && far(here, doing.at) > REMOTE && (self.frame + k).is_multiple_of(2) {
+                one.figure.moves_to(place(on(one.at, doing.up), one.yaw));
+                continue;
+            }
+            let dt = core::mem::take(&mut one.owed);
             one.goes(&doing, dt)?;
             if let Some(foot) = one.steps(&doing, dt) {
                 self.fell.push(foot_of(k, one.at, foot));
@@ -242,7 +264,11 @@ impl People {
             if stop > 0.0 && hurt {
                 tint = tint.map(|v| (1.9 * v).min(2.0));
             }
-            one.figure.bends(f, tint)?;
+            if k >= SEATS && far(one.at, [eye[0], eye[2]]) > FAR {
+                one.figure.bends_as(f, &self.far, tint)?;
+            } else {
+                one.figure.bends(f, tint)?;
+            }
         }
         Ok(())
     }
@@ -268,8 +294,8 @@ fn guard(g: &rules::Guard) -> Doing {
             let (clip, at) = GUARD_BLOWS[usize::from(g.void)];
             (clip, blow(&GUARD_HEW, g.t, at), 20.0)
         }
-        // Out of its footing it hangs where a blow threw it.
-        Does::Reels => ("Traff", 0.30 + 0.05 * sin(5.0 * g.t), 9.0),
+        // Out of its footing it hangs over its maul and gets its breath.
+        Does::Reels => ("Vacklar", g.t % REELS, 9.0),
         Does::Hurts => ("Traff", 0.02 + 0.75 * g.t / HURTS, 28.0),
         Does::Lies => ("Faller", g.t.min(1.48), 20.0),
         _ if runs => ("Spring", 0.0, 11.0),
@@ -289,8 +315,7 @@ fn guard(g: &rules::Guard) -> Doing {
         } else {
             goes.then_some(GUARD_WALKS)
         },
-        stands: walks && !goes,
-        reels: g.does == Does::Reels,
+        stands: walks && !goes || g.does == Does::Reels,
         quick,
     }
 }
@@ -351,15 +376,7 @@ impl One {
             ("Vakt", _) => self.time % d.rest,
             _ => d.t,
         };
-        let mut pose = self.figure.clip(d.clip, t, Some("Hips"))?;
-        if d.reels {
-            // Its head hangs, and it sways where it stands.
-            let asset = self.figure.asset();
-            let sways = 0.16 * sin(3.1 * self.time);
-            bend(&mut pose, asset, "Hips", 0.10, 0.0, sways);
-            bend(&mut pose, asset, "Spine", 0.22, 0.0, 0.5 * sways);
-            bend(&mut pose, asset, "Head", 0.45, 0.4 * sways, 0.0);
-        }
+        let pose = self.figure.clip(d.clip, t, Some("Hips"))?;
         let at = on(self.at, d.up);
         let on = On {
             at: self.at,
