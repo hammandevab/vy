@@ -50,7 +50,6 @@ pub mod moves;
 pub mod msg;
 pub mod num;
 pub mod once;
-pub mod place;
 pub mod qoa;
 mod raw;
 pub mod res;
@@ -65,6 +64,7 @@ pub mod sound;
 pub mod space;
 pub mod store;
 pub mod table;
+pub mod thrift;
 pub mod ui;
 
 pub mod heap;

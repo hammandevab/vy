@@ -16,7 +16,7 @@ use vy_sdk::figure::{Body, Figure, Things};
 use vy_sdk::gait::{Feet, Legs, Measure, On, Stride};
 use vy_sdk::math::{exp, sqrt};
 use vy_sdk::moves::{Moves, Stands};
-use vy_sdk::place::thrift;
+use vy_place::thrift;
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{place, turn, V3};
@@ -238,7 +238,7 @@ impl People {
 
     /// About how much fuel they cost in this frame: each a pose, and those
     /// that are drawn their shape and what they hold. What is green has what
-    /// they leave (`vy_sdk::place::thrift`).
+    /// they leave (`vy_place::thrift`).
     pub(crate) fn fuel(&self, eye: V3, sight: &Sight) -> f32 {
         let posed = self.all.iter().filter(|o| o.seen).count() as f32 * thrift::POSE;
         let drawn = self.drawn(eye, sight).map(|(k, one)| {

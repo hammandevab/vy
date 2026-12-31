@@ -52,7 +52,7 @@ use vy_sdk::load::ALL;
 use vy_sdk::m3::{Grade, Scene, Shade};
 use vy_sdk::math::cos;
 use vy_sdk::math::sin;
-use vy_sdk::place::sky::SkyImages;
+use vy_place::sky::SkyImages;
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{add, look, unit, V3};

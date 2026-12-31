@@ -96,8 +96,8 @@ spel. Byt dem ändå så snart du kan: det är de som gör att spelet ser ut som
 
 Allt om motorn står i Vy:s repo på samma commit som verktygen:
 
-- `https://github.com/hammandevab/vy/blob/0aff5921a03599e548ea0b8c635fa34ca562200c/docs/3d-lager/SPEL.md` : fötter som står, kameran, slagets takt, gnistor, ljus.
-- `https://github.com/hammandevab/vy/blob/0aff5921a03599e548ea0b8c635fa34ca562200c/docs/BYGGHANDBOK-NY.md` : hela handboken, med varje funktion.
+- `https://github.com/hammandevab/vy/blob/b24c534a04cc64dc1c8093d23356080f9c92eb6d/docs/3d-lager/SPEL.md` : fötter som står, kameran, slagets takt, gnistor, ljus.
+- `https://github.com/hammandevab/vy/blob/b24c534a04cc64dc1c8093d23356080f9c92eb6d/docs/BYGGHANDBOK-NY.md` : hela handboken, med varje funktion.
 
 Når du inte nätet ligger samma filer på datorn efter första bygget, under
 `~/.cargo/git/checkouts/vy-*/*/docs/` (på Windows `%USERPROFILE%\.cargo\git\checkouts`).
