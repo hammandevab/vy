@@ -30,18 +30,18 @@ use vy_rules::place::Ground;
 use vy_rules::walk::V2;
 
 use super::sky::{Light, Sky, SkyImages};
-use super::thrift::{Thrift, INSTANCE, THING};
 use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
-use crate::error::VyError;
-use crate::follow::{Shape, Veil};
-use crate::frame::Frame;
-use crate::m3::{Cut, Instance, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
-use crate::math::{sin, sqrt};
-use crate::prelude::ResourceId;
-use crate::res;
-use crate::shapes::lathe;
-use crate::sight::{self, Sight};
-use crate::space::{place, M34, TAU, V3};
+use vy_sdk::error::VyError;
+use vy_sdk::follow::{Shape, Veil};
+use vy_sdk::frame::Frame;
+use vy_sdk::m3::{Cut, Instance, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
+use vy_sdk::math::{sin, sqrt};
+use vy_sdk::prelude::ResourceId;
+use vy_sdk::res;
+use vy_sdk::shapes::lathe;
+use vy_sdk::sight::{self, Sight};
+use vy_sdk::space::{place, M34, TAU, V3};
+use vy_sdk::thrift::{Thrift, INSTANCE, THING};
 
 /// How many files a place is.
 pub const FILES: u16 = 32;
@@ -209,7 +209,7 @@ impl Place {
         (self.step as f32 + part) / STEPS as f32
     }
 
-    /// The ground: to walk on ([`crate::walk`]), and to keep the eye out of.
+    /// The ground: to walk on ([`vy_sdk::walk`]), and to keep the eye out of.
     pub fn ground(&self) -> &Ground {
         &self.ground
     }
@@ -473,8 +473,8 @@ impl Place {
 
     /// A frame of `dt` seconds begins, before [`Place::many`]. The trees that
     /// stand between `eye` and `what` are taken away, and `figures` is what
-    /// the page's own figures cost ([`crate::figure::Figure::fuel`]): what is
-    /// green has the fuel they leave ([`super::thrift`]).
+    /// the page's own figures cost ([`vy_sdk::figure::Figure::fuel`]): what is
+    /// green has the fuel they leave ([`vy_sdk::thrift`]).
     pub fn frames(&mut self, dt: f32, (eye, what): (V3, V3), figures: f32) {
         (self.dt, self.figures) = (dt, figures);
         let Some(shape) = &self.shape else { return };
@@ -485,7 +485,7 @@ impl Place {
 
     /// Everything that stands and grows, as far as it is seen from `eye`.
     pub fn many(&self, f: &mut Frame, sight: &Sight, eye: V3) -> Result<(), VyError> {
-        crate::span!("place: trees");
+        vy_sdk::span!("place: trees");
         let mut thrift = self.thrift.get();
         thrift.begins(self.dt, REST + self.laid.get() + self.figures);
         let ease = thrift.ease();

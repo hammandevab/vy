@@ -5,15 +5,15 @@
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use super::thrift::{INSTANCE, THING};
 use super::{half, word};
-use crate::error::VyError;
-use crate::frame::Frame;
-use crate::m3::{Instance, Many, ModelId};
-use crate::math::sqrt;
-use crate::prelude::ResourceId;
-use crate::sight::Sight;
-use crate::space::{place_sized, M34, TAU, V3};
+use vy_sdk::error::VyError;
+use vy_sdk::frame::Frame;
+use vy_sdk::m3::{Instance, Many, ModelId};
+use vy_sdk::math::sqrt;
+use vy_sdk::prelude::ResourceId;
+use vy_sdk::sight::Sight;
+use vy_sdk::space::{place_sized, M34, TAU, V3};
+use vy_sdk::thrift::{INSTANCE, THING};
 
 /// The sorts in the order of `orter.bin`: to how far off each has its first
 /// form and its second, and where the last of it is gone, metres.
@@ -276,7 +276,7 @@ impl Meadow {
         image: ResourceId,
         (dt, fuel, best): (f32, f32, f32),
     ) -> Result<(), VyError> {
-        crate::span!("meadow chosen");
+        vy_sdk::span!("meadow chosen");
         let mut seen = self.seen.borrow_mut();
         seen.clear();
         for (k, mid) in self.middles.iter().enumerate() {
@@ -341,7 +341,7 @@ impl Meadow {
                 });
             }
         }
-        crate::span!("meadow listed");
+        vy_sdk::span!("meadow listed");
         let mut cost = PASSED * passed as f32;
         for (k, bed) in beds.iter().enumerate() {
             let Some((id, each)) = self.forms.get(k) else {
