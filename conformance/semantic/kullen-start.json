@@ -1,14 +1,7 @@
 {
   "nodes": [
-    {"id": 1, "parent_id": 0, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 844, "h": 390, "text": "En ö i kvällssol med hav runt om: en stig slingrar sig upp för en gräsklädd kulle, mellan granar, lövträd i höstfärger och stenar, till en murrest och en stenskål på toppen. En svärdsman med huva, röd mantel och en lykta vid höften är på väg upp, och krönta vakter i rostigt järn vaktar skålen."},
-    {"id": 2, "parent_id": 0, "role": 2, "role_name": "heading", "x": 334.395, "y": 33, "w": 175.21, "h": 67.5, "text": "Kullen"},
-    {"id": 3, "parent_id": 0, "role": 1, "role_name": "text", "x": 248.235, "y": 108.9, "w": 347.53, "h": 18.75, "text": "Fyren på toppen har slocknat, och den vaktas."},
-    {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 259.66498, "y": 127.65, "w": 324.67, "h": 18.75, "text": "Ta dig upp, slå vakterna och tänd den igen."},
-    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 212, "y": 156, "w": 0, "h": 0, "text": "Ditt namn"},
-    {"id": -1, "parent_id": 0, "role": 5, "role_name": "textbox", "x": 212, "y": 156, "w": 205, "h": 40, "text": ""},
-    {"id": 6, "parent_id": 0, "role": 1, "role_name": "text", "x": 427, "y": 156, "w": 0, "h": 0, "text": "Kod, om någon väntar"},
-    {"id": -2, "parent_id": 0, "role": 5, "role_name": "textbox", "x": 427, "y": 156, "w": 205, "h": 40, "text": ""},
-    {"id": -3, "parent_id": 0, "role": 4, "role_name": "button", "x": 212, "y": 206, "w": 420, "h": 46, "text": "Spela"},
-    {"id": -4, "parent_id": 0, "role": 4, "role_name": "button", "x": 212, "y": 262, "w": 420, "h": 40, "text": "Spela med andra"}
+    {"id": 1, "parent_id": 0, "role": 2, "role_name": "heading", "x": 334.395, "y": 148.2, "w": 175.21, "h": 67.5, "text": "Kullen"},
+    {"id": 2, "parent_id": 0, "role": 1, "role_name": "text", "x": 350.225, "y": 256.7, "w": 143.55, "h": 18.75, "text": "Världen växer fram"},
+    {"id": 3, "parent_id": 0, "role": 22, "role_name": "progress", "x": 292, "y": 237.7, "w": 260, "h": 3, "text": "Världen växer fram: 100 procent"}
   ]
 }
