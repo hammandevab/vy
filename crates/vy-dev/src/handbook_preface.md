@@ -47,6 +47,14 @@ där. Det den sparar finns kvar i den webbläsaren. Där handboken säger `vy-de
 render` eller `vy-dev publish` gör `vy_build` och `vy_publish` det. Del 1, "Bygg med en
 assistent genom vyber.se".
 
+**Ska det bli ett spel** börjar du inte från en tom sida: `vy_new_page` med `game: true` ger ett helt litet 3D-spel att
+ändra i, med en figur som går, rusar, hoppar, rullar undan, parerar och hugger, vakter som varnar innan de slår, sparning,
+ljud, handkontroll och telefon. Svaret säger vad varje fil är, och `read` ger texten i dem du vill ändra. `vy_build` med
+`from: "game:<namn>"` tar bara det du har ändrat, och sedan `from: "<förra jobbet>"`: figurerna och bilderna behöver
+aldrig gå genom chatten. Reglerna ligger i `src/rules.rs` och `src/rules/`, och delarna 11 till 13 handlar om spel. Ska
+flera spela i samma rum, eller blir spelet större än 8 MB, behöver det ett eget repo och en egen värd: `mall-spel/` i
+Vy:s repo är samma spel som projekt.
+
 **Reglerna som inte går att runda:**
 
 - Determinism. Samma modul, samma inmatning och samma fönster ska ge samma bild, byte för byte.

@@ -675,8 +675,8 @@ Vill ägaren ändå ha `mcp.vyber.se` är det en domän och ett byte av adress, 
 | Verktyg | Gör | Läser bara |
 | --- | --- | --- |
 | `vy_handbook` | handboken, en del i taget (hela är 150 000 tecken, claude.ai:s tak för ett svar) och innehållsförteckningen | ja |
-| `vy_new_page` | mallens filer (`src/lib.rs`, `manifest.json`) för ett namn | ja |
-| `vy_build` | bygger filerna (steg 2), väntar högst 200 s (claude.ai väntar 240 s på ett verktyg) och svarar med felen, ABI-kontrollen, storleken, budgeten och förhandsbilden som bild | nej |
+| `vy_new_page` | mallens filer (`src/lib.rs`, `manifest.json`) för ett namn; med `game` spelmallens (`crates/vy-serve/src/mcp/game.rs`): en lista med vad varje fil är, och med `read` texten i några av dem | ja |
+| `vy_build` | bygger filerna (steg 2), väntar högst 200 s (claude.ai väntar 240 s på ett verktyg) och svarar med felen, ABI-kontrollen, storleken, budgeten och förhandsbilden som bild. Med `from` (ett av kontots jobb, eller `game:<namn>`) skickas bara det ändrade; `null` tar bort en fil | nej |
 | `vy_preview` | en annan storlek, fler frames eller andra capabilities för ett byggt jobb, som bild | ja |
 | `vy_publish` | publicerar ett byggt jobb som en sida och svarar med adressen | nej |
 | `vy_pages` | kontots värd och sidor med adresser | ja |

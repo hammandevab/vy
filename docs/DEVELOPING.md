@@ -295,8 +295,8 @@ ett lösenord till Vy-ID i webbläsaren.
 | Verktyg | Gör | Ändrar något |
 | --- | --- | --- |
 | `vy_handbook` | handboken, en del i taget | nej |
-| `vy_new_page` | mallens filer, `src/lib.rs` och `manifest.json` | nej |
-| `vy_build` | bygger filerna på sajten och väntar på bygget: kompilatorns utdata, ABI-kontrollen, utkastet och bildrutorna mot 8 ms, och en bild av sidan | nej, men ett bygge räknas |
+| `vy_new_page` | mallens filer, `src/lib.rs` och `manifest.json`; med `game` ett helt litet 3D-spel i stället | nej |
+| `vy_build` | bygger filerna på sajten (med `from` bara de ändrade, resten ur ett tidigare bygge eller spelmallen) och väntar på bygget: kompilatorns utdata, ABI-kontrollen, utkastet och bildrutorna mot 8 ms, och en bild av sidan | nej, men ett bygge räknas |
 | `vy_preview` | ett bygge igen: väntar på det, eller ritar det i en annan storlek | nej |
 | `vy_publish` | publicerar ett bygge som en sida på din adress | ja |
 | `vy_pages` | din adress och dina sidor | nej |

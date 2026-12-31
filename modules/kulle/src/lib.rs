@@ -62,6 +62,9 @@ use world::{on, World};
 /// The name the page has in its address, which is its crate's: its rooms and
 /// what it keeps lie under it.
 pub(crate) const PAGE: &str = env!("CARGO_PKG_NAME");
+/// Whether the server it lies on has its room and its accounts. Without them
+/// one plays alone, and what is kept is kept on the computer.
+pub(crate) const ROOMS: bool = true;
 
 /// The images and files, in the manifest's order (SPEC-4.5.1).
 pub(crate) const SPARK: ResourceId = ResourceId(1);
@@ -342,7 +345,9 @@ impl Page {
     /// The player wants it kept under their Vy-ID as well. The client may ask
     /// who they are, so it is only done after a press.
     pub(crate) fn shelves(&mut self) {
-        self.shelf.begins(&SAVES);
+        if ROOMS {
+            self.shelf.begins(&SAVES);
+        }
     }
 
     pub(crate) fn is_shelved(&self) -> bool {
@@ -526,9 +531,9 @@ impl Page {
                 let seed = (1000.0 * self.now) as u64;
                 self.table.alone(seed, name.as_bytes());
             }
+            // `seat` says why when it is no.
             Some(code) => {
-                if self.table.joins(code, name.as_bytes()).is_err() {
-                    // `seat` says why.
+                if !ROOMS || self.table.joins(code, name.as_bytes()).is_err() {
                     return;
                 }
             }
@@ -650,7 +655,7 @@ impl App for Page {
         }
         // One who has kept their game under Vy-ID before finds it here again,
         // without being asked anything.
-        if page.shelf.has_been(&SAVES) {
+        if ROOMS && page.shelf.has_been(&SAVES) {
             page.shelf.begins(&SAVES);
         }
         Ok(page)

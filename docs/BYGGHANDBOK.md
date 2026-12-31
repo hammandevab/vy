@@ -47,6 +47,14 @@ där. Det den sparar finns kvar i den webbläsaren. Där handboken säger `vy-de
 render` eller `vy-dev publish` gör `vy_build` och `vy_publish` det. Del 1, "Bygg med en
 assistent genom vyber.se".
 
+**Ska det bli ett spel** börjar du inte från en tom sida: `vy_new_page` med `game: true` ger ett helt litet 3D-spel att
+ändra i, med en figur som går, rusar, hoppar, rullar undan, parerar och hugger, vakter som varnar innan de slår, sparning,
+ljud, handkontroll och telefon. Svaret säger vad varje fil är, och `read` ger texten i dem du vill ändra. `vy_build` med
+`from: "game:<namn>"` tar bara det du har ändrat, och sedan `from: "<förra jobbet>"`: figurerna och bilderna behöver
+aldrig gå genom chatten. Reglerna ligger i `src/rules.rs` och `src/rules/`, och delarna 11 till 13 handlar om spel. Ska
+flera spela i samma rum, eller blir spelet större än 8 MB, behöver det ett eget repo och en egen värd: `mall-spel/` i
+Vy:s repo är samma spel som projekt.
+
 **Reglerna som inte går att runda:**
 
 - Determinism. Samma modul, samma inmatning och samma fönster ska ge samma bild, byte för byte.
@@ -425,8 +433,8 @@ ett lösenord till Vy-ID i webbläsaren.
 | Verktyg | Gör | Ändrar något |
 | --- | --- | --- |
 | `vy_handbook` | handboken, en del i taget | nej |
-| `vy_new_page` | mallens filer, `src/lib.rs` och `manifest.json` | nej |
-| `vy_build` | bygger filerna på sajten och väntar på bygget: kompilatorns utdata, ABI-kontrollen, utkastet och bildrutorna mot 8 ms, och en bild av sidan | nej, men ett bygge räknas |
+| `vy_new_page` | mallens filer, `src/lib.rs` och `manifest.json`; med `game` ett helt litet 3D-spel i stället | nej |
+| `vy_build` | bygger filerna på sajten (med `from` bara de ändrade, resten ur ett tidigare bygge eller spelmallen) och väntar på bygget: kompilatorns utdata, ABI-kontrollen, utkastet och bildrutorna mot 8 ms, och en bild av sidan | nej, men ett bygge räknas |
 | `vy_preview` | ett bygge igen: väntar på det, eller ritar det i en annan storlek | nej |
 | `vy_publish` | publicerar ett bygge som en sida på din adress | ja |
 | `vy_pages` | din adress och dina sidor | nej |

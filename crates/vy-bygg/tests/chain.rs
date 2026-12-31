@@ -430,6 +430,27 @@ fn a_page_goes_from_a_chat_through_the_connector_and_is_published() {
         .is_some());
     assert_eq!(package.manifest.name, "Min sida");
 
+    // And the game template, with one word of it changed: built for real,
+    // within the budget, and with a picture.
+    let read = serde_json::json!({"name": "natten", "game": true, "read": ["src/words.rs"]});
+    let read = tool("vy_new_page", read);
+    let files: serde_json::Value =
+        serde_json::from_str(read["content"][0]["text"].as_str().unwrap()).unwrap();
+    let words = files["files"]["src/words.rs"].as_str().unwrap();
+    let words = words.replace("Fyren brinner", "Det är ljust igen");
+    let built = tool(
+        "vy_build",
+        serde_json::json!({
+            "from": "game:natten",
+            "files": {"src/words.rs": words},
+            "preview": {"size": "480x300", "frames": 120},
+        }),
+    );
+    let text = built["content"][0]["text"].as_str().unwrap();
+    assert_eq!(built["isError"], false, "{text}");
+    assert_eq!(built["content"][1]["type"], "image", "{text}");
+    println!("{text}");
+
     server.stop();
     service.stop();
     let _ = std::fs::remove_dir_all(dir);

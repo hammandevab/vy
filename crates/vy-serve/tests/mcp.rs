@@ -902,6 +902,118 @@ fn an_assistant_is_connected_with_a_code_and_calls_the_tools() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A whole game is begun, changed and published from a chat that never sees
+/// its figures: what is not sent comes from the template or from the job
+/// before, and a job is its own account's.
+#[test]
+fn a_game_is_begun_and_changed_with_only_what_is_changed() {
+    let (bygg, builds) = fake();
+    let (server, dir) = site("game", Some(bygg), &[]);
+    let (ada, bo) = (account(&server, "ada"), account(&server, "bodil"));
+    let ((ada, _), (bo, _)) = (connect(&server, &ada), connect(&server, &bo));
+    let ask = |who: &str, name: &str, args: serde_json::Value| tool(&server, who, name, args);
+    let file = |v: &serde_json::Value| -> serde_json::Value {
+        serde_json::from_str(&first_text(v)).unwrap()
+    };
+
+    let new = file(&ask(
+        &ada,
+        "vy_new_page",
+        serde_json::json!({"name": "natten", "game": true}),
+    ));
+    let listed = new["files"].as_object().unwrap();
+    assert!(listed.len() > 15 && listed.contains_key("res/hjalte.vyt"));
+    assert!(new.to_string().len() < 8_000, "{}", new.to_string().len());
+    let read = file(&ask(
+        &ada,
+        "vy_new_page",
+        serde_json::json!({"name": "natten", "game": true, "read": ["src/words.rs", "manifest.json"]}),
+    ));
+    let words = read["files"]["src/words.rs"].as_str().unwrap();
+    assert!(words.contains("TITLE: &str = \"Natten\""));
+    let all: Vec<_> = listed.keys().filter(|p| p.starts_with("src/")).collect();
+    for wrong in [
+        serde_json::json!(["res/hjalte.vyt"]),
+        serde_json::json!(["../x"]),
+        serde_json::json!(all),
+    ] {
+        let args = serde_json::json!({"name": "natten", "game": true, "read": wrong});
+        assert_eq!(ask(&ada, "vy_new_page", args)["isError"], true);
+    }
+
+    let words = words.replace("Fyren brinner", "Det är ljust igen");
+    let built = ask(
+        &ada,
+        "vy_build",
+        serde_json::json!({"from": "game:natten", "files": {"src/words.rs": words}}),
+    );
+    assert_eq!(built["isError"], false, "{built}");
+    let job = |v: &serde_json::Value| first_text(v).lines().next().unwrap()[5..].to_string();
+    let first = job(&built);
+    // And on from that one: a file more, and one that is left out again.
+    let built = ask(
+        &ada,
+        "vy_build",
+        serde_json::json!({"from": first, "files": {"src/mer.rs": "// mer\n"}}),
+    );
+    let second = job(&built);
+    let built = ask(
+        &ada,
+        "vy_build",
+        serde_json::json!({"from": second, "files": {"src/mer.rs": null}}),
+    );
+    assert_eq!(built["isError"], false, "{built}");
+    let last = job(&built);
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+
+    for (who, from, files) in [
+        // Another's job is no job, nor is one there never was.
+        (&bo, last.clone(), serde_json::json!({})),
+        (&ada, "0".repeat(32), serde_json::json!({})),
+        (&ada, "game:../x".into(), serde_json::json!({})),
+        (&ada, "game:".into(), serde_json::json!({})),
+        // What is not there cannot be left out, and what is needed must stay.
+        (&ada, last.clone(), serde_json::json!({"src/mer.rs": null})),
+        (
+            &ada,
+            last.clone(),
+            serde_json::json!({"res/vakt.vyt": null}),
+        ),
+        (
+            &ada,
+            last.clone(),
+            serde_json::json!({"Cargo.toml": "[package]"}),
+        ),
+        (&ada, last.clone(), serde_json::json!("src/lib.rs")),
+    ] {
+        let args = serde_json::json!({"from": from, "files": files});
+        let r = ask(who, "vy_build", args);
+        assert_eq!(r["isError"], true, "{from}: {r}");
+    }
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+
+    let out = ask(
+        &ada,
+        "vy_publish",
+        serde_json::json!({"job": last, "page": "natten"}),
+    );
+    assert_eq!(out["isError"], false, "{out}");
+    let served = server.site().reply(&vy_serve::RequestInfo {
+        method: "GET".into(),
+        url: "/natten".into(),
+        accept: Some(MEDIA_PACKAGE.into()),
+        if_none_match: None,
+        host: Some(format!("ada.{ZONE}")),
+        body: Vec::new(),
+        from: None,
+    });
+    let package = Package::unpack(&served.body).unwrap();
+    assert_eq!(package.manifest.name, "Natten");
+    assert_eq!(package.manifest.resources.len(), 5);
+    drop(server);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// What an assistant's token reaches, and what it does not: its own
 /// account's jobs and pages at the connector, and nothing under the site's
 /// other paths; and the code, which is good once.
