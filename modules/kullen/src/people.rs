@@ -26,7 +26,7 @@ use crate::world::on;
 /// The blows of a guard: the clip, and where in it it begins, bites and ends.
 /// The first is over its head, and may be parried; the other goes all round.
 const GUARD_BLOWS: [(&str, [f32; 3]); 2] =
-    [("Hugg", [0.0, 1.12, 2.1]), ("Hugg2", [0.0, 0.74, 1.7])];
+    [("Hugg", [0.0, 1.17, 2.2]), ("Hugg2", [0.0, 0.79, 1.75])];
 
 /// How far from the eye a guard is drawn in its simpler shape, and how far
 /// from the one who plays it is posed every other frame.
