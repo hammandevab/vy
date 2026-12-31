@@ -450,7 +450,7 @@ spelas.
 
 - **Inget lås utan tryck.** Kärnans regel (SPEC-E.2.1) ger `E_GESTURE` utan ett tryck inom 1 s och
   efter det senaste släppet med `b` 1 eller 2. Huvudtråden prövar samma sak med de tryck den själv
-  har lämnat, och att fliken visas och dokumentet har fokus, innan den ber webbläsaren (SPEC-E.2.7).
+  har lämnat (ett tryck räknas tills sidan har svarat på det och på ett släpp inom samma sekund), och att fliken visas och dokumentet har fokus, innan den ber webbläsaren (SPEC-E.2.7).
   Webbläsaren kräver dessutom sin egen gest. Allt som vägras ger `b = 3`.
 - **Användaren kommer alltid ut.** Escape är webbläsarens och släpper låset; tangenten, dess
   upprepningar och dess släpp når aldrig sidan: `viewer.mjs` håller dem som `vy-shell` håller dem
