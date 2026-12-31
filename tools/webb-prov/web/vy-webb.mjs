@@ -1399,6 +1399,17 @@ export function keysToKeep({ whole, locked }) {
   return locked ? ['Escape', ...CHORDS] : ['Escape'];
 }
 
+/**
+ * Whether the web view goes to the whole screen as the user's own press locks
+ * the mouse (SPEC-7.2.15): there, and nowhere else, a browser that lends its
+ * keys gives Ctrl+W to the game instead of closing it. Not for a page of
+ * somebody's account, nor for one who has just left the whole screen, nor
+ * where the browser keeps its keys: then it would change nothing.
+ */
+export function wholeWithLock({ may, lends, whole, own, left }) {
+  return may && lends && own && !whole && !left;
+}
+
 /** How far a finger goes from where it was laid to the end of the drawn stick, in CSS pixels. */
 export const STICK_REACH = 52;
 /** A finger laid on a button turns the view only once it has gone so far. */

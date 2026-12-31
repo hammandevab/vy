@@ -7,7 +7,7 @@
 
 import {
   PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, padParts, signSize, touchPad, finePixels, ARMED_MS, STICK_REACH,
-  idRules, FINGER_AWAY, YES_AFTER_MS, chordOf, keysToKeep,
+  idRules, FINGER_AWAY, YES_AFTER_MS, chordOf, keysToKeep, wholeWithLock,
 } from '../web/vy-webb.mjs';
 
 const tests = [];
@@ -376,6 +376,16 @@ test('SPEC-7.2.15: Escape is the web view\'s on the whole screen alone, and neve
   const all = keysToKeep({ whole: true, locked: true });
   assert(all.includes('Escape') && all.includes('KeyW'), `under the lock: ${all}`);
   assert(!all.some((k) => /Tab|Meta|OS|Alt|F\d/.test(k)), `the system's own ways stay: ${all}`);
+});
+
+test('SPEC-7.2.15: a game of the site\'s takes the whole screen with the mouse, where that gives it Ctrl+W', () => {
+  const chrome = { may: true, lends: true, whole: false, own: true, left: false };
+  same(wholeWithLock(chrome), true, 'in a window, in a browser that lends its keys');
+  same(wholeWithLock({ ...chrome, whole: true }), false, 'there already');
+  same(wholeWithLock({ ...chrome, left: true }), false, 'the user has left it');
+  same(wholeWithLock({ ...chrome, lends: false }), false, 'a browser that keeps its keys');
+  same(wholeWithLock({ ...chrome, may: false }), false, 'a browser with no whole screen for a page');
+  same(wholeWithLock({ ...chrome, own: false }), false, 'a page of somebody\'s account');
 });
 
 for (const { title, fn } of tests) {

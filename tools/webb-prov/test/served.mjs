@@ -507,6 +507,9 @@ export async function servedViewer({ send, evaluate }) {
     // The page's name is 80 wide letters, the most a manifest has (SPEC-8.1.1),
     // so that the row's words about the lock are tried against it.
     await open('/webb/las');
+    // These look at the row above a page in its window (SPEC-7.2.15 has its own test below).
+    await evaluate("localStorage.setItem('vy-window', '1')");
+    await open('/webb/las');
     const lockState = () => evaluate(`(() => {
       const c = document.getElementById('vy');
       const b = document.getElementById('vy-sound');
@@ -742,6 +745,24 @@ export async function servedViewer({ send, evaluate }) {
     await sleep(500);
     const wide5 = await screenNow();
     check(!wide5.full && wide5.said === '' && wide5.bar === 'flex' && !wide5.corner, `and back: the row ${wide5.bar}, the corner ${wide5.corner}`);
+
+    // A game of the site's goes there by itself with the mouse, so that
+    // Ctrl+W is the game's (SPEC-7.2.15), and not once the user has left it.
+    const locksIn = async () => {
+      await open('/webb/las');
+      await key('KeyA', 'a', 65, 'rawKeyDown');
+      await key('KeyA', 'a', 65, 'keyUp');
+      await sleep(900);
+      return screenNow();
+    };
+    const stays = await locksIn();
+    check(stays.locked && !stays.full, `a user who has left the whole screen plays in the window: locked ${stays.locked}, whole ${stays.full}`);
+    await evaluate("localStorage.removeItem('vy-window')");
+    const goes = await locksIn();
+    check(goes.locked && goes.full, `and else the game takes it with the mouse: locked ${goes.locked}, whole ${goes.full}`);
+    await evaluate('document.fullscreenElement && document.exitFullscreen()');
+    await sleep(500);
+    check(await evaluate("localStorage.getItem('vy-window')") === '1', 'leaving it is remembered');
 
     // ---- W3: the 3D layer with WebGL 2 ------------------------------------------------
     const w3 = Date.now();
