@@ -13,9 +13,10 @@ crate-type = ["cdylib"]
 # The dearest frame there can be, for `tools/crowd_fuel.sh`: see `src/crowd.rs`.
 crowd = []
 # What each part of a frame costs, in fuel, in the same tool's list.
-spans = ["vy-sdk/spans"]
+spans = ["vy-sdk/spans", "vy-place/spans"]
 
 [dependencies]
+vy-place = { path = "../../crates/vy-place" }
 vy-sdk = { path = "../../crates/vy-sdk" }
 # The game itself, begun from the one `vy-dev new --game` writes: `rules::` in the page.
 rules = { package = "kullen-rules", path = "rules" }

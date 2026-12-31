@@ -7,7 +7,7 @@ Granskad gren: **kullen-2** (d7321818), mot `main`. Granskaren slog ihop grenarn
 
 **Vad ändrades.** Hjälten slår, går, rullar och faller med rörelser som projektet gjort självt, och är högerhänt på skärmen. Träden sparas som grenar och kvistar
 och växer fram i sidan (filerna för träd gick från 3,4 till 0,4 MB), kronorna släpper igenom ljus, molnen driver och träden byter form utan hopp. SDK:n får
-`place` (en plats ur filer), `place::sky`, `place::thrift` och ett läge för klipp i reglernas egen tid. `vy-dev import` ger varje del av en figur bara sina egna leder.
+`thrift` och ett läge för klipp i reglernas egen tid. `vy-dev import` ger varje del av en figur bara sina egna leder.
 
 **Spec-id som berörs.** SPEC-5.3.3 (budgeten, läst mot). ABI:t är orört.
 
@@ -20,7 +20,9 @@ och växer fram i sidan (filerna för träd gick från 3,4 till 0,4 MB), kronorn
 3. *Litet:* bränslevakten räknar med uppmätta kostnader (`TRIANGLE`, `JOINT`, `POSE` i `thrift.rs`). Ändras klientens priser måste de mätas om. `crowd_fuel.sh` säger
    till, men körs för hand. *Lägg den i byggserverns prov när den är snabb nog.*
 4. *Litet:* sidans filer är 14,8 MB. Första besöket hämtar 12 MB packat.
-5. *Litet:* titeln kommer vid bildruta 215 i stället för 190, för träden byggs i sidan. Omkring en halv sekund på en vanlig dator.
+5. *Rättat här:* SDK:n gick över SPEC-12.3.1 (404 800 tokens av 400 000). Platserna är nu en egen crate, `vy-place`, som bara använder det SDK:n visar utåt; priserna
+   för en bildruta (`thrift`) är kvar i SDK:n. Kvar till taket: omkring 12 000.
+6. *Litet:* titeln kommer vid bildruta 215 i stället för 190, för träden byggs i sidan. Omkring en halv sekund på en vanlig dator.
 
 **Bevis.** SDK:ns prov (246), Kullens regler (11), clippy och 469 av 469 spec-id är gröna. `crowd_fuel.sh`: 7,08 av 7,30, hälften under 6,42. Provfallen: högst 5,59.
 Ensam i nya motorn är striden och titeln sedda, och båda guldbilderna innan de byttes.

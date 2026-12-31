@@ -22,9 +22,9 @@ use crate::{
     CLIFF, EARTH, GRASS, HEAVEN, LOW_FILE, MARK_FILE, PLANTS, PLANTS_FILE, ROCKS_FILE, SAND,
     SHALLOWS, SKY_FILE, STONES_FILE, WOOD_FILE,
 };
-use vy_sdk::place::sky::{Light, Sky};
-use vy_sdk::place::thrift::{self, Thrift, INSTANCE, THING};
-use vy_sdk::place::{Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
+use vy_place::sky::{Light, Sky};
+use vy_place::thrift::{self, Thrift, INSTANCE, THING};
+use vy_place::{Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 
 /// The sea in rings from the shore out: how far out each goes, metres, and
 /// the water's colour there.
@@ -981,7 +981,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vy_sdk::place::SQUARE;
+    use vy_place::SQUARE;
 
     /// The files `smide/` writes are what this page reads: as many sorts and
     /// forms as it counts with, and each model whole.

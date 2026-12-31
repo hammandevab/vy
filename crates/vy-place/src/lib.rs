@@ -8,21 +8,28 @@
 //! for far off from the same numbers, so that the two stand in the same place
 //! and one can go over into the other a few twigs at a time.
 
+#![no_std]
+#![deny(missing_docs)]
+
+extern crate alloc;
+#[cfg(test)]
+extern crate std;
+
 use alloc::vec::Vec;
 
 mod meadow;
 pub mod sky;
-pub mod thrift;
 mod whole;
 
 pub use meadow::{Bed, Meadow, SQUARE};
 pub use vy_rules::place::Ground;
+pub use vy_sdk::thrift;
 pub use whole::{Place, FILES};
 
-use crate::error::VyError;
-use crate::m3::{self, ModelId, RawModel};
-use crate::math::{cos, exp, sin, sqrt};
-use crate::space::{add, cross, dot, scale, sub, unit, TAU, V3};
+use vy_sdk::error::VyError;
+use vy_sdk::m3::{self, ModelId, RawModel};
+use vy_sdk::math::{cos, exp, sin, sqrt};
+use vy_sdk::space::{add, cross, dot, scale, sub, unit, TAU, V3};
 
 /// The ball round a model: its middle, and how far from it any corner is.
 pub type Ball = (V3, f32);
@@ -529,7 +536,7 @@ impl Forms {
         self.built == MODELS
     }
 
-    /// The ball round it, for [`crate::sight::moved`].
+    /// The ball round it, for [`vy_sdk::sight::moved`].
     pub fn ball(&self) -> Ball {
         self.ball
     }

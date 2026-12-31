@@ -6,13 +6,13 @@
 use alloc::vec::Vec;
 
 use super::{Opening, Pack};
-use crate::error::VyError;
-use crate::frame::Frame;
-use crate::m3::{self, Air, Glass, Look, Mesh, Model, ModelId, Scene, Shade};
-use crate::math::{cos, sin};
-use crate::prelude::ResourceId;
-use crate::shapes::grid;
-use crate::space::{place, unit, M34, TAU, V3};
+use vy_sdk::error::VyError;
+use vy_sdk::frame::Frame;
+use vy_sdk::m3::{self, Air, Glass, Look, Mesh, Model, ModelId, Scene, Shade};
+use vy_sdk::math::{cos, sin};
+use vy_sdk::prelude::ResourceId;
+use vy_sdk::shapes::grid;
+use vy_sdk::space::{place, unit, M34, TAU, V3};
 
 /// The light of a place, counted from its sky: what the sun, the sky, the
 /// ground and the haze give, and how all of it is shown.
@@ -91,7 +91,7 @@ impl Light {
         })
     }
 
-    /// The scene in this light, seen through `view` ([`crate::space::look`])
+    /// The scene in this light, seen through `view` ([`vy_sdk::space::look`])
     /// in a window of `size` logical pixels, `focal` as in [`Scene`]. The
     /// sharp shadows are about `middle`.
     pub fn scene(&self, view: M34, focal: f32, size: (f32, f32), middle: V3) -> Scene {
@@ -237,7 +237,7 @@ fn heap(k: usize) -> Model {
 fn face(d: V3) -> Model {
     let mut m = Model::new();
     let side = unit([d[2], 0.0, -d[0]]);
-    let up = crate::space::cross(d, side);
+    let up = vy_sdk::space::cross(d, side);
     for wide in [11.0, 90.0] {
         grid(&mut m, 1, 1, |u, v| {
             let (x, y) = (wide * (2.0 * u - 1.0), wide * (2.0 * v - 1.0));

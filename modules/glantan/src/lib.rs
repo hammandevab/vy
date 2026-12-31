@@ -2,7 +2,7 @@
 //!
 //! Nothing of the place is written here. It is made from a recipe of one page
 //! (`recept/glantan.toml` in the vy2 repository) and drawn by
-//! [`vy_sdk::place::Place`]: the ground, the sky, the trees, what grows and
+//! [`vy_place::Place`]: the ground, the sky, the trees, what grows and
 //! the water. What is here is the one who walks in it, the eye behind him and
 //! the words on the screen. Copy it for a place of your own.
 #![no_std]
@@ -12,6 +12,7 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::{format, vec};
 
+use vy_place::Place;
 use vy_sdk::acts::{key, trigger, Act, Acts, Words};
 use vy_sdk::event::{button, lock, pad};
 use vy_sdk::fight::{self, Arms, Fighter};
@@ -22,7 +23,6 @@ use vy_sdk::load::ALL;
 use vy_sdk::m3::{Grade, Matter, Scene, Shade};
 use vy_sdk::math::{cos, sin, sqrt};
 use vy_sdk::moves::{Clips, Moves, Stands, Steps};
-use vy_sdk::place::Place;
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{look, V3};

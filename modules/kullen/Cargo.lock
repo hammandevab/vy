@@ -7,6 +7,7 @@ name = "kullen"
 version = "0.1.0"
 dependencies = [
  "kullen-rules",
+ "vy-place",
  "vy-sdk",
 ]
 
@@ -28,6 +29,14 @@ dependencies = [
 [[package]]
 name = "vy-abi"
 version = "0.9.0"
+
+[[package]]
+name = "vy-place"
+version = "0.9.0"
+dependencies = [
+ "vy-rules",
+ "vy-sdk",
+]
 
 [[package]]
 name = "vy-rules"
