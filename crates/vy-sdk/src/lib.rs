@@ -34,6 +34,7 @@ pub mod figure;
 pub mod follow;
 pub mod frame;
 pub mod gait;
+pub mod hud;
 pub mod id;
 pub mod keep;
 pub mod limb;
