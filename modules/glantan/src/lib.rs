@@ -138,7 +138,8 @@ impl Page {
             body: Walker::new(ground.start()),
             fight,
         });
-        Ok(true)
+        // To make him is a frame's work: the next is the first with him.
+        Ok(false)
     }
 
     /// He goes the way that is asked for, in even steps however often a
