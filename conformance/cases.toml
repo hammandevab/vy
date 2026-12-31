@@ -9539,6 +9539,10 @@ resources = [
   {path = "modules/kullen/res/himmel-moln-2.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/himmel.bin"},
   {path = "modules/kullen/res/sand-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/glodvakt-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
 ]
 
 [[case]]
@@ -9600,6 +9604,10 @@ resources = [
   {path = "modules/kullen/res/himmel-moln-2.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/himmel.bin"},
   {path = "modules/kullen/res/sand-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/glodvakt-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
 ]
 events = [
   {kind = "pointer_down", x = 238, y = 441, after_frames = 190},
