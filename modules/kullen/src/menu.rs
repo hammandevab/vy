@@ -702,19 +702,20 @@ impl Page {
             words::TO_FIRE.into()
         };
         let mid = 0.5 * w;
-        // Beside the life where the window is narrow.
-        let mut y = if small { 52.0 } else { 16.0 };
+        // Under what a client writes over the page on the whole screen
+        // (SPEC-7.2.15), and under the life where the window is narrow.
+        let mut y = if small { 74.0 } else { 34.0 };
         if rules.lit == 0 && rules.left() > 0 && !self.lies() {
-            // One sign for each: those who are left burn.
-            let first = mid - 13.0 * (GUARDS as f32 - 1.0);
+            // Those who are left, under one's own life: a sign for each, and
+            // those who still stand burn.
+            let (x, y) = (r.x + 6.0, r.bottom() + 17.0);
             for k in 0..GUARDS {
-                let at = (first + 26.0 * k as f32, y + 11.0);
                 let left = k < rules.left();
-                lozenge(f, at, 7.0, if left { GOLD } else { EMPTY }, left)?;
+                let ink = if left { GOLD } else { EMPTY };
+                lozenge(f, (x + 20.0 * k as f32, y), 5.5, ink, left)?;
             }
-            let all = Rect::new(first - 9.0, y, 26.0 * GUARDS as f32, 22.0);
+            let all = Rect::new(r.x, y - 8.0, 20.0 * GUARDS as f32, 16.0);
             f.sem.node(Role::Text, all, &line)?;
-            y += 28.0;
         } else if !line.is_empty() {
             y += hud::band(f, (mid, self.plate_wide()), y, self.menu.small, &line)? + 6.0;
         }
