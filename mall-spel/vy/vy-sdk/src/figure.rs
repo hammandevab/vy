@@ -46,9 +46,9 @@ pub struct Body<'a> {
 
 impl<'a> Body<'a> {
     /// About how much fuel it costs to draw it once: its triangles and its
-    /// joints, as [`crate::place::thrift`] counts them.
+    /// joints, as [`crate::thrift`] counts them.
     pub fn fuel(&self) -> f32 {
-        use crate::place::thrift::{JOINT, THING, TRIANGLE};
+        use crate::thrift::{JOINT, THING, TRIANGLE};
         let part = |p: &Part<'_>| {
             let turns = p.model.get(4..8).and_then(|b| b.first_chunk::<4>());
             let turns = turns.map_or(0, |b| u32::from_le_bytes(*b));
@@ -174,7 +174,7 @@ pub struct Figure<'a> {
 impl<'a> Figure<'a> {
     /// About how much fuel it costs to pose it and draw it, once.
     pub fn fuel(&self) -> f32 {
-        crate::place::thrift::POSE + self.body.fuel()
+        crate::thrift::POSE + self.body.fuel()
     }
 
     /// Reads an asset `vy-dev import` made, whose painted image is `image`:
