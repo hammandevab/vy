@@ -454,7 +454,8 @@ aldrig i adressen och aldrig i loggen.
 | `POST /_vy/bygg/job/<id>/publish` | `{"page": "<sida>"}` | sidans `vy://`-adress; `409` när kontots nyckel är dess egen eller bygget inte höll |
 
 Ett jobb tillhör kontot bakom nyckeln och ingen annan (ett annat kontos nyckel får `404`); resultatet
-glöms 30 minuter efter att det är klart. Utan `VY_BYGG_URL`, eller utan användares sidor
+glöms 30 minuter efter att det är klart. Att sidan har byggts, vad den heter, kontot och tiden står kvar i sajtens register
+(`docs/registret/README.md`), som bara sajtens ägare ser; `/bygg` säger det till den som bygger. Utan `VY_BYGG_URL`, eller utan användares sidor
 (`VY_SIDOR_ZONE`), svarar allt under `/_vy/bygg/` 404.
 
 Mellan `vy-serve` och `vy-bygg` (bara på det privata nätet): `GET /hello`, `GET /health` och

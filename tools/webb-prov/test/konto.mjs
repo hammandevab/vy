@@ -377,6 +377,10 @@ try {
   await open(`http://${hostA}/alla`);
   s = await until((x) => x.state === 'alla');
   check(s.h1 === 'Alla sidor och spel' && s.text.includes('bo_ek, utlagd här') && s.text.includes('sajtens egen'), `/alla: "${s.said}"`);
+  await evaluate("document.querySelector('input[name=adress]').value = 'spel.example/natt'");
+  await press('Lägg till');
+  s = await until((x) => x.said.includes('ingen adress'));
+  check(s.said.includes('https://'), `what is no address is told so: "${s.said}"`);
   await evaluate("document.querySelector('input[name=adress]').value = 'https://spel.example/webb/natt Natten'");
   await press('Lägg till');
   s = await until((x) => x.text.includes('Natten') && x.buttons.includes('Stryk'));

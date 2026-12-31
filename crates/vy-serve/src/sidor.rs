@@ -493,8 +493,14 @@ impl Sidor {
         let there: Vec<_> = inner
             .accounts
             .iter()
+            .filter(|(_, a)| !a.deleted)
             .map(|(uid, a)| (*uid, a.name.clone()))
             .collect();
+        // With no accounts at all it is rather the disk that fails.
+        if !inner.accounts.is_empty() {
+            let labels = there.iter().map(|(_, name)| label_of(name)).collect();
+            self.registret.accounts(&labels);
+        }
         *self.inner() = Some(inner);
         let _ = self.zone.set(zone);
         // What was published before there was a register.
@@ -510,7 +516,8 @@ impl Sidor {
                 self.registret.saw(How::Published, &at, said, false, p.when);
                 there.push(at);
             }
-            self.registret.only(&label, &there, now_s());
+            let of = format!("~{label}/");
+            self.registret.only(How::Published, &of, &there, now_s());
         }
         Ok(count)
     }
@@ -769,6 +776,7 @@ impl Sidor {
             let gone: Vec<[u8; 32]> = account.tokens.drain(..).map(|t| t.hash).collect();
             account.key = None;
             account.deleted = true;
+            let label = label_of(&account.name);
             account.assistants.clear();
             let _ = write_account(&dir, &uid, account);
             let _ = std::fs::remove_file(account_dir(&dir, &uid).join("assistants"));
@@ -777,11 +785,13 @@ impl Sidor {
                 inner.by_token.remove(&h);
             }
             inner.unindex_assistants(&uid);
+            drop(guard);
+            self.registret.forgets(&label);
             return;
         }
+        let mut forgets = None;
         if let Some(account) = inner.accounts.remove(&uid) {
-            // What the register says of it goes with it.
-            self.registret.forgets(&label_of(&account.name));
+            forgets = Some(label_of(&account.name));
             inner.by_label.remove(&label_of(&account.name));
             for t in &account.tokens {
                 inner.by_token.remove(&t.hash);
@@ -792,6 +802,10 @@ impl Sidor {
         let gone = account_dir(&inner.dir, &uid);
         let _ = std::fs::remove_dir_all(&gone);
         drop(guard);
+        // What the register says of it goes with it.
+        if let Some(label) = forgets {
+            self.registret.forgets(&label);
+        }
         self.cache().forget_under(&gone);
     }
 
@@ -1804,8 +1818,11 @@ impl Sidor {
         }
         inner.bytes = zone_bytes - old.min(zone_bytes) + new;
         drop(guard);
-        let at = format!("~{}/{page}", label_of(&who.name));
+        let label = label_of(&who.name);
+        let at = format!("~{label}/{page}");
         let said = (index.name.as_str(), who.name.as_str());
+        let built = crate::registret::built_at(&label, &index.name);
+        self.registret.becomes(&built, &at);
         self.registret
             .saw(How::Published, &at, said, true, now / 1000);
         if let Some(token) = token {

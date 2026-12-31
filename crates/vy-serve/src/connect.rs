@@ -181,9 +181,12 @@ impl Site {
                     Some(own) => own.split_once('/').and_then(|(label, page)| {
                         self.sidor.addresses(label, page).into_iter().next()
                     }),
-                    None => at
-                        .split_once('/')
-                        .map(|(host, page)| format!("https://{host}/webb/{page}")),
+                    // Somebody's page is at the same address in a browser.
+                    None => at.split_once('/').map(|(host, page)| match page {
+                        "" => format!("https://{host}/"),
+                        p if p.starts_with('~') => format!("https://{host}/{p}"),
+                        p => format!("https://{host}/webb/{p}"),
+                    }),
                 };
                 json!({
                     "at": at, "how": e.how.word(), "title": e.title, "who": e.who,
@@ -192,7 +195,7 @@ impl Site {
                 })
             })
             .collect();
-        answer(&json!({ "pages": pages }))
+        answer(&json!({ "pages": pages, "full": self.sidor.registret.full() }))
     }
 
     /// The assistant that asked with `handle` is `who`'s: where the

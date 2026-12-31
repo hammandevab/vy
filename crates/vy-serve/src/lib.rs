@@ -818,12 +818,7 @@ impl Site {
     /// name becomes the page's address when it is published under no other.
     fn notes_build(&self, who: &sidor::Who, request: &vy_bygg::wire::Request, now: u64) {
         let title = request.files.draft().name;
-        let name: String = title
-            .to_lowercase()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect();
-        let at = format!("~{}/{}", sidor_label(&who.name), name.trim_matches('-'));
+        let at = registret::built_at(&sidor_label(&who.name), &title);
         let said = (title.as_str(), who.name.as_str());
         self.sidor
             .registret
@@ -834,13 +829,19 @@ impl Site {
     /// first, are in the register too.
     fn notes_own(&self, now: u64) {
         let host = self.host_name.lock().unwrap().clone();
+        let mut there = Vec::new();
         for (name, page) in self.entries() {
             let said = (page.manifest.name.as_str(), "");
             let at = format!("{host}/{name}");
+            there.push(at.clone());
             self.sidor
                 .registret
                 .saw(registret::How::Site, &at, said, false, now / 1000);
         }
+        // One that is no longer in the image is gone.
+        self.sidor
+            .registret
+            .only(registret::How::Site, "", &there, now / 1000);
         for f in self.front().map(|f| f.flagships).unwrap_or_default() {
             if let Some(at) = registret::place_of(&f.address) {
                 let said = (f.name.as_str(), "");
@@ -1973,6 +1974,12 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
         }
         if matches!(opened, Some((Ok(_), _))) {
             site.sidor.set_owners(&config.sidor_owners);
+            // Whoever makes the account sees the register then.
+            for name in &config.sidor_owners {
+                if !site.id.has(name) {
+                    eprintln!("VY_SIDOR_OWNERS: there is no account {name:?} here, and whoever makes one of that name sees /alla: take it away, or make it now");
+                }
+            }
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
             site.notes_own(now.map_or(0, |d| d.as_millis() as u64));
         }

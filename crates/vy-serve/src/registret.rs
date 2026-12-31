@@ -10,7 +10,8 @@
 //! else does. What is published here can be opened by anyone who has its
 //! address, but a list of all of it is another thing than an address.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -18,8 +19,11 @@ use std::sync::{Mutex, MutexGuard};
 pub const ALLA_PAGE: &str = "/alla";
 /// The file, in the directory of the users' pages.
 const FILE: &str = "registret.txt";
-/// The most lines. The ones that were built and never published go first.
+/// The most lines, and the most of them that are one account's. The ones
+/// that were built and never published go first, and then the ones that are
+/// gone.
 const MOST: usize = 20_000;
+const EACH: usize = 500;
 /// The most characters of a title and of an address.
 const TITLE: usize = 120;
 const PLACE: usize = 255;
@@ -82,10 +86,30 @@ struct Kept {
 #[derive(Default)]
 pub(crate) struct Registret(Mutex<Option<Kept>>);
 
-/// Without what would break a line or a page, and no longer than `most`.
+/// Whether `c` is seen, and leaves the letters round it where they are.
+fn seen(c: char) -> bool {
+    let turns_or_hides = matches!(c,
+        '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}'
+        | '\u{2060}'..='\u{206F}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{E0000}'..='\u{E0FFF}');
+    !c.is_control() && !turns_or_hides
+}
+
+/// Without what would break a line or a page or make one look like another,
+/// and no longer than `most`.
 fn tidy(text: &str, most: usize) -> String {
-    let kept = text.chars().filter(|c| !c.is_control());
+    let kept = text.chars().filter(|c| seen(*c));
     kept.take(most).collect::<String>().trim().to_string()
+}
+
+/// Where a page that is only built has its line: under the address its name
+/// would give it at the account of `label`.
+pub(crate) fn built_at(label: &str, title: &str) -> String {
+    let name: String = title
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    format!("~{label}/{}", name.trim_matches('-'))
 }
 
 /// Where a page is, as the register has it, out of an address somebody
@@ -163,24 +187,45 @@ impl Kept {
     fn write(&self) {
         let text: String = self.all.iter().map(|(at, e)| line(at, e)).collect();
         let tmp = self.path.with_extension("tmp");
-        let written = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &self.path));
+        let written = std::fs::File::create(&tmp).and_then(|mut f| {
+            f.write_all(text.as_bytes())?;
+            // On the disk before it takes the place of the last one.
+            f.sync_all()?;
+            std::fs::rename(&tmp, &self.path)
+        });
         if let Err(e) = written {
             eprintln!("registret: {}: {e}", self.path.display());
         }
     }
 
-    /// Room for one more.
-    fn room(&mut self) -> bool {
+    /// The line that is missed the least of those that begin with `of`: the
+    /// oldest that was only built, or else the oldest that is gone.
+    fn least(&self, of: &str) -> Option<String> {
+        let lines = self.all.range(of.to_string()..);
+        let lines = lines.take_while(|(at, _)| at.starts_with(of));
+        lines
+            .filter(|(_, e)| e.how == How::Built || e.how == How::Published && e.gone)
+            .min_by_key(|(_, e)| (e.how != How::Built, e.last))
+            .map(|(at, _)| at.clone())
+    }
+
+    /// Room for one more, `at` its address: nobody's pages take the place of
+    /// another's before their own.
+    fn room(&mut self, at: &str) -> bool {
+        let own = at.split_once('/').filter(|(own, _)| own.starts_with('~'));
+        if let Some((label, _)) = own {
+            let of = format!("{label}/");
+            let lines = self.all.range(of.clone()..);
+            if lines.take_while(|(at, _)| at.starts_with(&of)).count() >= EACH {
+                let least = self.least(&of);
+                return least.is_some_and(|at| self.all.remove(&at).is_some());
+            }
+        }
         if self.all.len() < MOST {
             return true;
         }
-        let oldest = self
-            .all
-            .iter()
-            .filter(|(_, e)| e.how == How::Built)
-            .min_by_key(|(_, e)| e.last)
-            .map(|(at, _)| at.clone());
-        oldest.is_some_and(|at| self.all.remove(&at).is_some())
+        let least = self.least("~");
+        least.is_some_and(|at| self.all.remove(&at).is_some())
     }
 }
 
@@ -190,12 +235,78 @@ impl Registret {
     }
 
     /// Keep it in `dir`, with what is there already. A line that cannot be
-    /// read is left out.
+    /// read is left out, and said; a file that cannot is never written over.
     pub(crate) fn open(&self, dir: &Path) {
         let path = dir.join(FILE);
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let all = text.lines().filter_map(read_line).collect();
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => {
+                eprintln!("registret: {}: {e}: nothing is kept", path.display());
+                return;
+            }
+        };
+        let mut all = BTreeMap::new();
+        let mut broken = 0;
+        for l in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+            match std::str::from_utf8(l).ok().and_then(read_line) {
+                Some((at, e)) => drop(all.insert(at, e)),
+                None => broken += 1,
+            }
+        }
+        if broken > 0 {
+            // As it was, beside the one that is written from now on.
+            let aside = path.with_extension("trasig");
+            let kept = std::fs::copy(&path, &aside).map(|_| aside);
+            eprintln!("registret: {broken} lines could not be read; the file as it was: {kept:?}");
+        }
         *self.kept() = Some(Kept { path, all });
+    }
+
+    /// Whether it takes no more, but for what it can leave out.
+    pub(crate) fn full(&self) -> bool {
+        self.kept().as_ref().is_some_and(|k| k.all.len() >= MOST)
+    }
+
+    /// The accounts that are, by their labels: the lines of one that is not
+    /// go. A line may have been left behind when the disk was full, or while
+    /// the site had the account blocked.
+    pub(crate) fn accounts(&self, labels: &BTreeSet<String>) {
+        let mut guard = self.kept();
+        let Some(kept) = guard.as_mut() else {
+            return;
+        };
+        let had = kept.all.len();
+        kept.all.retain(|at, _| {
+            let own = at.strip_prefix('~').and_then(|a| a.split_once('/'));
+            own.is_none_or(|(label, _)| labels.contains(label))
+        });
+        if kept.all.len() != had {
+            kept.write();
+        }
+    }
+
+    /// What was built with the line `built` is published `at` another
+    /// address: it is one page, and not one more that never came out.
+    pub(crate) fn becomes(&self, built: &str, at: &str) {
+        let mut guard = self.kept();
+        let Some(kept) = guard.as_mut() else {
+            return;
+        };
+        let only_built = |e: &Entry| e.how == How::Built;
+        if built == at || !kept.all.get(built).is_some_and(only_built) {
+            return;
+        }
+        if let Some(mut e) = kept.all.remove(built) {
+            if let Some(there) = kept.all.get(at) {
+                e.first = e.first.min(there.first);
+                e.times = e.times.saturating_add(there.times);
+                (e.how, e.gone) = (there.how, there.gone);
+            }
+            // Written with what is said of it next, or now if nothing is.
+            kept.all.insert(at.to_string(), e);
+            kept.write();
+        }
     }
 
     /// A page was seen `at` its address, at `now` in seconds since 1970.
@@ -213,7 +324,7 @@ impl Registret {
             return;
         };
         let (at, title, who) = (tidy(at, PLACE), tidy(title, TITLE), tidy(who, TITLE));
-        if at.is_empty() || !kept.all.contains_key(&at) && !kept.room() {
+        if at.is_empty() || !kept.all.contains_key(&at) && !kept.room(&at) {
             return;
         }
         let had = kept.all.get(&at).cloned();
@@ -259,13 +370,13 @@ impl Registret {
         }
     }
 
-    /// Every page of an account's (`~<label>/`) but those `there` is gone.
-    pub(crate) fn only(&self, label: &str, there: &[String], now: u64) {
-        let of = format!("~{label}/");
+    /// Every page known as `how` whose address begins with `of` but those
+    /// `there` is gone.
+    pub(crate) fn only(&self, how: How, of: &str, there: &[String], now: u64) {
         let lost: Vec<String> = self
             .all()
             .into_iter()
-            .filter(|(at, e)| e.how == How::Published && at.starts_with(&of) && !there.contains(at))
+            .filter(|(at, e)| e.how == how && !e.gone && at.starts_with(of) && !there.contains(at))
             .map(|(at, _)| at)
             .collect();
         for at in lost {
@@ -287,13 +398,15 @@ impl Registret {
         }
     }
 
-    /// The owner takes back the line of a page on another server.
+    /// The owner takes out the line of a page on another server, or of one
+    /// that is gone.
     pub(crate) fn strikes(&self, at: &str) -> bool {
         let mut guard = self.kept();
         let Some(kept) = guard.as_mut() else {
             return false;
         };
-        let there = kept.all.get(at).is_some_and(|e| e.how == How::Elsewhere);
+        let may = |e: &Entry| e.how == How::Elsewhere || e.gone;
+        let there = kept.all.get(at).is_some_and(may);
         if there {
             kept.all.remove(at);
             kept.write();
@@ -427,7 +540,7 @@ mod tests {
             r.saw(How::Published, &at, (page, "Ada"), true, 1);
         }
         r.saw(How::Published, "~ada-l/a", ("a", "Ada L"), true, 1);
-        r.only("ada", &["~ada/b".into()], 9);
+        r.only(How::Published, "~ada/", &["~ada/b".into()], 9);
         let gone = r.all().iter().filter(|(_, e)| e.gone).count();
         assert_eq!(gone, 2);
         r.forgets("ada");
@@ -481,9 +594,107 @@ mod tests {
             } else {
                 How::Published
             };
-            kept.all.insert(format!("~a/{k}"), entry(how, k as u64));
+            // Of many accounts.
+            kept.all
+                .insert(format!("~a{}/{k}", k % 100), entry(how, k as u64));
         }
-        assert!(kept.room());
-        assert!(!kept.all.contains_key("~a/0") && kept.all.len() == MOST - 1);
+        let len = kept.all.len();
+        assert!(kept.room("vy.example/x") && kept.all.len() == len - 1);
+        assert!(!kept.all.contains_key("~a0/0"));
+        // Nothing left but what is out, and the owner's own lines.
+        kept.all.retain(|_, e| e.how == How::Published);
+        for k in kept.all.len()..MOST {
+            let at = format!("b.example/{k}");
+            kept.all.insert(at, entry(How::Elsewhere, 1));
+        }
+        assert!(!kept.room("vy.example/x"));
+        kept.all.get_mut("~a1/1").unwrap().gone = true;
+        assert!(kept.room("vy.example/x") && !kept.all.contains_key("~a1/1"));
+    }
+
+    /// One who publishes and removes again and again pushes nobody out.
+    #[test]
+    fn an_account_has_its_own_share() {
+        let d = dir("andel");
+        let r = Registret::default();
+        r.open(&d);
+        r.saw(How::Published, "~ada/spel", ("Spel", "Ada"), true, 1);
+        for k in 0..EACH as u64 + 40 {
+            let at = format!("~bo/{k}");
+            r.saw(How::Published, &at, ("x", "Bo"), true, 2 + k);
+            r.gone(&at, 2 + k);
+        }
+        let of = |who: &str| r.all().iter().filter(|(at, _)| at.starts_with(who)).count();
+        assert_eq!((of("~bo/"), of("~ada/")), (EACH, 1));
+        assert!(!r.full());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_broken_byte_costs_its_own_line_and_the_file_is_kept() {
+        let d = dir("trasig");
+        let r = Registret::default();
+        r.open(&d);
+        for k in 0..50 {
+            r.saw(How::Published, &format!("~ada/{k}"), ("x", "Ada"), true, k);
+        }
+        let mut bytes = std::fs::read(d.join(FILE)).unwrap();
+        bytes[3] = 0xFF;
+        std::fs::write(d.join(FILE), &bytes).unwrap();
+        let again = Registret::default();
+        again.open(&d);
+        assert_eq!(again.all().len(), 49);
+        assert_eq!(std::fs::read(d.join("registret.trasig")).unwrap(), bytes);
+        // One that cannot be read at all is left as it is.
+        let _ = std::fs::remove_file(d.join(FILE));
+        std::fs::create_dir(d.join(FILE)).unwrap();
+        let none = Registret::default();
+        none.open(&d);
+        none.saw(How::Published, "~ada/x", ("x", "Ada"), true, 1);
+        assert!(none.all().is_empty() && d.join(FILE).is_dir());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_page_built_under_one_name_and_published_under_another_is_one() {
+        let d = dir("en");
+        let r = Registret::default();
+        r.open(&d);
+        let built = built_at("ada", "Räv i skogen");
+        assert_eq!(built, "~ada/r-v-i-skogen");
+        let said = ("Räv i skogen", "Ada");
+        r.saw(How::Built, &built, said, true, 5);
+        r.becomes(&built, "~ada/rav");
+        r.saw(How::Published, "~ada/rav", said, true, 9);
+        let all = r.all();
+        assert_eq!((all.len(), all[0].0.as_str()), (1, "~ada/rav"));
+        assert_eq!((all[0].1.first, all[0].1.times), (5, 2));
+        assert_eq!(all[0].1.how, How::Published);
+        // What is out is never taken for a build.
+        r.becomes("~ada/rav", "~ada/annat");
+        assert_eq!(r.all()[0].0, "~ada/rav");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_lines_of_an_account_that_is_not_go_at_the_start() {
+        let d = dir("konton");
+        let r = Registret::default();
+        r.open(&d);
+        for at in ["~ada/x", "~bo/x", "a.example/x"] {
+            r.saw(How::Published, at, ("X", ""), true, 1);
+        }
+        r.accounts(&BTreeSet::from(["ada".to_string()]));
+        let left: Vec<String> = r.all().into_iter().map(|(at, _)| at).collect();
+        assert_eq!(left, ["a.example/x", "~ada/x"]);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_title_cannot_hide_or_turn_its_letters() {
+        assert_eq!(
+            tidy("Ban\u{200B}k\u{202E}en\u{E0041} \u{FEFF}", 99),
+            "Banken"
+        );
     }
 }

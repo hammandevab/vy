@@ -248,7 +248,7 @@ export async function askSite(id, what, { named = new Uint8Array(16), text = '' 
   arg.set(named.slice(0, 16));
   const r = await id.mine('/_vy/sidor/browser', 'vy-id site 1\0', { before: joined(Uint8Array.of(what), arg, b8(utf8(text))) });
   if (r.status === 200) return { ok: true, ...JSON.parse(new TextDecoder().decode(r.body)) };
-  const why = { 401: 'färsk', 403: 'nej', 404: 'borta', 409: 'många', 410: what === ASK.state ? 'nekad' : 'begäran', 412: 'bytt' }[r.status] ?? 'nätet';
+  const why = { 400: 'adressen', 401: 'färsk', 403: 'nej', 404: 'borta', 409: 'många', 410: what === ASK.state ? 'nekad' : 'begäran', 412: 'bytt' }[r.status] ?? 'nätet';
   return { ok: false, why, status: r.status };
 }
 /** The assistants a person may know, by the host and the place there that their tokens go to; null for another. */
@@ -279,6 +279,7 @@ export const WHY = {
   nekad: 'Det gick inte. Passnyckeln hör inte till något konto här.',
   nej: 'Kontot får inte publicera här.',
   borta: 'Det finns inte längre.',
+  adressen: 'Det är ingen adress. Den börjar med https:// eller vy://, som https://spel.example/webb/natt.',
   många: 'Kontot har redan så många assistenter och nycklar det får. Ta bort en först.',
   begäran: 'Assistentens begäran gäller inte längre. Börja om i assistenten.',
   nätet: 'Tjänsten svarade inte. Försök igen om en stund.',
