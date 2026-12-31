@@ -1,6 +1,6 @@
 //! A whole place made from a recipe, drawn with a few calls.
 //!
-//! `smide/recept.py` of the vy2 repository makes the files and lists them in
+//! `smide/ny_plats.py` of the vy2 repository makes the files and lists them in
 //! the page's manifest, in the order [`FILES`] counts them. The page says
 //! where the first of them is, and has the ground to walk on, the sky, what
 //! grows and the water:
@@ -30,7 +30,7 @@ use vy_rules::place::Ground;
 use vy_rules::walk::V2;
 
 use super::sky::{Light, Sky, SkyImages};
-use super::thrift::{Thrift, INSTANCE, THING};
+use super::thrift::{self, Thrift, INSTANCE, THING};
 use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use crate::error::VyError;
 use crate::follow::{Shape, Veil};
@@ -46,7 +46,7 @@ use crate::space::{place, M34, TAU, V3};
 /// How many files a place is.
 pub const FILES: u16 = 32;
 
-// Where each lies after the first, as `FILER` in `smide/recept.py` has them.
+// Where each lies after the first, as `FILER` in `smide/ny_plats.py` has them.
 const GROUND_FILE: u16 = 0;
 const MARK: u16 = 1;
 const LOW: u16 = 2;
@@ -92,16 +92,17 @@ const WOODS: [u16; 9] = [OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH];
 const COARSE: (f32, f32) = (14.0, 23.0);
 /// The stones' pictures in the order of `sten.bin`.
 const ROCKS: [u16; 4] = [BLOCK, BLOCK, CRAG, CRAG];
-/// How large a stone is in the window when it has its whole form and its plain
-/// one, when it is left out, and how large one is whose shadow is followed
-/// from beside it: pixels, and metres.
-const WHOLE: f32 = 80.0;
-const PLAIN: f32 = 28.0;
+/// How large a stone is in the window when it is left out, and how large one is
+/// whose shadow is followed from beside it: pixels, and metres. Which form it
+/// has says `thrift::stone`.
 const SPECK: f32 = 10.0;
+/// Which of the stones are crags from, and how much darker the rock's picture
+/// is than their own.
+const CRAGS: usize = 2;
+const DARKER: f32 = 1.3;
 const SHADES: f32 = 0.6;
-/// How much larger it has to be, and how much nearer a tree, where there is
-/// least fuel for them ([`Thrift::ease`]).
-const PLAINER: f32 = 1.4;
+/// How much sooner a tree is plain, metres, where there is least fuel for it
+/// ([`Thrift::ease`]).
 const SOONER: f32 = 8.0;
 /// What a frame costs besides the ground, the figures and what is green: the
 /// page's own, the sky, the water and what stands on the screen.
@@ -486,9 +487,9 @@ impl Place {
     /// Everything that stands and grows, as far as it is seen from `eye`.
     pub fn many(&self, f: &mut Frame, sight: &Sight, eye: V3) -> Result<(), VyError> {
         crate::span!("place: trees");
-        let mut thrift = self.thrift.get();
-        thrift.begins(self.dt, REST + self.laid.get() + self.figures);
-        let ease = thrift.ease();
+        let mut left = self.thrift.get();
+        left.begins(self.dt, REST + self.laid.get() + self.figures);
+        let ease = left.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
         for t in &self.things {
             if t.hides.is_some_and(|k| self.veil.left(k) < 0.5) {
@@ -517,7 +518,7 @@ impl Place {
                     }],
                 };
                 forms.each(off + SOONER * ease, COARSE, &mut |(id, fuel)| {
-                    thrift.spends(THING + INSTANCE + fuel);
+                    left.spends(THING + INSTANCE + fuel);
                     f.many(id, &many)
                 })?;
                 continue;
@@ -528,12 +529,15 @@ impl Place {
             if wide < SPECK || !(sight.sees(mid, r) || r > SHADES && sight.sees_shadow(mid, r)) {
                 continue;
             }
-            let plain = wide / (1.0 + PLAINER * ease);
-            let form = usize::from(plain < WHOLE) + usize::from(plain < PLAIN);
+            let crag = t.form >= CRAGS;
+            let form = thrift::stone(crag, wide, ease);
+            // A crag's plain forms have the picture of the rock they lie on,
+            // which is darker than its own.
+            let light = if crag && form > 0 { DARKER } else { 1.0 };
             if let Some(bed) = beds.get_mut(3 * t.form + form) {
                 bed.push(Instance {
                     matrix: t.at,
-                    tint: t.tint,
+                    tint: t.tint.map(|v| (light * v).min(2.0)),
                 });
             }
         }
@@ -541,9 +545,12 @@ impl Place {
             let Some(((id, fuel), _)) = self.stones.get(k) else {
                 break;
             };
-            thrift.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
-            // The plain ones have the picture of the rock they lie on.
-            let image = if k % 3 > 0 { CLIFF } else { ROCKS[k / 3] };
+            left.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
+            let image = if k % 3 > 0 && k / 3 >= CRAGS {
+                CLIFF
+            } else {
+                ROCKS[k / 3]
+            };
             f.many(
                 *id,
                 &Many {
@@ -557,8 +564,8 @@ impl Place {
                 },
             )?;
         }
-        let fuel = thrift.left();
-        self.thrift.set(thrift);
+        let fuel = left.left();
+        self.thrift.set(left);
         let image = self.id(PLANTS);
         self.meadow
             .draws(f, sight, eye, image, (self.dt, fuel, 1.0))

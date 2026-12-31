@@ -31,7 +31,7 @@ use vy_sdk::walk::{self, Gait, Walker};
 use vy_sdk::{key_down, pointer_lock};
 
 /// The hero's files, in the manifest's order (SPEC-4.5.1), and where the
-/// place's begin: `smide/recept.py` says the number when it writes them there.
+/// place's begin: `smide/ny_plats.py` says the number when it writes them there.
 const HERO_IMAGE: ResourceId = ResourceId(1);
 const HERO_MATTER: ResourceId = ResourceId(2);
 const HERO_CLOTH: ResourceId = ResourceId(3);
