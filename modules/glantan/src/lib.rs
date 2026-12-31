@@ -22,7 +22,7 @@ use vy_sdk::hud::{self, Caps, Side};
 use vy_sdk::load::ALL;
 use vy_sdk::m3::{Grade, Matter, Scene, Shade};
 use vy_sdk::math::{cos, sin, sqrt};
-use vy_sdk::moves::{Clips, Moves, Stands, Steps};
+use vy_sdk::moves::{Moves, Stands};
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 use vy_sdk::space::{look, V3};
@@ -40,20 +40,23 @@ const HERO: ResourceId = ResourceId(5);
 const SWORD_IMAGE: ResourceId = ResourceId(6);
 const SWORD_MATTER: ResourceId = ResourceId(7);
 const SWORD: ResourceId = ResourceId(8);
+const DEER_IMAGE: ResourceId = ResourceId(41);
+const DEER_MATTER: ResourceId = ResourceId(42);
+const DEER_HEAD: ResourceId = ResourceId(43);
+const DEER_HEAD_MATTER: ResourceId = ResourceId(44);
+const DEER: ResourceId = ResourceId(45);
 const PLACE: ResourceId = ResourceId(9);
 
-static WARES: [Ware; 2] = [
+static WARES: [Ware; 3] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
     Ware::file("svard", SWORD, SWORD_IMAGE, ALL),
+    Ware::file("deer", DEER, DEER_IMAGE, ALL),
 ];
 
-/// The hero's three gaits, metres a round and seconds, as `vy-dev gait` counts
-/// them out of his file.
-const STEPS: Steps = Steps {
-    walk: [1.483, 1.200],
-    run: [4.152, 0.733],
-    rush: [4.529, 0.600],
-};
+/// How the hero steps, and his clips: Kullen's, whose figure he is.
+#[path = "../../kullen/src/steg.rs"]
+#[allow(dead_code)]
+mod steg;
 
 const WAY: [usize; 4] = [0, 1, 2, 3];
 const ROLL: usize = 4;
@@ -86,6 +89,8 @@ const KEYS: Words = Words {
     ..Words::SWEDISH
 };
 
+mod hjort;
+
 /// The one who walks here.
 struct Hero {
     figure: Figure<'static>,
@@ -101,6 +106,7 @@ struct Page {
     store: Store,
     place: Place,
     hero: Option<Hero>,
+    deer: Option<hjort::Deer>,
     cam: Follow,
     eye: Eye,
     /// Seconds since he stood there, and those no step has been taken for.
@@ -128,11 +134,19 @@ impl Page {
         };
         let figure = Figure::of(body.painted(&[HERO_IMAGE, HERO_CLOTH]));
         let ground = self.place.ground();
+        let deer = self.store.body("deer").ok_or(VyError::Resource)?;
+        let (from, yaw) = (ground.start(), ground.yaw());
+        let home = [
+            from[0] + 8.5 * sin(yaw + 0.10),
+            from[1] + 8.5 * cos(yaw + 0.10),
+        ];
+        let deer = Figure::of(deer.painted(&[DEER_IMAGE, DEER_HEAD]));
+        self.deer = Some(hjort::Deer::new(deer, ground.keeps(home), yaw + 1.9));
         self.cam = Follow::new(ground.yaw());
         let mut fight = Fighter::new();
         fight.yaw = ground.yaw();
         self.hero = Some(Hero {
-            moves: Moves::new(figure.asset(), &Clips::SWORD, STEPS).ok_or(VyError::Resource)?,
+            moves: Moves::new(figure.asset(), &steg::BLADE, steg::HERO).ok_or(VyError::Resource)?,
             figure,
             sword: Things::of(sword, vec![(vy_sdk::space::place([0.0; 3], 0.0), [1.0; 3])]),
             body: Walker::new(ground.start()),
@@ -189,6 +203,11 @@ impl Page {
             hero.body.step(ground, &Gait::HUMAN, &ask);
             hero.body.at = ground.keeps(hero.body.at);
         }
+        if let Some(deer) = &mut self.deer {
+            deer.frame(dt, hero.body.at, &|p| ground.height(p), &|p| {
+                ground.keeps(p)
+            })?;
+        }
         let stands = Stands {
             at: hero.body.at,
             y: hero.body.y,
@@ -219,7 +238,8 @@ impl Page {
         self.eye = self
             .cam
             .step(dt, &Held::man([x, y, z]), &|p| ground.open(p));
-        let figures = hero.figure.fuel() + hero.sword.fuel();
+        let deer = self.deer.as_ref().map_or(0.0, hjort::Deer::fuel);
+        let figures = hero.figure.fuel() + hero.sword.fuel() + deer;
         self.place
             .frames(dt, (self.eye.at, [x, y + 1.15, z]), figures);
     }
@@ -265,6 +285,12 @@ impl Page {
             vignette: 0.22,
             sharpen: 0.12,
         })?;
+        for image in [DEER_IMAGE, DEER_HEAD] {
+            f.relief(&vy_sdk::m3::Relief {
+                image,
+                depth: 0.022,
+            })?;
+        }
         let made = |image, map| Matter {
             image,
             map,
@@ -274,11 +300,16 @@ impl Page {
             made(HERO_IMAGE, HERO_MATTER),
             made(HERO_CLOTH, HERO_WEAVE),
             made(SWORD_IMAGE, SWORD_MATTER),
+            made(DEER_IMAGE, DEER_MATTER),
+            made(DEER_HEAD, DEER_HEAD_MATTER),
         ];
         self.place.matters(f, self.now, &own)?;
         // He first: a list has room for so much, and the last of the grass is
         // what can be left out.
         hero.figure.bends(f, [1.0; 3])?;
+        if let Some(deer) = &self.deer {
+            deer.bends(f)?;
+        }
         match self.place.many(f, &sight, self.eye.at) {
             Err(VyError::DlFull) => {}
             other => other?,
@@ -374,6 +405,7 @@ impl App for Page {
             store: Store::new(&WARES),
             place: Place::new(PLACE),
             hero: None,
+            deer: None,
             cam: Follow::new(0.0),
             eye: Eye {
                 at: [0.0, 9.0, -20.0],

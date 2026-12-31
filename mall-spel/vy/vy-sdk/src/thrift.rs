@@ -34,6 +34,25 @@ const LEAST: f32 = 300_000.0;
 const PLENTY: f32 = 3_200_000.0;
 const SCANT: f32 = 1_800_000.0;
 
+/// How large a stone is in the window, from its middle to its edge in pixels of
+/// one 690 high, down to which it has its whole form: a block, and a crag,
+/// whose layers a plainer form does not have. Down to the last it has its
+/// plain one, which is a block's own picture and shape with fewer triangles,
+/// and under it the plainest.
+const BLOCK: f32 = 60.0;
+const CRAG: f32 = 38.0;
+const PLAIN: f32 = 20.0;
+/// How much larger it has to be for each where there is least fuel.
+const PLAINER: f32 = 0.7;
+
+/// Which of its three forms a stone has that is `wide` pixels in the window,
+/// where what is green has [`Thrift::ease`] `ease`.
+pub fn stone(crag: bool, wide: f32, ease: f32) -> usize {
+    let wide = wide / (1.0 + PLAINER * ease);
+    let whole = if crag { CRAG } else { BLOCK };
+    usize::from(wide < whole) + usize::from(wide < PLAIN)
+}
+
 /// How much fuel what is green may have in a frame whose rest costs `rest`.
 pub fn green(rest: f32) -> f32 {
     let crowd = ((rest - ALONE) / (CROWD - ALONE)).clamp(0.0, 1.0);
@@ -92,6 +111,7 @@ impl Thrift {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use alloc::vec::Vec;
 
     /// Whatever the figures cost, as long as they leave room for anything, the
     /// whole stays well under what a client stops a page at; and one more of
@@ -107,6 +127,20 @@ mod tests {
             before = green;
         }
         assert!(ALONE + green(ALONE) <= 5_600_001.0);
+    }
+
+    /// One who plays alone never sees a large stone in its plainest form, and
+    /// where it is as crowded as it can be only one that is small.
+    #[test]
+    fn a_large_stone_goes_last() {
+        for crag in [false, true] {
+            assert_eq!(stone(crag, 61.0, 0.0), 0);
+            assert!(stone(crag, 21.0, 0.0) < 2 && stone(crag, 35.0, 1.0) < 2);
+            for ease in [0.0, 0.5, 1.0] {
+                let forms: Vec<usize> = (0..200).map(|w| stone(crag, w as f32, ease)).collect();
+                assert!(forms.is_sorted_by(|a, b| a >= b), "larger is never plainer");
+            }
+        }
     }
 
     #[test]

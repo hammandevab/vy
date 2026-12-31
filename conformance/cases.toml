@@ -9543,6 +9543,7 @@ resources = [
   {path = "modules/kullen/res/glodvakt-tyg.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-mellan.vyt"},
 ]
 
 [[case]]
@@ -9608,6 +9609,7 @@ resources = [
   {path = "modules/kullen/res/glodvakt-tyg.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-mellan.vyt"},
 ]
 events = [
   {kind = "pointer_down", x = 238, y = 424, after_frames = 240},
@@ -9711,6 +9713,11 @@ resources = [
   {path = "modules/glantan/res/himmel-moln-1.webp", w = 1024, h = 1024},
   {path = "modules/glantan/res/himmel-moln-2.webp", w = 1024, h = 1024},
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
+  {path = "modules/glantan/res/dimhjort.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/dimhjort-yta.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/dimhjort-huvud.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/dimhjort-huvud-yta.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/dimhjort.vyt"},
 ]
 events = [
   {kind = "key_down", code = 26, after_frames = 120},
