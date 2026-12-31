@@ -10,8 +10,10 @@
 //!                      builds nothing if that fails
 //! vy-bygg selftest     build reference page 0 once, as the service would, and say
 //!                      what came of it and of each layer of the sandbox
-//! vy-bygg hello <dir>  write reference page 0 in <dir> as the service writes a page's
-//!                      crate, with the SDK at VY_BYGG_SDK, to build it by hand
+//! vy-bygg hello <dir> [place]
+//!                      write reference page 0 in <dir> as the service writes a page's
+//!                      crate, with the SDK at VY_BYGG_SDK, to build it by hand; with
+//!                      `place` a page that has vy-place too
 //! vy-bygg check …      (the service's own child: the ABI, the draft, the picture)
 //! vy-bygg probe …      (the service's own child: what the sandbox lets through)
 //! ```
@@ -38,11 +40,15 @@ fn main() -> ExitCode {
             print!("{}", vy_bygg::sandbox::probe(&read, &write));
             ExitCode::SUCCESS
         }
-        Some("hello") if args.len() == 2 => {
+        Some("hello") if args.len() == 2 || (args.len() == 3 && args[2] == "place") => {
             let sdk = std::env::var("VY_BYGG_SDK").unwrap_or_else(|_| "/opt/vy/sdk".into());
+            let page = match args.len() {
+                2 => vy_bygg::hello(),
+                _ => vy_bygg::hello_place(),
+            };
             match vy_bygg::write_crate(
                 std::path::Path::new(&args[1]),
-                &vy_bygg::hello().files,
+                &page.files,
                 std::path::Path::new(&sdk),
             ) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -64,7 +70,7 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         _ => {
-            eprintln!("usage: vy-bygg [serve | selftest | hello <dir>]");
+            eprintln!("usage: vy-bygg [serve | selftest | hello <dir> [place]]");
             ExitCode::from(2)
         }
     }
