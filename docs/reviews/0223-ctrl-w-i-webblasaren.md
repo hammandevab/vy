@@ -63,4 +63,8 @@ och därmed låset, Edge, en sida under ett konto i webbläsaren, och hela `brow
 7. Det egna låset räknas i `hadLock`.
 8. Kommentarerna, hotanalysen och W6 är rättade. W4 är etappens egen text och står kvar.
 
+Efter granskningen: ägaren fick fliken stängd i helskärm med det som låg ute. Prövat på nio sätt (`tangenter.mjs`): det hände med
+knappen när musen inte var låst, och alltid i den helskärm som F11 ger. I helskärm håller webbvisningen nu alltid i W, T och N, och
+efter F11 tar sidan helskärmen vid nästa tryck.
+
 Inte prövat: Windows, Mac och Edge. Tar övergången till helskärm låset där, låser nästa klick musen igen, i helskärm.

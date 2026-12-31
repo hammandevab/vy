@@ -554,13 +554,12 @@ async function main() {
     document.body.dataset.lock = locked ? 'held' : '';
     keepKeys();
   };
-  /** The keys of the whole screen, as the lock is now (keysToKeep). F11 is the browser's own and gives none. */
+  /** The keys of the whole screen (keysToKeep). F11 is the browser's own and gives none. */
   let kept = '';
   const keepKeys = () => {
     // While the row asks something the keys are the browser's again, and so
     // they are when the page has stopped.
-    const locked = rules.held() && !ownLock && document.body.dataset.asking !== '1';
-    const keys = stopped ? null : keysToKeep({ whole: document.fullscreenElement !== null, locked });
+    const keys = stopped ? null : keysToKeep({ whole: document.fullscreenElement !== null, asking: document.body.dataset.asking === '1' });
     if (kept === String(keys)) return;
     kept = String(keys);
     if (keys) navigator.keyboard?.lock?.(keys)?.catch(() => {});
@@ -575,12 +574,14 @@ async function main() {
   let leftWhole = false;
   let browserLeaves = false;
   const WINDOW_KEPT = `vy-window:${name}`;
+  /** The browser's own whole screen (F11), or a page's: it says no more than that. */
+  const browsersWhole = matchMedia('(display-mode: fullscreen)');
   try { leftWhole = localStorage.getItem(WINDOW_KEPT) === '1'; } catch {}
   const inWindow = (yes) => {
     leftWhole = yes;
     try { if (yes) localStorage.setItem(WINDOW_KEPT, '1'); else localStorage.removeItem(WINDOW_KEPT); } catch {}
   };
-  /** The game takes the whole screen with the mouse, where that gives it Ctrl+W (wholeWithLock). */
+  /** The page takes the whole screen on a press, where that gives it Ctrl+W (wholeWithLock). */
   const wholeForKeys = () => {
     const takes = wholeWithLock({
       may: document.fullscreenEnabled === true,
@@ -588,10 +589,12 @@ async function main() {
       whole: document.fullscreenElement !== null,
       own: USERS === null,
       left: leftWhole,
+      locked: rules.held() && !ownLock,
+      f11: document.fullscreenElement === null && browsersWhole.matches,
     });
-    if (!takes || ownLock) return;
+    if (!takes || stopped) return;
     // The press that locked the mouse is the press for this too. Where the
-    // browser says no the game goes on in its window.
+    // browser says no the game goes on as it is, and the next press asks again.
     document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
   };
   lockAway = () => {
@@ -1201,9 +1204,8 @@ async function main() {
   // (SPEC-7.2.15). The row comes by itself when it asks something, when the
   // page has stopped, and as a line of its own words while the mouse is
   // locked.
-  const byF11 = matchMedia('(display-mode: fullscreen)');
   const wholeSeen = () => {
-    const whole = document.fullscreenElement !== null || byF11.matches;
+    const whole = document.fullscreenElement !== null || browsersWhole.matches;
     document.body.dataset.full = whole ? '1' : '';
     document.body.dataset.row = '';
     cornerFull.hidden = whole || !mayWhole;
@@ -1213,6 +1215,11 @@ async function main() {
     keepKeys();
     if (!stopped && rules.held() && !ownLock) lockRow();
   };
+  // Going there with F11 is the user's own way there, as the button is.
+  browsersWhole.addEventListener?.('change', () => { if (browsersWhole.matches) inWindow(false); });
+  for (const press of ['pointerdown', 'keydown']) {
+    window.addEventListener(press, (e) => { if (e.isTrusted && e.code !== 'Escape' && e.code !== 'F11') wholeForKeys(); }, { capture: true, passive: true });
+  }
   document.addEventListener('visibilitychange', () => { if (document.hidden) browserLeaves = true; });
   document.addEventListener('fullscreenchange', () => {
     wholeSeen();
@@ -1225,7 +1232,7 @@ async function main() {
       if (!document.fullscreenElement && !browserLeaves && !document.hidden) inWindow(true);
     }, 300);
   });
-  byF11.addEventListener?.('change', wholeSeen);
+  browsersWhole.addEventListener?.('change', wholeSeen);
   wholeSeen();
   // A telephone's screen is small: a page made to be played there has all
   // of it once the row has been read, and the row is behind the corner.
