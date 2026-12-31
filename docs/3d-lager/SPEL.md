@@ -241,7 +241,7 @@ Måtten är prövade i flera spel och är nästan desamma i alla. Börja med dem
 - Varje slag varnar först, och varningen är formen på det som kommer. Kullens vakter varnar i knappt
   en sekund; något stort behöver mer.
 - Alla får komma nära men bara en till fyra slå på samma gång. De andra håller en ring.
-- Mitt i en rullning träffar ingenting, och efter en träff får spelaren en stund i fred: 0,4 s i Kullen, mer där många slår.
+- Mitt i en rullning träffar ingenting, och efter en träff får spelaren en stund i fred: 0,7 s i Kullen, mer där många slår.
 - Spara en tangent som trycks för tidigt: 0,22 s i `vy_sdk::fight`. Utan det känns spelet segt.
 - Håll allt stilla i tre hundradelar när svärdet tar. Det är den billigaste kraften som finns.
 

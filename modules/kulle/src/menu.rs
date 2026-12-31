@@ -325,10 +325,12 @@ impl Page {
         let theme = m.theme;
         m.name
             .draw(f, name, &theme, Label::hidden(words::NAME), words::NAME)?;
-        m.alone.draw(f, alone, &theme, words::ALONE)?;
         if ROOMS {
             m.code
                 .draw(f, code, &theme, Label::hidden(words::CODE), words::CODE)?;
+        }
+        m.alone.draw(f, alone, &theme, words::ALONE)?;
+        if ROOMS {
             m.together.draw(f, together, &theme, words::TOGETHER)?;
         }
         let mut y = together.y + together.h + 12.0;
