@@ -82,7 +82,7 @@ const COATS: [(u16, f32, f32); 5] = [
     (CLIFF, 1.15, 0.10),
 ];
 /// The coats that are bodies and throw shadows, and the one that is water.
-const BODIES: [usize; 2] = [0, 4];
+const BODIES: [usize; 3] = [0, 3, 4];
 const WATERS: usize = 5;
 
 /// The trees' pictures in the order of `trad.bin`: five trees, and then
