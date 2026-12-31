@@ -791,6 +791,8 @@ impl World {
             (crate::BEACON, 0.01),
             (crate::HERO_IMAGE, 0.012),
             (crate::GUARD_IMAGE, 0.022),
+            (crate::HERO_CLOTH, 0.012),
+            (crate::GUARD_CLOTH, 0.022),
             (crate::SWORD_IMAGE, 0.004),
             (crate::MAUL_IMAGE, 0.012),
         ] {
@@ -800,6 +802,8 @@ impl World {
         for (image, map) in [
             (crate::HERO_IMAGE, crate::HERO_MATTER),
             (crate::GUARD_IMAGE, crate::GUARD_MATTER),
+            (crate::HERO_CLOTH, crate::HERO_WEAVE),
+            (crate::GUARD_CLOTH, crate::GUARD_WEAVE),
             (crate::BEACON, crate::BEACON_MATTER),
             (crate::SWORD_IMAGE, crate::SWORD_MATTER),
             (crate::MAUL_IMAGE, crate::MAUL_MATTER),

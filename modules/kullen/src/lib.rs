@@ -123,6 +123,11 @@ pub(crate) const PINE: ResourceId = ResourceId(16);
 
 /// The guard in a simpler form, for one who stands far away.
 pub(crate) const GUARD_FAR: ResourceId = ResourceId(44);
+/// What the figures wear: a picture of its own beside the one of their bodies.
+pub(crate) const HERO_CLOTH: ResourceId = ResourceId(51);
+pub(crate) const GUARD_CLOTH: ResourceId = ResourceId(52);
+pub(crate) const HERO_WEAVE: ResourceId = ResourceId(53);
+pub(crate) const GUARD_WEAVE: ResourceId = ResourceId(54);
 
 /// The bodies, and which places need them. This game has one place.
 static WARES: [Ware; 6] = [
@@ -229,6 +234,8 @@ pub(crate) struct Page {
     /// Seconds since the page began; when the player was last struck, and last
     /// struck somebody, and how hard.
     now: f32,
+    /// How long the picture before this one stood.
+    pub(crate) dt: f32,
     struck: (f32, f32),
     bit: (f32, f32),
     locked: bool,
@@ -684,6 +691,7 @@ impl App for Page {
             said: ("", 0.0),
             there: None,
             now: 0.0,
+            dt: 0.0,
             struck: (-9.0, 0.0),
             bit: (-9.0, 0.0),
             locked: false,
@@ -711,6 +719,7 @@ impl App for Page {
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         let dt = dt_ms.clamp(0, 100) as f32 / 1000.0;
         self.now += dt;
+        self.dt = dt;
         // It is a game: there is always another frame.
         request_frame();
         if !self.loads()? {

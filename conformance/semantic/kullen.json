@@ -1,11 +1,17 @@
 {
   "nodes": [
     {"id": 1, "parent_id": 0, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "En ö i kvällssol med hav runt om: en stig slingrar sig upp för en gräsklädd kulle, mellan granar, lövträd i höstfärger och stenar, till en murrest och en stenskål på toppen. En svärdsman med huva, röd mantel och en lykta vid höften är på väg upp, och krönta vakter i rostigt järn vaktar skålen."},
-    {"id": 2, "parent_id": 0, "role": 22, "role_name": "progress", "x": 16, "y": 14, "w": 260, "h": 13, "text": "Liv: 100 procent"},
-    {"id": 3, "parent_id": 0, "role": 22, "role_name": "progress", "x": 16, "y": 31, "w": 260, "h": 7, "text": "Andning: 100 procent"},
-    {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 587.75, "y": 12, "w": 104.5, "h": 18.75, "text": "Vakter: 3 av 3"},
-    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 428.13, "y": 761.25, "w": 423.74, "h": 18.75, "text": "Rulla undan: Skift. Hoppa: Mellanslag. Rusa: håll in Skift."},
-    {"id": 6, "parent_id": 0, "role": 1, "role_name": "text", "x": 400.675, "y": 728.5, "w": 478.65, "h": 18.75, "text": "Slå: vänster musknapp. Tungt hugg: höger musknapp. Skydd: F."},
-    {"id": 7, "parent_id": 0, "role": 1, "role_name": "text", "x": 469.825, "y": 695.75, "w": 340.35, "h": 18.75, "text": "Gå: WASD. Se dig om: musen. Lås blicken: Q."}
+    {"id": 2, "parent_id": 0, "role": 22, "role_name": "progress", "x": 62, "y": 26, "w": 290, "h": 10, "text": "Liv: 100 procent"},
+    {"id": 3, "parent_id": 0, "role": 22, "role_name": "progress", "x": 62, "y": 42, "w": 214.6, "h": 5, "text": "Andning: 100 procent"},
+    {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 605, "y": 16, "w": 78, "h": 22, "text": "Vakter: 3 av 3"},
+    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 160.89502, "y": 722, "w": 84.399994, "h": 22, "text": "Gå: WASD"},
+    {"id": 6, "parent_id": 0, "role": 1, "role_name": "text", "x": 263.295, "y": 722, "w": 121.19998, "h": 22, "text": "Se dig om: Mus"},
+    {"id": 7, "parent_id": 0, "role": 1, "role_name": "text", "x": 402.495, "y": 722, "w": 132.82996, "h": 22, "text": "Slå: Vänsterklick"},
+    {"id": 8, "parent_id": 0, "role": 1, "role_name": "text", "x": 553.325, "y": 722, "w": 177.77002, "h": 22, "text": "Tungt hugg: Högerklick"},
+    {"id": 9, "parent_id": 0, "role": 1, "role_name": "text", "x": 749.095, "y": 722, "w": 73.54999, "h": 22, "text": "Skydd: F"},
+    {"id": 10, "parent_id": 0, "role": 1, "role_name": "text", "x": 840.64496, "y": 722, "w": 138.20001, "h": 22, "text": "Rulla undan: Skift"},
+    {"id": 11, "parent_id": 0, "role": 1, "role_name": "text", "x": 996.845, "y": 722, "w": 122.26001, "h": 22, "text": "Rusa: Håll Skift"},
+    {"id": 12, "parent_id": 0, "role": 1, "role_name": "text", "x": 503.47998, "y": 752, "w": 145.41003, "h": 22, "text": "Hoppa: Mellanslag"},
+    {"id": 13, "parent_id": 0, "role": 1, "role_name": "text", "x": 666.89, "y": 752, "w": 109.630005, "h": 22, "text": "Lås blicken: Q"}
   ]
 }

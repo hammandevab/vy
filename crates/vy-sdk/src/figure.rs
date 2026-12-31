@@ -40,6 +40,8 @@ pub struct Body<'a> {
     asset: Rc<Asset<'a>>,
     ids: Rc<RefCell<Vec<ModelId>>>,
     image: ResourceId,
+    /// Its images in the file's order, when it has several.
+    images: Rc<[ResourceId]>,
 }
 
 impl<'a> Body<'a> {
@@ -50,7 +52,23 @@ impl<'a> Body<'a> {
             asset: Rc::new(Asset::parse(bytes).map_err(|_| VyError::Arg)?),
             ids: Rc::default(),
             image,
+            images: Rc::from([]),
         })
+    }
+
+    /// The same painted with several images, in the order the file names
+    /// them ([`Asset::images`](crate::asset::Asset::images)): a figure whose
+    /// skin and armour are one and whose clothes are another has twice the
+    /// room for them. A part of an image that is not here has the first.
+    pub fn painted(mut self, images: &[ResourceId]) -> Self {
+        self.images = Rc::from(images);
+        self
+    }
+
+    /// The image `part` is painted with.
+    fn image_of(&self, part: &Part<'_>) -> Option<ResourceId> {
+        let own = |k: u16| self.images.get(usize::from(k)).copied();
+        part.image.map(|k| own(k).unwrap_or(self.image))
     }
 
     /// What was read.
@@ -107,7 +125,7 @@ impl<'a> Body<'a> {
         mesh.tint = core::array::from_fn(|k| part.tint[k] * tint[k]);
         mesh.gloss = part.gloss;
         mesh.unlit = part.unlit;
-        mesh.image = part.image.map(|_| self.image);
+        mesh.image = self.image_of(part);
         mesh
     }
 }
@@ -523,7 +541,7 @@ impl<'a> Things<'a> {
                 .collect();
             let ball = part.ball();
             Laid {
-                image: part.image.map(|_| b.image),
+                image: b.image_of(part),
                 unlit: part.unlit,
                 balls: instances.iter().map(|i| moved(&i.matrix, ball)).collect(),
                 instances,
