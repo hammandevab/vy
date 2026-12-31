@@ -20,6 +20,9 @@
 extern crate alloc;
 #[cfg(not(target_arch = "wasm32"))]
 extern crate std;
+// What a page has written for it is read by its own tests too.
+#[cfg(test)]
+extern crate self as vy_sdk;
 
 pub mod acts;
 pub mod aim;

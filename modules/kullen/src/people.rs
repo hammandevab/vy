@@ -15,12 +15,12 @@ use vy_sdk::fight::Does as Fights;
 use vy_sdk::figure::{Body, Figure, Things};
 use vy_sdk::gait::{Feet, Legs, Measure, On, Stride};
 use vy_sdk::math::{exp, sqrt};
-use vy_sdk::moves::{Clips, Moves, Stands};
+use vy_sdk::moves::{Moves, Stands};
 use vy_sdk::prelude::*;
 use vy_sdk::space::{place, turn, V3};
 use vy_sdk::store::Store;
 
-use crate::steg::{GUARD_RUNS, GUARD_WALKS, HERO};
+use crate::steg::{BLADE, GUARD_RUNS, GUARD_WALKS, HERO};
 use crate::world::on;
 use crate::{GUARD_CLOTH, GUARD_IMAGE, HERO_CLOTH, HERO_IMAGE};
 
@@ -129,7 +129,7 @@ impl People {
                 seen: false,
                 time: 0.3 * k as f32,
                 moves: if k < SEATS {
-                    Some(Moves::new(figure.asset(), &Clips::SWORD, HERO)?)
+                    Some(Moves::new(figure.asset(), &BLADE, HERO)?)
                 } else {
                     None
                 },

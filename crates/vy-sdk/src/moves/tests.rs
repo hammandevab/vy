@@ -1,4 +1,6 @@
-//! Held to a real figure: the hero of `modules/kullen`.
+//! Held to two real figures: the hero of `modules/kulle`, whose clips are
+//! bent to the rules, and the one of `modules/kullen`, whose clips are made in
+//! the rules' own time.
 
 use std::vec::Vec;
 
@@ -8,17 +10,22 @@ use vy_rules::fight::{Ask, Blow, GUARDS, HEAVY, HEWS, LEAPS as LEAP, ROLLS, RUSH
 
 const DT: f32 = 1.0 / 60.0;
 const STEPS: Steps = Steps {
-    walk: [1.483, 1.2],
-    run: [4.152, 0.733],
-    rush: [4.529, 0.6],
+    walk: [1.337, 1.2],
+    run: [3.702, 0.733],
+    rush: [4.094, 0.6],
 };
 
-fn hero() -> &'static [u8] {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../modules/kullen/res/hjalte.vyt"
+/// What `verktyg/steg.py` wrote for the page, as the page has it.
+#[path = "../../../../modules/kullen/src/steg.rs"]
+#[allow(dead_code)]
+mod steg;
+
+fn hero(page: &str) -> &'static [u8] {
+    let path = std::format!(
+        "{}/../../modules/{page}/res/hjalte.vyt",
+        env!("CARGO_MANIFEST_DIR")
     );
-    std::vec::Vec::leak(std::fs::read(path).expect("the hero of modules/kullen"))
+    std::vec::Vec::leak(std::fs::read(path).expect("the hero of the page"))
 }
 
 /// One who fights on flat ground, and is drawn.
@@ -32,9 +39,19 @@ struct Play {
 }
 
 impl Play {
+    /// One whose clips are bent to the rules.
     fn new() -> Self {
-        let fig = Figure::new(hero(), ResourceId(1)).expect("it can be read");
-        let moves = Moves::new(fig.asset(), &Clips::SWORD, STEPS).expect("the usual names");
+        Self::of("kulle", &Clips::SWORD, STEPS)
+    }
+
+    /// One whose clips are in the rules' own time.
+    fn own() -> Self {
+        Self::of("kullen", &steg::BLADE, steg::HERO)
+    }
+
+    fn of(page: &str, clips: &'static Clips, steps: Steps) -> Self {
+        let fig = Figure::new(hero(page), ResourceId(1)).expect("it can be read");
+        let moves = Moves::new(fig.asset(), clips, steps).expect("the usual names");
         Play {
             fig,
             moves,
@@ -110,7 +127,8 @@ fn the_feet_stay_while_the_weight_goes_over_them() {
     });
     assert!(crate::space::length(sub(hips(&pose), was)) > 0.05);
     for (a, b) in had.into_iter().zip(ankles(&pose)) {
-        assert!(crate::space::length(sub(a, b)) < 0.03, "{a:?} {b:?}");
+        // Its rear leg is all but straight here, and gives the rest.
+        assert!(crate::space::length(sub(a, b)) < 0.04, "{a:?} {b:?}");
     }
 }
 
@@ -118,7 +136,12 @@ fn the_feet_stay_while_the_weight_goes_over_them() {
 /// head never leaps, and what is held is never far down in the ground.
 #[test]
 fn nothing_snaps_between_one_thing_and_the_next() {
-    let mut p = Play::new();
+    for p in [Play::new(), Play::own()] {
+        does_it_all(p);
+    }
+}
+
+fn does_it_all(mut p: Play) {
     let go = [0.0, 1.0];
     let ask = |go: V2, press: u8, hold: u8| Ask {
         go,
@@ -191,7 +214,12 @@ fn nothing_snaps_between_one_thing_and_the_next() {
 
 #[test]
 fn one_who_is_hit_goes_the_way_of_the_blow_and_comes_back() {
-    let mut p = Play::new();
+    for p in [Play::new(), Play::own()] {
+        is_hit(p);
+    }
+}
+
+fn is_hit(mut p: Play) {
     for _ in 0..30 {
         p.step(&Ask::default());
     }
@@ -236,7 +264,7 @@ fn he_blinks_now_and_then() {
         let up = sub(head([0.0, 1.0, 0.0]), head([0.0; 3]));
         crate::space::dot(sub(a, o), up)
     };
-    let mut p = Play::new();
+    let mut p = Play::own();
     p.step(&Ask::default());
     let sees = lids(&p);
     for _ in 0..80 {
@@ -248,4 +276,57 @@ fn he_blinks_now_and_then() {
         m.min(lids(&p))
     });
     assert!(least < sees - 0.3, "they come down: {least} from {sees}");
+}
+
+/// Where a clip of the rules' own time says that it bites, the rules strike;
+/// and it is long enough for all that the rules hold him in it.
+#[test]
+fn clips_in_the_rules_own_time_bite_when_the_rules_do() {
+    let c = &steg::BLADE;
+    let arms = &Arms::SWORD;
+    let p = Play::own();
+    let asset = p.fig.asset();
+    let blows = c.quick.iter().enumerate();
+    for (cut, s) in blows
+        .map(|(n, cut)| (cut, arms.swing(n)))
+        .chain([(&c.heavy, arms.heavy)])
+    {
+        let bites = cut.at[2] - cut.at[0];
+        assert!((bites - s.bite).abs() < 1.0e-3, "{} {bites}", cut.clip);
+        assert!(cut.at[4] - cut.at[0] >= s.long, "{}", cut.clip);
+        assert!(cut.at.windows(2).all(|w| w[1] >= w[0]), "{}", cut.clip);
+        assert!((long(asset, cut.clip) - cut.at[4]).abs() < 0.02);
+    }
+    assert!(long(asset, c.roll.0) >= fight::ROLL);
+    assert!(long(asset, c.slam.0) - c.slam.1[1] >= fight::SLAM);
+    assert!(long(asset, c.parry.unwrap()) >= PARRIES);
+}
+
+/// The feet stand still through a blow struck where he stands, and he ends it
+/// as he stood: what is left of the clip is gone on with.
+#[test]
+fn a_blow_of_its_own_time_is_finished_when_the_rules_are_done() {
+    let mut p = Play::own();
+    for _ in 0..60 {
+        p.step(&Ask::default());
+    }
+    p.step(&Ask {
+        press: HEWS,
+        ..Ask::default()
+    });
+    let mut rules = 0;
+    while p.f.does == Does::Hews {
+        p.step(&Ask::default());
+        rules += 1;
+    }
+    let mut after = 0;
+    while p.moves.tail.is_some() {
+        p.step(&Ask::default());
+        after += 1;
+        assert!(after < 120, "it is over some time");
+    }
+    let c = &steg::BLADE.quick[0];
+    let all = (rules + after) as f32 * DT;
+    assert!((all - c.at[4]).abs() < 0.12, "{all} of {}", c.at[4]);
+    assert!(after > 10, "{after}");
 }
