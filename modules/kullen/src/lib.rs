@@ -130,15 +130,18 @@ pub(crate) const HERO_CLOTH: ResourceId = ResourceId(51);
 pub(crate) const GUARD_CLOTH: ResourceId = ResourceId(52);
 pub(crate) const HERO_WEAVE: ResourceId = ResourceId(53);
 pub(crate) const GUARD_WEAVE: ResourceId = ResourceId(54);
+/// The hero in a simpler form, for the others who play when they are far away.
+pub(crate) const HERO_FAR: ResourceId = ResourceId(55);
 
 /// The bodies, and which places need them. This game has one place.
-static WARES: [Ware; 6] = [
+static WARES: [Ware; 7] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
     Ware::file("guard", GUARD, GUARD_IMAGE, ALL),
     Ware::file("svard", SWORD, SWORD_IMAGE, ALL),
     Ware::file("slagga", MAUL, MAUL_IMAGE, ALL),
     Ware::file("fyr", BEACON_FILE, BEACON, ALL),
     Ware::file("guard-far", GUARD_FAR, GUARD_IMAGE, ALL),
+    Ware::file("hero-far", HERO_FAR, HERO_IMAGE, ALL),
 ];
 
 /// What the player can do, and with what from the start.
