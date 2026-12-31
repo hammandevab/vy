@@ -263,7 +263,7 @@ impl Now {
 
 /// The weight in a blow: back on its heels, the hips round before the
 /// shoulders, ahead and down as it bites; and its eyes on who it strikes.
-fn bears(pose: &mut Pose, asset: &Asset<'_>, c: &Cut, n: &Now, hard: f32) {
+fn bears(pose: &mut Pose, asset: &Asset<'_>, c: &Cut, n: &Now, hard: f32, hand: f32) {
     let (w, h) = (hard * n.winds, hard * n.hits);
     // What is left of the shock after it bit.
     let rings = if n.since > 0.0 {
@@ -277,8 +277,9 @@ fn bears(pose: &mut Pose, asset: &Asset<'_>, c: &Cut, n: &Now, hard: f32) {
         -0.09 * w + 0.13 * h,
     ];
     shift(pose, asset, "Hips", by);
-    let hips = c.side * hard * (-0.24 * n.winds + 0.22 * n.leads);
-    let round = c.side * hard * (-0.26 * n.winds + 0.24 * n.comes);
+    let side = hand * c.side * hard;
+    let hips = side * (-0.24 * n.winds + 0.22 * n.leads);
+    let round = side * (-0.26 * n.winds + 0.24 * n.comes);
     let on = -0.13 * w * (0.4 + c.down.max(0.0)) + 0.20 * c.down * h + 0.05 * hard * rings;
     turn(pose, asset, "Hips", 0.3 * on, hips, 0.0);
     turn(pose, asset, "Spine02", 0.4 * on, 0.4 * round, 0.0);
@@ -437,6 +438,9 @@ pub struct Moves {
     did: (&'static str, f32, f32),
     fell: Option<usize>,
     cuts: bool,
+    /// 1 when its left is along x, as a figure read as it was drawn has it,
+    /// and −1 when it is turned as in a mirror, and right-handed on screen.
+    hand: f32,
 }
 
 impl Moves {
@@ -446,6 +450,7 @@ impl Moves {
     pub fn new(asset: &Asset<'_>, clips: &'static Clips, steps: Steps) -> Option<Self> {
         let legs = Legs::usual(asset)?;
         asset.clip(clips.ready)?;
+        let hips = legs.legs.map(|l| l.points(asset, &asset.rest())[0][0]);
         Some(Moves {
             clips,
             steps,
@@ -468,6 +473,7 @@ impl Moves {
             did: ("", 0.0, 0.0),
             fell: None,
             cuts: false,
+            hand: if hips[0] < hips[1] { -1.0 } else { 1.0 },
         })
     }
 
@@ -547,7 +553,9 @@ impl Moves {
                 turn(&mut to.pose, asset, "Hips", leans, 0.0, 0.0);
             }
             if f.met[0] < PARRIES || f.met[1] < BORNE || f.does == Does::Guards {
-                planted(&mut to.pose, asset, &self.legs, |p| meets(p, asset, f));
+                planted(&mut to.pose, asset, &self.legs, |p| {
+                    meets(p, asset, f, self.hand)
+                });
             }
             if f.met[0] < 0.3 || f.met[1] < 0.2 {
                 to.rate = 90.0;
@@ -854,7 +862,7 @@ impl Moves {
         };
         let mut pose = self.clip(fig, cut.clip, now.at(&cut.at))?;
         planted(&mut pose, asset, &self.legs, |p| {
-            bears(p, asset, &cut, &now, hard)
+            bears(p, asset, &cut, &now, hard, self.hand)
         });
         if now.ends > 0.0 && !f.goes_on() {
             // Up again, and on its guard. Between two of a row it is not.
@@ -920,8 +928,9 @@ impl Moves {
             let roll = 0.16 * aside * late + x * whips;
             turn(p, asset, "Head", -z * whips, -0.45 * aside * k, roll);
             // Its arms are flung out: the guard is open.
-            turn(p, asset, "RightArm", 0.30 * late, 0.0, -0.35 * k);
-            turn(p, asset, "LeftArm", 0.36 * late, 0.0, 0.42 * k);
+            let hand = self.hand;
+            turn(p, asset, "RightArm", 0.30 * late, 0.0, -0.35 * hand * k);
+            turn(p, asset, "LeftArm", 0.36 * late, 0.0, 0.42 * hand * k);
         });
         Ok(pose)
     }
@@ -953,7 +962,7 @@ impl Moves {
                 arm,
                 0.16 * much * k * sways,
                 0.0,
-                much * k * out,
+                self.hand * much * k * out,
             );
             let leg = much * (0.30 - 0.22 * k * sin(2.6 * t));
             turn(pose, asset, thigh, -leg, 0.0, 0.0);
@@ -992,7 +1001,7 @@ pub fn glance(t: f32, who: f32) -> (f32, f32) {
 
 /// What the arms and the back do as a blow is met: thrown aside when it is
 /// parried, and only pushed back when it is borne; and how a guard comes up.
-fn meets(pose: &mut Pose, asset: &Asset<'_>, f: &Fighter) {
+fn meets(pose: &mut Pose, asset: &Asset<'_>, f: &Fighter, hand: f32) {
     let [parried, struck] = f.met;
     if parried < PARRIES {
         // It steps into it, throws it off with all its back, is held there
@@ -1002,14 +1011,21 @@ fn meets(pose: &mut Pose, asset: &Asset<'_>, f: &Fighter) {
         let k = (1.0 - u * u) * (1.0 - ease((t - 0.2) / 0.4));
         let rings = exp(-14.0 * t) * sin(60.0 * t);
         shift(pose, asset, "Hips", [0.0, -0.09 * k, 0.15 * k]);
-        turn(pose, asset, "Hips", 0.06 * k, 0.28 * k, 0.0);
-        turn(pose, asset, "Spine02", -0.06 * k, 0.30 * k, 0.0);
-        turn(pose, asset, "Spine", -0.16 * k + 0.1 * rings, 0.42 * k, 0.0);
-        turn(pose, asset, "Head", 0.12 * k, -0.85 * k, 0.0);
+        turn(pose, asset, "Hips", 0.06 * k, hand * 0.28 * k, 0.0);
+        turn(pose, asset, "Spine02", -0.06 * k, hand * 0.30 * k, 0.0);
+        turn(
+            pose,
+            asset,
+            "Spine",
+            -0.16 * k + 0.1 * rings,
+            hand * 0.42 * k,
+            0.0,
+        );
+        turn(pose, asset, "Head", 0.12 * k, hand * -0.85 * k, 0.0);
         turn(pose, asset, "RightArm", -0.3 * k + 0.2 * rings, 0.0, 0.0);
         // The blade up and over, so that what it met goes past.
-        turn(pose, asset, "RightHand", 0.0, 0.0, k);
-        turn(pose, asset, "LeftArm", 0.3 * k, 0.0, 0.45 * k);
+        turn(pose, asset, "RightHand", 0.0, 0.0, hand * k);
+        turn(pose, asset, "LeftArm", 0.3 * k, 0.0, hand * 0.45 * k);
     } else if struck < BORNE {
         // Down in its knees and back, and up again behind its guard.
         let t = struck;
@@ -1021,17 +1037,17 @@ fn meets(pose: &mut Pose, asset: &Asset<'_>, f: &Fighter) {
             "Hips",
             [0.0, -0.21 * k + 0.02 * rings, -0.24 * k],
         );
-        turn(pose, asset, "Hips", -0.14 * k, 0.12 * k, 0.0);
-        turn(pose, asset, "Spine02", -0.20 * k, 0.14 * k, 0.0);
+        turn(pose, asset, "Hips", -0.14 * k, hand * 0.12 * k, 0.0);
+        turn(pose, asset, "Spine02", -0.20 * k, hand * 0.14 * k, 0.0);
         turn(
             pose,
             asset,
             "Spine",
             -0.16 * k + 0.10 * rings,
-            0.14 * k,
+            hand * 0.14 * k,
             0.0,
         );
-        turn(pose, asset, "Head", 0.50 * k, -0.34 * k, 0.0);
+        turn(pose, asset, "Head", 0.50 * k, hand * -0.34 * k, 0.0);
         turn(pose, asset, "RightArm", -0.55 * k, 0.0, 0.0);
         turn(pose, asset, "LeftArm", -0.55 * k, 0.0, 0.0);
     } else if f.does == Does::Guards && f.t < 0.4 {

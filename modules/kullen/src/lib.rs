@@ -118,6 +118,11 @@ pub(crate) const PINE: ResourceId = ResourceId(16);
 
 /// The guard in a simpler form, for one who stands far away.
 pub(crate) const GUARD_FAR: ResourceId = ResourceId(44);
+/// What the figures wear: a picture of its own beside the one of their bodies.
+pub(crate) const HERO_CLOTH: ResourceId = ResourceId(45);
+pub(crate) const GUARD_CLOTH: ResourceId = ResourceId(46);
+pub(crate) const HERO_WEAVE: ResourceId = ResourceId(47);
+pub(crate) const GUARD_WEAVE: ResourceId = ResourceId(48);
 
 /// The bodies, and which places need them. This game has one place.
 static WARES: [Ware; 6] = [

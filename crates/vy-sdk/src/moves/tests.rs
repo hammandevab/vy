@@ -106,7 +106,7 @@ fn the_feet_stay_while_the_weight_goes_over_them() {
     let was = hips(&pose);
     let now = Now::of(cut, 0.15, (0.15, 0.4), false);
     planted(&mut pose, asset, &p.moves.legs, |pose| {
-        bears(pose, asset, cut, &now, 1.0);
+        bears(pose, asset, cut, &now, 1.0, 1.0);
     });
     assert!(crate::space::length(sub(hips(&pose), was)) > 0.05);
     for (a, b) in had.into_iter().zip(ankles(&pose)) {

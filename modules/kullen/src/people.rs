@@ -22,6 +22,7 @@ use vy_sdk::store::Store;
 
 use crate::steg::{GUARD_RUNS, GUARD_WALKS, HERO};
 use crate::world::on;
+use crate::{GUARD_CLOTH, GUARD_IMAGE, HERO_CLOTH, HERO_IMAGE};
 
 /// The blows of a guard: the clip, and where in it it begins, bites and ends.
 /// The first is over its head, and may be parried; the other goes all round.
@@ -32,6 +33,9 @@ const GUARD_BLOWS: [(&str, [f32; 3]); 2] =
 /// from the one who plays it is posed every other frame.
 const FAR: f32 = 11.0;
 const REMOTE: f32 = 15.0;
+
+/// A guard's pictures: its body, and what it wears.
+const GUARDS_IMAGES: [ResourceId; 2] = [GUARD_IMAGE, GUARD_CLOTH];
 
 /// How long a round of reeling is.
 const REELS: f32 = 2.4;
@@ -111,7 +115,11 @@ impl People {
         let mut all = Vec::new();
         for k in 0..SEATS + GUARDS {
             let name = if k < SEATS { "hero" } else { "guard" };
-            let figure = Figure::of(store.body(name)?);
+            let figure = Figure::of(store.body(name)?.painted(if k < SEATS {
+                &[HERO_IMAGE, HERO_CLOTH]
+            } else {
+                &GUARDS_IMAGES
+            }));
             let legs = Legs::usual(figure.asset())?;
             all.push(One {
                 feet: Feet::new(legs),
@@ -134,7 +142,7 @@ impl People {
             all,
             fell: Vec::new(),
             held: [held("svard")?, held("slagga")?],
-            far: store.body("guard-far")?,
+            far: store.body("guard-far")?.painted(&GUARDS_IMAGES),
             frame: 0,
         })
     }
@@ -277,7 +285,8 @@ impl People {
 /// Where foot `foot` of the one at `at` came down.
 fn foot_of(who: usize, at: [f32; 2], foot: usize) -> Fell {
     let at = on(at, 0.05);
-    let side = if foot == 0 { 0.1 } else { -0.1 };
+    // Its left is where x is less: see `verktyg/till_glb.py`.
+    let side = if foot == 0 { -0.1 } else { 0.1 };
     Fell {
         who,
         at: [at[0] + side, at[1], at[2]],
