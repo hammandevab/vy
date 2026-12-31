@@ -33,7 +33,7 @@ const GUARD_BLOWS: [(&str, [f32; 3]); 2] =
 
 /// How far from the eye a hero and a guard are drawn in their simpler shape,
 /// and how far from the one who plays a guard is posed every other frame.
-const FAR: [f32; 2] = [8.0, 11.0];
+const FAR: [f32; 2] = [5.5, 11.0];
 const REMOTE: f32 = 15.0;
 /// How far from its middle anything of a figure reaches, what it holds with it.
 const TALL: f32 = 2.2;
