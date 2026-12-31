@@ -17,7 +17,7 @@
 //! | `src/people.rs` | which pose each figure has |
 //! | `src/fx.rs`, `src/sounds.rs` | sparks, light, and what is heard |
 //! | `src/words.rs` | every word on the screen |
-//! | `src/steg.rs` | how the figures' steps go, written by `vy-dev gait` |
+//! | `src/steg.rs` | how the figures' steps go: the numbers `vy-dev gait` says |
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
@@ -38,7 +38,7 @@ use alloc::vec::Vec;
 use fx::Fx;
 use menu::Menu;
 use people::People;
-use rules::{hill, Ask, Game, What, SEATS};
+use rules::{hill, Ask, Game, What, SEATS, SWORD as ARMS};
 use sounds::Sounds;
 use vy_sdk::acts::{key, trigger, Act, Acts, Kept};
 use vy_sdk::aim::{Aim, Mark};
@@ -289,7 +289,9 @@ impl Page {
                     self.struck = (self.now, 0.35);
                     // The last of a row and a heavy one are felt the most.
                     let me = &self.table.world().heroes[self.table.me()].fight;
-                    let hard = if me.does == fight::Does::Heavy || me.n == 2 {
+                    let hard = if me.does == fight::Does::Heavy
+                        || me.n > 0 && usize::from(me.n) + 1 == ARMS.quick.len()
+                    {
                         1.0
                     } else {
                         0.6

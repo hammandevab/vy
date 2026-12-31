@@ -66,8 +66,10 @@ const GLINT: f32 = 0.15;
 /// When what comes after a roll and a slam may begin.
 const ROLLED: f32 = 0.36;
 const KNELT: f32 = 0.24;
-/// Seconds into a guard in which it parries.
+/// Seconds into a guard in which it parries, and how long it has to have been
+/// down before that: one who raises it again and again bears, and no more.
 pub const PARRY: f32 = 0.2;
+const FRESH: f32 = 0.4;
 /// How long a blow is held to be full.
 pub const CHARGE: f32 = 0.9;
 /// One that is let go before this was not held at all: it is a quick one.
@@ -351,6 +353,9 @@ pub struct Fighter {
     pub rush: bool,
     /// A heavy blow is asked for, and waits for what it does to be over.
     draws: bool,
+    /// Seconds since its guard was up, and whether the one that is may parry.
+    rested: f32,
+    parries: bool,
     bitten: bool,
     next: bool,
     glinted: bool,
@@ -359,8 +364,8 @@ pub struct Fighter {
     wants: [f32; 3],
 }
 crate::wire!(struct Fighter {
-    does, t, n, power, yaw, way, life, breath, winded, stop, met, rush, draws, bitten, next,
-    glinted, held, mercy, wants
+    does, t, n, power, yaw, way, life, breath, winded, stop, met, rush, draws, rested,
+    parries, bitten, next, glinted, held, mercy, wants
 });
 
 impl Default for Fighter {
@@ -463,6 +468,8 @@ impl Fighter {
             met: [9.0; 2],
             rush: false,
             draws: false,
+            rested: 9.0,
+            parries: false,
             bitten: false,
             next: false,
             glinted: false,
@@ -508,6 +515,11 @@ impl Fighter {
         (self.does, self.t, self.bitten, self.next) = (what, 0.0, false, false);
     }
 
+    fn raises(&mut self) {
+        self.parries = self.rested >= FRESH;
+        self.now(Does::Guards);
+    }
+
     fn spends(&mut self, much: f32) {
         self.breath -= much;
         if self.breath <= 0.0 {
@@ -550,6 +562,11 @@ impl Fighter {
             *v = (*v + dt).min(9.0);
         }
         self.mercy = (self.mercy - dt).max(0.0);
+        self.rested = if self.does == Does::Guards {
+            0.0
+        } else {
+            (self.rested + dt).min(9.0)
+        };
         if self.winded > 0.0 {
             self.winded -= dt;
         } else if !self.rush {
@@ -617,7 +634,7 @@ impl Fighter {
         if !self.free() {
             if raises && whole && footed {
                 aim(self);
-                self.now(Does::Guards);
+                self.raises();
             }
             return;
         }
@@ -651,7 +668,7 @@ impl Fighter {
             && (raises || self.does != Does::Holds)
         {
             aim(self);
-            self.now(Does::Guards);
+            self.raises();
         }
     }
 
@@ -705,7 +722,7 @@ impl Fighter {
                 self.strikes(&swing, (1.0, arms.heft[usize::from(last)]), out);
                 if self.next && self.t >= AROUND * swing.long {
                     self.done(HEWS);
-                    let n = (usize::from(self.n) + 1) % arms.quick.len();
+                    let n = (usize::from(self.n) + 1) % arms.quick.len().max(1);
                     if let Some(yaw) = ask.aim {
                         self.yaw = yaw;
                     }
@@ -815,7 +832,7 @@ impl Fighter {
         let far = sqrt(d[0] * d[0] + d[1] * d[1]);
         let faces = far < 0.4 || round(self.yaw, atan2(d[0], d[1])).abs() < 1.5;
         let guards = self.does == Does::Guards && faces && !blow.void;
-        if guards && blow.parry && self.t < PARRY {
+        if guards && blow.parry && self.parries && self.t < PARRY {
             self.breath = (self.breath + RIGHT).min(BREATH);
             self.met[0] = 0.0;
             self.bites(0.5);
@@ -1156,6 +1173,26 @@ mod tests {
     }
 
     #[test]
+    fn a_guard_that_is_raised_again_and_again_only_bears() {
+        let mut f = Fighter::new();
+        f.breath = 100.0;
+        let mut parried = 0;
+        for k in 0..60 * 20 {
+            let hold = if k % 12 < 6 { GUARDS } else { 0 };
+            f.step(&Arms::SWORD, &asks(0, hold), true, DT);
+            if k % 60 == 50 {
+                (f.breath, f.life) = (100.0, 100.0);
+                parried += usize::from(f.takes([0.0; 2], &CLAW) == Took::Parried);
+            }
+        }
+        assert_eq!(parried, 0);
+        // One that has been down for a while is as good as the first.
+        waits(&mut f, 0, 0.5);
+        f.step(&Arms::SWORD, &asks(0, GUARDS), true, DT);
+        assert_eq!(f.takes([0.0; 2], &CLAW), Took::Parried);
+    }
+
+    #[test]
     fn what_makes_no_sense_does_no_harm() {
         let bare = Arms {
             quick: &[],
@@ -1164,13 +1201,14 @@ mod tests {
         for wild in [f32::NAN, f32::INFINITY, -1.0e9, 1.0e30] {
             for hold in 0..8 {
                 let mut f = Fighter::new();
-                let ask = Ask {
-                    go: [wild.clamp(-1.0, 1.0), 0.0],
-                    press: HEWS | ROLLS,
-                    hold,
-                    aim: Some(wild),
-                };
-                for _ in 0..200 {
+                for k in 0..400 {
+                    // Rolls for a while, and then only blows.
+                    let ask = Ask {
+                        go: [wild.clamp(-1.0, 1.0), 0.0],
+                        press: if k < 100 { HEWS | ROLLS } else { HEWS },
+                        hold,
+                        aim: Some(wild),
+                    };
                     let out = f.step(&bare, &ask, true, DT);
                     assert!(out.go.iter().all(|v| v.is_finite()));
                     assert!(f.yaw.is_finite() && f.yaw.abs() < 3.2);

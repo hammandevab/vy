@@ -114,3 +114,32 @@ Alla sexton fynden är tagna, i Kullen och i spelmallen, som har fått samma str
 16. Ägaren har sagt ja till att rörelserna ligger öppet. Det står i `KALLOR.md` och `FIGURER.md`.
 
 Den som ögat är inne i ritas inte: det syntes när striden filmades.
+
+## Tilläggen (samma granskning, andra omgången)
+
+Granskad: c4989189 mot afce368a. **Dom.** Slå ihop efter 1. Rättningarna håller, utom en halv, och `--moves` är stadig.
+
+1. *Medel:* **fynd 13 är bara halvt rättat.** Ett vapen utan snabba hugg kraschar vid andra trycket (`fight.rs:708`, delning med noll), och
+   då faller rummet på servern också. Provet missar det, för det trycker rulle samtidigt. *Lägg till* `.max(1)`, *och ett prov med bara hugg.*
+2. *Medel:* **att trycka skydd om och om igen är nästan bäst.** Skyddet vänder honom nu själv, så det hjälper åt alla håll. Fem tryck i
+   sekunden parerar 135 gula slag av 200, och 12 steg nere och 2 uppe 172. Det kostar inget, och varje parering ger liv och andning.
+   *Låt ett skydd som höjs igen inom 0,4 s bära, men inte parera* (inte prövat).
+3. *Litet, mallen:* "Ett nytt drag" (`game_claude.md:51`) stämmer inte längre. Hjältens ställningar ligger i SDK:n, så `src/people.rs` har ingen
+   plats för en ny: säg att den läggs på efter `moves.frame`. Och "en siffra till" är nästa bit, 8: den som tar 3 får hugg och rulle.
+4. *Litet:* gamla rader i `SPEL.md:97` och `:110`. Klippet är 3,7 m, inte 3,6, och `blow` gäller bara vakterna. `gait --out src/steg.rs` skriver över
+   `HERO` och vakternas mått, så att mallen inte bygger. `src/lib.rs:20` säger också att filen skrivs av `gait`.
+5. *Litet:* byter man till `GREATSWORD` eller `HAMMER`, som mallen föreslår, känns det sista hugget aldrig hårt: `me.n == 2` (`kulle/src/lib.rs:289`, `kullen` `:349`).
+6. *Litet:* `--moves` släpper skalning och förflyttning av andra leder än höften utan att säga det (43 av 216 kanaler i hjältens egna klipp, högst 9 mm).
+   `--clips ,` svarar att filen inte har några klipp. Reservtexten bjuder fortfarande ut Ctrl, också i en webbläsare.
+
+**Det som höll.** Skyddet: 144 av 144 parerade i sista stund och 144 av 144 burna när det hölls, från 36 håll. Murarna: 432 000 steg i trängsel med
+odödliga vakter, aldrig inne i något och aldrig igenom, största steg 0,31 m (en rulle). Tungt hugg: snabba tryck ger högst 1,07 gånger ett hugg i rad
+med alla fem vapnen, och ett fulladdat 1,1 till 1,4. Andningen: rusning hälften av tiden, 70 % för den som släpper ibland. Slumpade frågor med NaN
+och långa steg gör ingen skada. `--moves`: 1 500 trasiga filer gav ingen krasch och inget tal som inte är ett tal, och ett nej ändrar inget. Jag följde
+mallens råd med en figur utan svärd: rörelserna satt, sidans sex prov var gröna, och den stod rätt i fyra bilder. Tiderna i `EXEMPEL.md` stämmer.
+**Bevis.** Gröna: `vy-rules` 76, `gltf` 18, Kullens regler 11, mallens 9 (också med de andra fyra vapnen). **Inte prövat.** Webbläsare, telefon, ljud,
+ett rum över nätet, konformansfallen, `mall/` och `mall-spel/`. **Rekommendation.** Merge efter 1; ta 2 till 4 innan någon bygger på mallen.
+
+**Uppföljning, andra omgången.** 1: `.max(1)`, och provet trycker bara hugg i trehundra steg. 2: ett skydd parerar bara om det har varit nere
+i 0,4 s, annars bär det; prov med fem tryck i sekunden ger ingen parering. 3 och 4: texterna är rättade. 5: "sista i raden" räknas ur vapnet.
+6: `--moves` säger vilka leder som förlorar något (över 2 cm), `--clips ,` säger vad som är fel, och reservtexten säger bara F.

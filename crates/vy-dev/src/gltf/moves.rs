@@ -231,7 +231,7 @@ pub(super) fn wears(
         }
         at += long;
     }
-    let mut lacks: Vec<&str> = Vec::new();
+    let (mut lacks, mut drops): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
     for c in lent {
         w.name(c.name)?;
         w.f32(c.duration);
@@ -293,7 +293,21 @@ pub(super) fn wears(
                         }
                     })
                     .collect(),
-                _ => continue,
+                _ => {
+                    // Said only when something is lost: most keys here say
+                    // what the joint is at rest.
+                    let rest = &from.nodes[k].rest;
+                    let still = if ch.path == Path::Scale {
+                        rest.s
+                    } else {
+                        rest.t
+                    };
+                    let mut moves = keys.flat_map(|(_, v)| (0..3).map(move |i| (i, v[i])));
+                    if moves.any(|(i, v)| (v - still[i]).abs() > 0.02) && !drops.contains(&name) {
+                        drops.push(name);
+                    }
+                    continue;
+                }
             };
             w.u16(index16(to, "nodes")?);
             w.u8(match ch.path {
@@ -325,6 +339,12 @@ pub(super) fn wears(
         notes.push(format!(
             "the figure has no joint {}: what moves there was left out",
             lacks.join(", ")
+        ));
+    }
+    if !drops.is_empty() {
+        notes.push(format!(
+            "only the hips go anywhere, and nothing grows: that {} did so was left out",
+            drops.join(", ")
         ));
     }
     // How many clips it has is the last of the five counts (`VYT1`).

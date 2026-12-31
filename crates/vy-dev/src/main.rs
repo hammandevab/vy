@@ -256,6 +256,9 @@ fn cmd_import(args: &[String]) -> Result<ExitCode> {
     if clips.is_some() && moves.is_none() {
         bail!("--clips says which of the clips that --moves lends");
     }
+    if clips.as_ref().is_some_and(Vec::is_empty) {
+        bail!("--clips names no clip: write them with commas between, as Ga,Snurr");
+    }
     let ways = vy_dev::gltf::Ways {
         triangles,
         name,

@@ -68,8 +68,9 @@ fn the_guide_has_the_layers_order() {
 fn the_guides_times_are_the_games() {
     let guards = read("modules/kulle/rules/src/guards.rs");
     assert!(guards.contains("    warn: 0.95,"));
-    let rules = read("modules/kulle/rules/src/lib.rs");
-    assert!(rules.contains("const WANTS: f32 = 0.25;"));
+    let guide = read("docs/3d-lager/SPEL.md");
+    let early = format!("{}", vy_sdk::fight::EARLY).replace('.', ",");
+    assert!(guide.contains(&format!("{early} s")), "{early}");
     let people = read("modules/kulle/src/people.rs");
     assert!(people.contains("fn blow("));
 }
