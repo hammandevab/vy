@@ -1,6 +1,7 @@
 //! A fight with a weapon in the hand: blows in a row, one that is held back
 //! and let go, a guard that parries, a roll, a rush, a blow down out of a
-//! leap, and the breath that all of it costs.
+//! leap, and the breath: a roll, a rush, a heavy blow and what a guard bears
+//! cost of it, and quick blows do not.
 //!
 //! The numbers are those of a large game that has been played for long: they
 //! are where to begin, and not where one arrives. [`Fighter::step`] says what
@@ -69,6 +70,11 @@ const KNELT: f32 = 0.24;
 pub const PARRY: f32 = 0.2;
 /// How long a blow is held to be full.
 pub const CHARGE: f32 = 0.9;
+/// One that is let go before this was not held at all: it is a quick one.
+pub const TAP: f32 = 0.15;
+/// So much of a blow is over before another begins. A roll and a guard need
+/// not wait.
+const AROUND: f32 = 0.82;
 /// How long one is out of it who was struck, and unhurt after that.
 pub const HURT: f32 = 0.38;
 const MERCY: f32 = 0.7;
@@ -83,7 +89,12 @@ pub const BREATH: f32 = 100.0;
 const MENDS: f32 = 24.0;
 const ROLL_COSTS: f32 = 16.0;
 const DIVE_COSTS: f32 = 12.0;
-const RUSH_COSTS: f32 = 26.0;
+const HEAVY_COSTS: f32 = 10.0;
+const RUSH_COSTS: f32 = 11.0;
+/// How much of it there has to be before a rush begins.
+const RUSH_NEEDS: f32 = 25.0;
+/// A guard that is up lets one get so much of it back.
+const GUARD_MENDS: f32 = 0.3;
 /// What one gets back who rolls or parries in the right moment.
 const RIGHT: f32 = 25.0;
 /// How long one is spent who has none left.
@@ -132,8 +143,8 @@ impl Swing {
 pub struct Arms {
     /// Its quick blows, in a row; after the last comes the first again.
     pub quick: &'static [Swing],
-    /// The one that is held back. Held for [`CHARGE`] it is nearly twice as
-    /// hard.
+    /// The one that is held back: seven tenths of this when it has hardly been
+    /// held, and nearly twice it after [`CHARGE`].
     pub heavy: Swing,
     /// How hard its quick ones are felt, 0 to 1, and the last of them.
     pub heft: [f32; 2],
@@ -189,9 +200,10 @@ impl Arms {
         heft: [0.2, 0.6],
     };
 
-    /// Its quick blow `n` of a row.
+    /// Its quick blow `n` of a row. One without quick ones has the heavy.
     pub fn swing(&self, n: usize) -> Swing {
-        self.quick[n % self.quick.len()]
+        let k = n % self.quick.len().max(1);
+        self.quick.get(k).copied().unwrap_or(self.heavy)
     }
 }
 
@@ -335,6 +347,10 @@ pub struct Fighter {
     pub stop: f32,
     /// Seconds since it parried, and since something struck its guard.
     pub met: [f32; 2],
+    /// It rushes.
+    pub rush: bool,
+    /// A heavy blow is asked for, and waits for what it does to be over.
+    draws: bool,
     bitten: bool,
     next: bool,
     glinted: bool,
@@ -343,8 +359,8 @@ pub struct Fighter {
     wants: [f32; 3],
 }
 crate::wire!(struct Fighter {
-    does, t, n, power, yaw, way, life, breath, winded, stop, met, bitten, next, glinted, held,
-    mercy, wants
+    does, t, n, power, yaw, way, life, breath, winded, stop, met, rush, draws, bitten, next,
+    glinted, held, mercy, wants
 });
 
 impl Default for Fighter {
@@ -353,16 +369,18 @@ impl Default for Fighter {
     }
 }
 
-/// The turn from `a` to `b`, −π to π.
+/// The turn from `a` to `b`, −π to π; none to what is no way.
 fn round(a: f32, b: f32) -> f32 {
-    let mut d = b - a;
-    while d > PI {
-        d -= 2.0 * PI;
+    let d = (b - a) % (2.0 * PI);
+    if d > PI {
+        d - 2.0 * PI
+    } else if d < -PI {
+        d + 2.0 * PI
+    } else if d.is_finite() {
+        d
+    } else {
+        0.0
     }
-    while d < -PI {
-        d += 2.0 * PI;
-    }
-    d
 }
 
 fn towards(a: f32, b: f32, most: f32) -> f32 {
@@ -394,6 +412,40 @@ pub fn aims(at: V2, want: f32, reach: f32, foes: impl Iterator<Item = (V2, f32)>
     best.1
 }
 
+/// Which way a guard is to be held by one at `at`: towards the blow that bites
+/// first of `blows`, where each comes from and in how many seconds. `None`
+/// when there is none. One who holds a guard means the one who strikes, and
+/// has not always said whom that is.
+pub fn wards(at: V2, blows: impl Iterator<Item = (V2, f32)>) -> Option<f32> {
+    let first = blows.min_by(|a, b| a.1.total_cmp(&b.1))?.0;
+    Some(atan2(first[0] - at[0], first[1] - at[1]))
+}
+
+/// The way `go` of one at `at`, metres a second, where nobody goes through
+/// another: `solid` is where each stands, and nobody comes nearer to one than
+/// `apart`. It is a way to go and not a place, so that walls and edges hold
+/// one who is pushed as well (`walk::Walker::step`).
+pub fn round_about(at: V2, mut go: V2, solid: impl Iterator<Item = V2>, apart: f32, dt: f32) -> V2 {
+    for there in solid {
+        let d = [at[0] - there[0], at[1] - there[1]];
+        let far = sqrt(d[0] * d[0] + d[1] * d[1]);
+        if far < 1.0e-3 {
+            continue;
+        }
+        let out = times(d, 1.0 / far);
+        // How fast one may come nearer, and out again at most as fast as one runs.
+        let most = ((far - apart) / dt).max(-5.0);
+        let nears = -(go[0] * out[0] + go[1] * out[1]);
+        if nears > most {
+            go = [
+                go[0] + (nears - most) * out[0],
+                go[1] + (nears - most) * out[1],
+            ];
+        }
+    }
+    go
+}
+
 impl Fighter {
     /// Whole, and turned along +z.
     pub const fn new() -> Self {
@@ -409,6 +461,8 @@ impl Fighter {
             winded: 0.0,
             stop: 0.0,
             met: [9.0; 2],
+            rush: false,
+            draws: false,
             bitten: false,
             next: false,
             glinted: false,
@@ -473,6 +527,12 @@ impl Fighter {
     /// A step of `dt` seconds; `footed` is whether it has the ground under
     /// its feet.
     pub fn step(&mut self, arms: &Arms, ask: &Ask, footed: bool, dt: f32) -> Out {
+        // What is no way at all is none.
+        let ask = &Ask {
+            go: ask.go.map(|v| if v.is_finite() { v } else { 0.0 }),
+            aim: ask.aim.filter(|a| a.is_finite()).map(|a| round(0.0, a)),
+            ..*ask
+        };
         for (k, want) in self.wants.iter_mut().enumerate() {
             *want = if ask.press & (1 << k) != 0 {
                 EARLY
@@ -492,29 +552,45 @@ impl Fighter {
         self.mercy = (self.mercy - dt).max(0.0);
         if self.winded > 0.0 {
             self.winded -= dt;
-        } else if self.does != Does::Guards {
-            self.breath = (self.breath + MENDS * dt).min(BREATH);
+        } else if !self.rush {
+            // Behind a guard one breathes less, and in a rush not at all.
+            let guards = self.does == Does::Guards;
+            let mends = MENDS * if guards { GUARD_MENDS } else { 1.0 };
+            self.breath = (self.breath + mends * dt).min(BREATH);
         }
         let was = (self.does, self.t);
-        self.begins(ask, footed, &mut out);
+        self.begins(arms, ask, footed, &mut out);
         if (self.does, self.t) != was {
             out.begins = Some(self.does);
         }
-        self.goes(arms, ask, footed, dt, &mut out);
+        let rushed = core::mem::take(&mut self.rush);
+        self.goes(arms, ask, (footed, rushed), dt, &mut out);
         // It never grows out of hand.
         self.yaw = round(0.0, self.yaw);
         out
     }
 
-    fn begins(&mut self, ask: &Ask, footed: bool, out: &mut Out) {
+    fn begins(&mut self, arms: &Arms, ask: &Ask, footed: bool, out: &mut Out) {
         let raises = ask.hold & GUARDS != 0 && self.held & GUARDS == 0;
-        let draws = ask.hold & HEAVY != 0 && self.held & HEAVY == 0;
+        self.draws |= ask.hold & HEAVY != 0 && self.held & HEAVY == 0;
+        // Of a guard and a held blow, the last one asked for is meant.
+        self.draws &= !raises;
+        if self.draws && ask.hold & HEAVY == 0 {
+            // Let go before its time came: it is a quick one that waits.
+            self.draws = false;
+            self.wants[HEWS.trailing_zeros() as usize] = EARLY;
+        }
         self.held = ask.hold;
         let winds_up = matches!(self.does, Does::Hews | Does::Heavy) && !self.bitten;
         if !self.free() && !winds_up {
             return;
         }
         let whole = self.winded <= 0.0;
+        let aim = |f: &mut Self| {
+            if let Some(yaw) = ask.aim {
+                f.yaw = yaw;
+            }
+        };
         if self.wants(ROLLS) && whole && footed {
             self.done(ROLLS);
             let long = sqrt(ask.go[0] * ask.go[0] + ask.go[1] * ask.go[1]);
@@ -540,62 +616,71 @@ impl Fighter {
         }
         if !self.free() {
             if raises && whole && footed {
+                aim(self);
                 self.now(Does::Guards);
             }
             return;
         }
-        let aim = |f: &mut Self| {
-            if let Some(yaw) = ask.aim {
-                f.yaw = yaw;
-            }
-        };
         if !footed {
             // A blow in the air is one down on them.
-            if (self.wants(HEWS) || draws) && whole && self.does == Does::Goes {
+            if (self.wants(HEWS) || self.draws) && whole && self.does == Does::Goes {
                 self.done(HEWS);
+                self.draws = false;
                 aim(self);
                 self.now(Does::Dives);
                 self.spends(DIVE_COSTS);
             }
             return;
         }
-        if self.wants(HEWS) && self.does != Does::Hews {
+        // After a blow the arm has to come round before the next.
+        let swings = self.swing(arms);
+        let swings = swings.is_some_and(|(s, _)| self.t < AROUND * s.long);
+        if self.wants(HEWS) && !swings && self.does != Does::Hews {
             self.done(HEWS);
             aim(self);
             self.n = 0;
             self.now(Does::Hews);
             return;
         }
-        // Of a guard and a held blow, the last one asked for is meant.
-        if draws && whole && self.does != Does::Holds {
+        if self.draws && whole && !swings && self.does != Does::Holds {
+            self.draws = false;
             self.now(Does::Holds);
         } else if ask.hold & GUARDS != 0
             && whole
             && self.does != Does::Guards
             && (raises || self.does != Does::Holds)
         {
+            aim(self);
             self.now(Does::Guards);
         }
     }
 
-    fn goes(&mut self, arms: &Arms, ask: &Ask, footed: bool, dt: f32, out: &mut Out) {
+    fn goes(
+        &mut self,
+        arms: &Arms,
+        ask: &Ask,
+        (footed, rushed): (bool, bool),
+        dt: f32,
+        out: &mut Out,
+    ) {
         let long = sqrt(ask.go[0] * ask.go[0] + ask.go[1] * ask.go[1]);
         let moving = long > 0.1;
         let (s, c) = sin_cos(self.yaw);
         match self.does {
             Does::Goes => {
                 if moving {
-                    let rushes = ask.hold & RUSHES != 0 && self.winded <= 0.0 && self.breath > 4.0;
-                    if rushes {
-                        // More than comes back meanwhile.
-                        self.breath = (self.breath - RUSH_COSTS * dt).max(0.0);
+                    let has = if rushed { 0.0 } else { RUSH_NEEDS };
+                    self.rush = ask.hold & RUSHES != 0 && self.winded <= 0.0 && self.breath > has;
+                    if self.rush {
+                        self.spends(RUSH_COSTS * dt);
                     }
-                    out.go = times(ask.go, if rushes { RUSH } else { RUN });
+                    out.go = times(ask.go, if self.rush { RUSH } else { RUN });
                     self.yaw = towards(self.yaw, atan2(ask.go[0], ask.go[1]), 16.0 * dt);
                 }
             }
             Does::Guards => {
-                if ask.hold & GUARDS == 0 {
+                // One who is spent cannot hold it up.
+                if ask.hold & GUARDS == 0 || self.winded > 0.0 {
                     self.now(Does::Goes);
                     return;
                 }
@@ -618,7 +703,7 @@ impl Fighter {
                 self.next |= self.wants(HEWS) && self.t > 0.08;
                 let last = usize::from(self.n) + 1 == arms.quick.len();
                 self.strikes(&swing, (1.0, arms.heft[usize::from(last)]), out);
-                if self.next && self.t >= 0.82 * swing.long {
+                if self.next && self.t >= AROUND * swing.long {
                     self.done(HEWS);
                     let n = (usize::from(self.n) + 1) % arms.quick.len();
                     if let Some(yaw) = ask.aim {
@@ -636,15 +721,21 @@ impl Fighter {
                 if let Some(yaw) = ask.aim {
                     self.yaw = towards(self.yaw, yaw, 8.0 * dt);
                 }
-                if ask.hold & HEAVY == 0 || self.t >= CHARGE + 0.5 {
-                    self.power = ((self.t - 0.15) / (CHARGE - 0.15)).clamp(0.0, 1.0);
+                if ask.hold & HEAVY == 0 && self.t < TAP {
+                    self.yaw = ask.aim.unwrap_or(self.yaw);
+                    self.now(Does::Hews);
+                    self.n = 0;
+                    out.begins = Some(Does::Hews);
+                } else if ask.hold & HEAVY == 0 || self.t >= CHARGE + 0.5 {
+                    self.spends(HEAVY_COSTS);
+                    self.power = ((self.t - TAP) / (CHARGE - TAP)).clamp(0.0, 1.0);
                     self.yaw = ask.aim.unwrap_or(self.yaw);
                     self.now(Does::Heavy);
                     out.begins = Some(Does::Heavy);
                 }
             }
             Does::Heavy => {
-                let more = 1.0 + 0.9 * self.power;
+                let more = 0.7 + 1.2 * self.power;
                 self.strikes(&arms.heavy, (more, 0.6 + 0.4 * self.power), out);
                 if self.t >= arms.heavy.long {
                     self.now(Does::Goes);
@@ -730,22 +821,22 @@ impl Fighter {
             self.bites(0.5);
             return Took::Parried;
         }
-        let harm = if guards {
+        let (mut harm, mut bears) = (blow.harm, 0.0);
+        if guards {
             // The breath takes it, and what is left over comes through.
             let most = 1.2 * blow.harm;
-            let bears = (self.breath / most.max(1.0e-3)).min(1.0);
+            bears = (self.breath / most.max(1.0e-3)).min(1.0);
             self.spends(most.min(self.breath + 0.01));
-            blow.harm * (1.0 - 0.85 * bears)
-        } else {
-            blow.harm
-        };
+            harm *= 1.0 - 0.85 * bears;
+        }
         self.life = (self.life - harm).max(0.0);
         if self.life <= 0.0 {
             self.way = times(d, -1.0 / far.max(0.01));
             self.now(Does::Lies);
             return Took::Fell;
         }
-        if guards {
+        // One without the breath for it is struck through it.
+        if guards && bears >= 1.0 {
             self.met[1] = 0.0;
             self.bites(0.4);
             return Took::Borne;
@@ -911,10 +1002,10 @@ mod tests {
         f.step(&Arms::SWORD, &asks(0, GUARDS), true, DT);
         waits(&mut f, GUARDS, 0.5);
         f.breath = 0.1;
-        f.takes([0.0; 2], &CLAW);
+        assert_eq!(f.takes([0.0; 2], &CLAW), Took::Hurt);
         assert!(f.life < 81.0 && f.winded > 1.0);
         // And one who is spent has none.
-        waits(&mut f, GUARDS, 0.2);
+        waits(&mut f, GUARDS, HURT + 0.1);
         f.step(&Arms::SWORD, &asks(0, 0), true, DT);
         f.step(&Arms::SWORD, &asks(0, GUARDS), true, DT);
         assert_eq!(f.does, Does::Goes);
@@ -931,7 +1022,10 @@ mod tests {
                 .map(|h| h.harm)
         };
         let (short, long) = (harm(0.1).unwrap(), harm(1.0).unwrap());
-        assert!((26.0..27.0).contains(&short), "{short}");
+        // Hardly held it is a quick one, and else it grows.
+        assert_eq!(short, 8.0);
+        let some = harm(0.2).unwrap();
+        assert!((18.0..22.0).contains(&some), "{some}");
         assert!((49.0..50.0).contains(&long), "{long}");
     }
 
@@ -977,5 +1071,133 @@ mod tests {
         let mut f = Fighter::new();
         f.step(&Arms::SWORD, &asks(HEWS, RUSHES), true, DT);
         assert_eq!(Fighter::from_bytes(&f.to_bytes()), Some(f));
+    }
+
+    /// What is pressed again and again is never the best there is: the one
+    /// held back is, for as long as there is breath.
+    #[test]
+    fn a_heavy_blow_is_worth_its_wait_and_no_more() {
+        let harm = |holds: usize, rests: usize| {
+            let mut f = Fighter::new();
+            let mut sum = 0.0;
+            for k in 0..60 * 20 {
+                let hold = if k % (holds + rests) < holds {
+                    HEAVY
+                } else {
+                    0
+                };
+                let out = f.step(&Arms::SWORD, &asks(0, hold), true, DT);
+                sum += out.hit.map_or(0.0, |h| h.harm);
+            }
+            sum / 20.0
+        };
+        let row = {
+            let mut f = Fighter::new();
+            let step = |_| f.step(&Arms::SWORD, &asks(HEWS, 0), true, DT).hit;
+            (0..60 * 20).filter_map(step).map(|h| h.harm).sum::<f32>() / 20.0
+        };
+        // As quick as a finger goes, at every pace.
+        let taps = (2..14).flat_map(|h| (2..50).map(move |r| (h, r)));
+        let best = taps.map(|(h, r)| harm(h, r)).fold(0.0, f32::max);
+        let full = harm(56, 38);
+        assert!(best < 1.25 * row, "tapped {best}, a row {row}");
+        assert!((row..1.8 * row).contains(&full), "full {full}, a row {row}");
+    }
+
+    #[test]
+    fn a_heavy_blow_pressed_early_waits() {
+        for first in [HEWS, ROLLS] {
+            let mut f = Fighter::new();
+            f.step(&Arms::SWORD, &asks(first, 0), true, DT);
+            waits(&mut f, HEAVY, 0.9);
+            assert_eq!(f.does, Does::Holds, "after {first}");
+        }
+    }
+
+    #[test]
+    fn a_rush_takes_the_breath_and_one_rests_before_the_next() {
+        let mut f = Fighter::new();
+        let ask = Ask {
+            go: [0.0, 1.0],
+            hold: RUSHES,
+            ..Ask::default()
+        };
+        let mut rushed = std::vec::Vec::new();
+        for _ in 0..60 * 60 {
+            f.step(&Arms::SWORD, &ask, true, DT);
+            rushed.push(f.rush);
+        }
+        let first = rushed.iter().take_while(|r| **r).count() as f32 * DT;
+        assert!((8.0..10.0).contains(&first), "{first}");
+        let share = rushed.iter().filter(|r| **r).count() as f32 / rushed.len() as f32;
+        assert!((0.35..0.65).contains(&share), "{share}");
+        // It is on or off for a while, and does not flicker.
+        assert!(rushed.windows(2).filter(|w| w[0] != w[1]).count() < 40);
+    }
+
+    #[test]
+    fn a_guard_is_held_towards_the_one_who_strikes_first() {
+        let blows = [([0.0, 3.0], 0.6), ([-2.0, 0.0], 0.1)];
+        let yaw = wards([0.0; 2], blows.into_iter()).unwrap();
+        assert!((yaw + PI / 2.0).abs() < 0.01);
+        assert_eq!(wards([0.0; 2], [].into_iter()), None);
+        // Raised at the last moment it is that way at once.
+        let mut f = Fighter::new();
+        let ask = Ask {
+            aim: Some(yaw),
+            ..asks(0, GUARDS)
+        };
+        f.step(&Arms::SWORD, &ask, true, DT);
+        let from = Blow {
+            from: [-2.0, 0.0],
+            ..CLAW
+        };
+        assert_eq!(f.takes([0.0; 2], &from), Took::Parried);
+    }
+
+    #[test]
+    fn what_makes_no_sense_does_no_harm() {
+        let bare = Arms {
+            quick: &[],
+            ..Arms::SWORD
+        };
+        for wild in [f32::NAN, f32::INFINITY, -1.0e9, 1.0e30] {
+            for hold in 0..8 {
+                let mut f = Fighter::new();
+                let ask = Ask {
+                    go: [wild.clamp(-1.0, 1.0), 0.0],
+                    press: HEWS | ROLLS,
+                    hold,
+                    aim: Some(wild),
+                };
+                for _ in 0..200 {
+                    let out = f.step(&bare, &ask, true, DT);
+                    assert!(out.go.iter().all(|v| v.is_finite()));
+                    assert!(f.yaw.is_finite() && f.yaw.abs() < 3.2);
+                }
+            }
+        }
+    }
+
+    /// Nobody goes through another: straight at one he stops, askew he goes
+    /// round, and one who stands in another comes out.
+    #[test]
+    fn nobody_goes_through_another() {
+        let there = [0.0, 5.0];
+        for (at, go, passes) in [
+            ([0.0, 0.0], [0.0, 6.0], false),
+            ([0.4, 0.0], [0.0, 6.0], true),
+            ([0.1, 5.1], [0.0, 0.0], false),
+        ] {
+            let mut at: V2 = at;
+            for k in 0..180 {
+                let v = round_about(at, go, [there].into_iter(), 0.85, DT);
+                at = [at[0] + DT * v[0], at[1] + DT * v[1]];
+                let d = [at[0] - there[0], at[1] - there[1]];
+                let far = sqrt(d[0] * d[0] + d[1] * d[1]);
+                assert!(far > 0.849 || k < 30, "{far} at {k}");
+            }
+            assert_eq!(at[1] > 6.0, passes, "{at:?}");
+        }
     }
 }

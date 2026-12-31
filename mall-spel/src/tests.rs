@@ -3,9 +3,10 @@
 //! itself is tried in `rules/src/tests.rs`.
 
 use crate::{Page, Shows, SAVES};
-use rules::{hill, Act as Does, GUARDS};
+use rules::{hill, GUARDS};
 use std::vec::Vec;
 use vy_sdk::event::button;
+use vy_sdk::fight::Does;
 use vy_sdk::mock;
 use vy_sdk::prelude::*;
 use vy_sdk::table::Seat;
@@ -160,7 +161,7 @@ fn every_text_has_room_in_every_window() {
     has_room(&mut page, "the pause");
     page.goes_on();
     let me = page.table.me();
-    assert!(page.table.alters(|w| w.heroes[me].act = Does::Lies));
+    assert!(page.table.alters(|w| w.heroes[me].fight.now(Does::Lies)));
     has_room(&mut page, "on the ground");
 }
 
@@ -224,7 +225,7 @@ fn a_press_is_one_blow() {
     for _ in 0..30 {
         frame(&mut page);
     }
-    assert_eq!(page.table.world().heroes[me].act, Does::Goes);
+    assert_eq!(page.table.world().heroes[me].fight.does, Does::Goes);
     page.event(Event::KeyDown {
         code: vy_sdk::acts::key::E,
         modifiers: Modifiers::default(),
@@ -233,7 +234,7 @@ fn a_press_is_one_blow() {
     let mut blows = Vec::new();
     for _ in 0..120 {
         frame(&mut page);
-        blows.push(page.table.world().heroes[me].act == Does::Hews);
+        blows.push(page.table.world().heroes[me].fight.does == Does::Hews);
     }
     let begun = blows.windows(2).filter(|w| !w[0] && w[1]).count() + usize::from(blows[0]);
     assert_eq!(begun, 1, "a blow for a press");
@@ -269,7 +270,7 @@ fn no_press_is_lost_on_a_fast_screen() {
             // Nine tenths of a second: a blow and a little.
             for _ in 0..900 / ms {
                 frame_of(&mut page, ms);
-                let hews = page.table.world().heroes[me].act == Does::Hews;
+                let hews = page.table.world().heroes[me].fight.does == Does::Hews;
                 blows += u32::from(hews && !was);
                 was = hews;
             }

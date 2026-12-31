@@ -423,9 +423,11 @@ pub struct Moves {
 
 impl Moves {
     /// For the figure of `asset`. `None` when its hips and legs do not have
-    /// the usual names.
+    /// the usual names, or it has no clip to stand ready in ([`Clips::ready`]),
+    /// which is what is seen in the place of others it lacks.
     pub fn new(asset: &Asset<'_>, clips: &'static Clips, steps: Steps) -> Option<Self> {
         let legs = Legs::usual(asset)?;
+        asset.clip(clips.ready)?;
         Some(Moves {
             clips,
             steps,
@@ -564,7 +566,7 @@ impl Moves {
             yaw,
             goes: self.goes,
             turns: self.turns,
-            stands: still || matches!(f.does, Does::Hurts),
+            stands: still || matches!(f.does, Does::Hurts | Does::Holds),
         };
         fig.stands(to.pose, w, at, &mut self.feet, &on, ground, dt);
         Ok(())
@@ -718,7 +720,12 @@ impl Moves {
             Does::Goes if self.landed < LANDS => {
                 let (clip, at) = c.leap;
                 let u = self.landed / LANDS;
-                Ok(to(clip, self.clip(fig, clip, mix(at[2], at[3], u))?, 24.0))
+                // By a name of its own: it is gone over to out of the air.
+                Ok(to(
+                    "Lands",
+                    self.clip(fig, clip, mix(at[2], at[3], u))?,
+                    24.0,
+                ))
             }
             Does::Goes if self.idle > 1.2 => {
                 let mut pose = self.clip(fig, c.idle, time % long(asset, c.idle))?;
@@ -804,7 +811,8 @@ impl Moves {
         let last = n + 1 == arms.quick.len();
         let (cut, now, hard, name) = match f.does {
             Does::Hews => {
-                let cut = c.quick[n % c.quick.len().max(1)];
+                let cut = c.quick.get(n % c.quick.len().max(1)).copied();
+                let cut = cut.unwrap_or(c.heavy);
                 let s = arms.swing(n);
                 let hard = if last { 1.0 } else { 0.72 };
                 // Each blow of a row is one of its own.
