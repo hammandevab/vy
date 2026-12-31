@@ -33,6 +33,7 @@ pub mod beat;
 pub mod fight;
 pub mod lazy;
 pub mod math;
+pub mod place;
 pub mod room;
 pub mod trial;
 pub mod walk;

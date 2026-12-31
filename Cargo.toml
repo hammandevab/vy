@@ -12,6 +12,7 @@ members = [
     "crates/vy-glsl",
     "crates/vy-render",
     "crates/vy-rules",
+    "crates/vy-place",
     "crates/vy-sdk",
     "crates/vy-audio",
     "crates/vy-sandbox",
@@ -63,6 +64,7 @@ vy-grants = { path = "crates/vy-grants" }
 vy-runtime = { path = "crates/vy-runtime" }
 vy-room = { path = "crates/vy-room" }
 vy-rules = { path = "crates/vy-rules" }
+vy-place = { path = "crates/vy-place" }
 vy-sdk = { path = "crates/vy-sdk" }
 anyhow = "1"
 wasmparser = "0.220"

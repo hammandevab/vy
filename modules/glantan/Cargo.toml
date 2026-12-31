@@ -10,6 +10,7 @@ description = "Vy example page: a glade with a brook at dawn, a whole place made
 crate-type = ["cdylib"]
 
 [dependencies]
+vy-place = { path = "../../crates/vy-place" }
 vy-sdk = { path = "../../crates/vy-sdk" }
 
 [profile.release]
