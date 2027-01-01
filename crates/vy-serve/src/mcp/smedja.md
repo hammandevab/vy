@@ -17,7 +17,7 @@ sidans kod får ligga kvar.
 
 | Fil | Vad |
 | --- | --- |
-| `src/lib.rs` | börjarsidan: den första figuren går omkring på platsen, av sig själv tills någon tar tangenterna (W A S D, skift, pilarna eller musen). **Den är din**: ändra allt |
+| `src/lib.rs` | börjarsidan: **alla** smidda figurer går omkring på platsen. Ögat är bakom den första, som går av sig själv tills någon tar tangenterna (W A S D, skift, pilarna eller musen); de andra strövar, och vänder sig och hälsar när den första kommer. **Den är din**: ändra allt |
 | `src/forged.rs` | skrivs av smedjan varje gång: `PLACE`, en figur per namn (`KOLERSKA`), och `FIGURES`, alla i den ordning de smiddes. Ändra den inte |
 | `res/forged.json` | vad som är smitt, för nästa gång. Rör den inte |
 | `manifest.json` | sidans namn, sammanfattning och text är dina att ändra. Lägg egna resurser **sist** i `resources`: numret i koden är platsen i listan |
@@ -35,11 +35,10 @@ let pose = figure.clip("Halsa", t, None)?;                 // ställningen vid t
 figure.go(pose, 1.0 - exp(-10.0 * dt), place([x, y, z], yaw));   // dit, mjukt; yaw 0 ser åt z, norrut
 ```
 
-En **andra figur** är en `Walks` till. Den behöver en egen `Ware::file` i `init` (`made.name` är dess namn i förrådet), en egen `Figure::of`, sin `relief`
-och `matter`, och sin `bends`. Ska samma figur stå på flera ställen ritas den så många gånger, och bilderna och `matter` räcker en gång.
-Det den håller i är en egen form som följer handen: `held.meshes_at(f, &grip(&figure))`.
+En **figur till** behöver ingen kod: smid den in i utkastet, så är den med (`for made in forged::FIGURES`). Vad den gör av sig själv står i `Walks::beside`; det
+är där du skriver att smeden står kvar vid sin eld. Det den håller i är en egen form som följer handen: `held.meshes_at(f, &grip(&who.figure))`.
 
-Låt den som inte styrs göra något av sig själv: vända sig mot den som kommer (`atan2(dx, dz)`) och spela `Halsa` en gång när avståndet blir under fyra meter.
+Ska den första gå en egen väg, byt `first.by_itself(place)` i `steps` mot riktningen till nästa punkt på en lista. Punkterna är de du skrev under `[stig]`.
 
 ## Platsen
 
@@ -57,13 +56,24 @@ Allt på platsen är i meter, x åt öster och z åt norr, samma tal som i recep
 
 **Ordningen i bilden** är listans egen och måste hållas: `scene`, allt fast (`place.meshes`, dina egna `mesh`), `look`, `shade`, `grade`, **alla** `relief`,
 `place.matters(f, now, &dina)` (den tar emot figurernas `Matter`), figurernas `bends`, `place.many`, och `place.waters` sist. Text och knappar ritas efter.
-Eget med raka kanter gör du med `vy_sdk::shapes` och ritar med `f.mesh` bredvid `place.meshes`.
+
+**Eget med raka kanter**, en brevlåda eller en bänk, gör du med `vy_sdk::shapes` (`cuboid`, `lathe`, `ball`), en gång, i `loads`:
+
+```rust
+let mut m = Model::new();
+vy_sdk::shapes::cuboid(&mut m, [-0.17, 1.0, -0.24], [0.17, 1.3, 0.24], [150, 34, 24], 1.0);   // två hörn i meter, en färg
+self.letters = Some(m3::upload(&m.to_bytes())?);
+```
+
+och ritar det efter `place.meshes`: `f.mesh(letters, &Mesh::new(place([x, place_of.height([x, z]), z], yaw)))?`, där `place(…)` är `vy_sdk::space::place`. Det som
+ska stå stadigt når en halvmeter ned i marken. Färgerna är vanliga, 0 till 255, och ser klarare ut i solen än man tror. Man går igenom det: vill du inte det,
+knuffa undan `body.at` själv.
 
 ## Om något inte stämmer
 
 | Du ser | Gör så här |
 | --- | --- |
-| bara titeln och ett streck i bilden | platsen är inte klar: `frames: 120`. Räcker inte det är platsen tung; den blir ändå klar hos den som öppnar sidan |
-| `over budget` | en trädsort mindre, färre trianglar (`[bild]`), eller en figur mindre; se handbokens del 12 |
+| bara titeln och ett streck i bilden | platsen är inte klar: `frames: 120`, eller upp till 240 |
+| `warning: … used more than the 8 ms budget` | en trädsort mindre, färre trianglar (`[bild]`), eller en figur mindre; se handbokens del 12 |
 | filerna är över 8 MB | `storlek = 512` under figurens `[bild]`, färre `klipp`, färre trädsorter |
 | `no such job` | en halvtimme har gått: smid samma recept igen, det går fort, och bygg med din text av `src/lib.rs` |

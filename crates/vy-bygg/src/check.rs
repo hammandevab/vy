@@ -163,15 +163,23 @@ pub fn main(args: &[String]) -> ExitCode {
             // send is sent in fewer colours, and if that is not enough
             // smaller, and not left out.
             let mut coarse = false;
-            while std::fs::metadata(&path).map_err(|e| e.to_string())?.len()
-                > MAX_PREVIEW_BYTES as u64
-            {
+            loop {
+                let long = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+                if long <= MAX_PREVIEW_BYTES as u64 {
+                    break;
+                }
                 if coarse {
-                    let (w, h) = (image.width, image.height);
-                    image.data = halved(&image.data, w as usize, h as usize);
-                    (image.width, image.height) = (w / 2, h / 2);
+                    let by = (0.9 * MAX_PREVIEW_BYTES as f64 / long as f64).sqrt();
+                    let small = |v: u32| ((f64::from(v) * by) as u32).max(1);
+                    let (w, h) = (small(image.width), small(image.height));
+                    let was = (image.width as usize, image.height as usize);
+                    image.data = smaller(&image.data, was, (w as usize, h as usize));
+                    (image.width, image.height) = (w, h);
                 } else {
-                    image.data.iter_mut().for_each(|v| *v = *v & !3 | *v >> 6);
+                    image
+                        .data
+                        .iter_mut()
+                        .for_each(|v| *v = (*v & !3) | (*v >> 6));
                     coarse = true;
                 }
                 let png = image.encode_png().map_err(|e| e.to_string())?;
@@ -212,17 +220,32 @@ fn costs_said(costs: &[u64]) -> Option<String> {
     })
 }
 
-/// The RGBA picture `data`, `w` by `h`, at half its size: each pixel the mean
-/// of four.
-fn halved(data: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let mut out = Vec::with_capacity(w / 2 * (h / 2) * 4);
-    for y in 0..h / 2 {
-        for x in 0..w / 2 {
-            for c in 0..4 {
-                let at =
-                    |i: usize, j: usize| u32::from(data[((y * 2 + j) * w + x * 2 + i) * 4 + c]);
-                out.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
+/// Which of `from` pixels in a row pixel `k` of `to` covers, and how much of
+/// each.
+fn covers(k: usize, from: usize, to: usize) -> impl Iterator<Item = (usize, f32)> {
+    let step = from as f32 / to as f32;
+    let (a, b) = (k as f32 * step, (k + 1) as f32 * step);
+    (a as usize..from.min(b.ceil() as usize)).map(move |i| {
+        let part = b.min((i + 1) as f32) - a.max(i as f32);
+        (i, part.max(0.0) / step)
+    })
+}
+
+/// The RGBA picture `data` of `w` by `h` pixels at `to`, each pixel the mean
+/// of what it covers.
+fn smaller(data: &[u8], (w, h): (usize, usize), to: (usize, usize)) -> Vec<u8> {
+    let mut out = Vec::with_capacity(to.0 * to.1 * 4);
+    for y in 0..to.1 {
+        for x in 0..to.0 {
+            let mut sum = [0.0f32; 4];
+            for (j, tall) in covers(y, h, to.1) {
+                for (i, wide) in covers(x, w, to.0) {
+                    for (s, v) in sum.iter_mut().zip(&data[(j * w + i) * 4..]) {
+                        *s += tall * wide * f32::from(*v);
+                    }
+                }
             }
+            out.extend(sum.map(|s| (s + 0.5) as u8));
         }
     }
     out
@@ -232,17 +255,15 @@ fn halved(data: &[u8], w: usize, h: usize) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    /// A picture at half its size has every pixel of it, the odd row and
-    /// column left out.
+    /// A smaller picture has the mean of what each pixel covers, all of it.
     #[test]
-    fn a_picture_is_halved() {
-        let grey = |v: u8| [v, v, v, 255];
-        let data: Vec<u8> = [0, 100, 9, 200, 100, 9, 9, 9, 9]
-            .into_iter()
-            .flat_map(grey)
-            .collect();
-        assert_eq!(halved(&data, 3, 3), grey(100));
-        assert_eq!(halved(&[1, 2, 3, 4], 1, 1), Vec::<u8>::new());
+    fn a_picture_is_made_smaller() {
+        let rgba = |v: &[u8]| -> Vec<u8> { v.iter().flat_map(|v| [*v, *v, *v, 255]).collect() };
+        let data = rgba(&[0, 100, 200, 100, 8, 8, 8, 8]);
+        assert_eq!(smaller(&data, (4, 2), (2, 1)), rgba(&[29, 79]));
+        assert_eq!(smaller(&data, (4, 2), (4, 2)), data);
+        let grey = rgba(&[77; 7 * 5]);
+        assert_eq!(smaller(&grey, (7, 5), (3, 4)), rgba(&[77; 12]));
     }
 
     /// The costliest frame is said, and that it is over the budget.

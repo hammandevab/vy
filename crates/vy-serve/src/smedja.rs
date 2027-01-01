@@ -165,8 +165,11 @@ impl Shared {
     ) -> Result<(u16, Value), String> {
         let bearer = format!("Bearer {}", self.key.0);
         let head = [("Authorization", bearer.as_str())];
+        // Why there is no answer has the smithy's address in it, which is
+        // nobody's business but the operator's.
         let (status, body) =
-            vy_bygg::wire::http(method, &self.url, path, &head, body, most, timeout)?;
+            vy_bygg::wire::http(method, &self.url, path, &head, body, most, timeout)
+                .map_err(|_| "no connection, or no answer in time")?;
         let v = serde_json::from_slice(&body).map_err(|_| format!("it answered {status}"))?;
         Ok((status, v))
     }
@@ -607,6 +610,10 @@ mod tests {
         assert!(!s.on());
         assert_eq!(s.order(&who(1), sketch(), 0).unwrap_err(), OFF);
         assert!(s.guide().is_err());
+        // One that does not answer: the address is not told to the assistant.
+        let (quiet, _b) = quiet();
+        let why = quiet.guide().unwrap_err();
+        assert!(!why.contains("127.0.0.1"), "{why}");
         let b = Bygg::new();
         b.open_for_tests();
         for bad in ["https://x", "x:1", "http://", "http://a/b", "http://u:p@a"] {
