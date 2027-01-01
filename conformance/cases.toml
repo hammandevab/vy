@@ -6293,7 +6293,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-infiltratorer"       # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna, med mörkgrön halsduk (Arena 37)
+name = "arena-800x600@1-klader-infiltratorer"       # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna, i svart med huva, axlar och remmar i lagets färg, och långa glasögon (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -6456,7 +6456,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-barbarer"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna, med halsduk i ockra (Arena 37)
+name = "arena-800x600@1-klader-barbarer"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna, med päls över axlarna, horn på mössan, och gördel och flikar i lagets färg (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -6619,7 +6619,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-magiker"             # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna, med lila halsduk (Arena 37)
+name = "arena-800x600@1-klader-magiker"             # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna, i långa kåpor i lagets färg, med spetsig luva och bårder som lyser svagt (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -6782,7 +6782,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-kemister"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna, med gul halsduk (Arena 37)
+name = "arena-800x600@1-klader-kemister"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna, i skyddsdräkt i lagets färg, med gasmask och två tankar på ryggen (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -6945,7 +6945,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-cyborger"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna, med vit halsduk (Arena 37)
+name = "arena-800x600@1-klader-cyborger"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna, med bröstplåt och hög axelplåt i lagets färg, en arm av stål och ett öga som lyser (Arena 37)
 module = "arena"
 width = 800
 height = 600

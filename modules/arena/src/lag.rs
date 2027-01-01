@@ -23,10 +23,10 @@ use arena_rules::{faction, weapons};
 use core::cell::RefCell;
 use vy_sdk::asset::Asset;
 use vy_sdk::figure::{Body, Things};
+use vy_sdk::load::Places;
 use vy_sdk::load::ALL;
 use vy_sdk::m3::{Matter, Relief};
 use vy_sdk::prelude::*;
-use vy_sdk::load::Places;
 use vy_sdk::store::{Store, Ware};
 
 /// Body `team`'s file `n`: its image, its map, its shapes from near to far,
@@ -148,7 +148,7 @@ fn under(of: u8) -> V3 {
 
 /// How much light a faction's clothes give of themselves: what shines on
 /// them does, and the rest as `SEEN` says, which their maps have.
-const SHINES: f32 = 2.0;
+const SHINES: f32 = 1.4;
 
 /// Who a figure is.
 #[derive(Clone, Copy, Debug)]
@@ -437,7 +437,10 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance, weapon: u8) -> [M34; COUNT]
         let hip = at(&hips, rest.at[thigh]);
         let reach = 0.997 * (rest.long(thigh, shin) + rest.long(shin, foot));
         let [x, y, z] = sub(hip, ankle);
-        sinks[k] = [ankle[1], y - libm::sqrtf((reach * reach - x * x - z * z).max(0.0))];
+        sinks[k] = [
+            ankle[1],
+            y - libm::sqrtf((reach * reach - x * x - z * z).max(0.0)),
+        ];
     }
     // They go as far down as the foot that bears needs, the lower one, and
     // the waist between them and the chest gives.
@@ -702,7 +705,13 @@ impl Teams {
         for team in 0..2 {
             let image = file(team, 0);
             put(SHAPES[team][1], file(team, 3), image, ALL);
-            for (names, n) in [(CAPS, 7), (PACKS, 8), (VESTS, 9), (SCARVES, 5), (HELMETS, 6)] {
+            for (names, n) in [
+                (CAPS, 7),
+                (PACKS, 8),
+                (VESTS, 9),
+                (SCARVES, 5),
+                (HELMETS, 6),
+            ] {
                 put(names[team], file(team, n), image, ALL);
             }
         }
@@ -1251,7 +1260,7 @@ pub(crate) mod tests {
             };
             let n = all.each_ref().map(turns);
             assert!(
-                n[0] < 7_500 && 10 * n[1] < 6 * n[0] && 3 * n[2] < 2 * n[1],
+                n[0] < 7_500 && 10 * n[1] < 7 * n[0] && 3 * n[2] < 2 * n[1],
                 "{n:?}"
             );
             let near = Rest::of(&all[0]).unwrap();

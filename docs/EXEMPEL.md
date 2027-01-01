@@ -458,9 +458,14 @@ sekunder; lagets bottar går dit, men skjuter inte genom väggarna. Sidan säger
 hälsan. Svaret säger lagens fraktioner, när spelarens förmåga är redo och vad förmågorna gör med
 varje figur (trådens version 20). De lättaste bottarna använder inte förmågorna.
 
-Vilket lag en figur hör till syns på kroppen, som är lagets egen (Arena 37, `src/lag.rs`), och vilken
-fraktion laget är på halsdukens färg: Infiltratörerna mörkgrön, Barbarerna ockra, Magikerna lila,
-Kemisterna gul och Cyborgerna vit. Fallen `klader-*` visar varje fraktion.
+Vilket lag en figur hör till syns på färgen, och vilken fraktion laget är på kläderna (Arena 37,
+`src/lag.rs`): Infiltratörerna är svarta och tätt åtsittande, med huva och långa glasögon i lagets färg på axlar och huvud;
+Barbarerna har päls över axlarna, horn på mössan och flikar av läder; Magikerna en lång kåpa med spetsig luva, diadem och
+bårder med påhittade tecken som lyser svagt; Kemisterna en skyddsdräkt med rund huva, gasmask och två tankar på ryggen;
+Cyborgerna bröstplåt, en hög axelplåt, en arm av stål och ett öga som lyser. Kläderna är samma för båda lagen, blekt
+ljusgrå där sidan lägger på lagets färg, och sitter utanpå lagets egen kropp. Vad man träffar är detsamma vad man än har
+på sig. Bara de två fraktionernas kläder som matchen har läses in, och filerna kommer efter att sidan har startat
+(manifestets `later`, SPEC-M.4.1): tills de är där har figurerna sina vanliga kläder. Fallen `klader-*` visar varje fraktion.
 
 Varje fraktion har sina egna vapen (Arena 25): butiken säljer sex eller sju, bland dem fraktionens
 eget, och vapen som ligger på marken tar vem som helst. Infiltratörerna börjar med en ljuddämpad
