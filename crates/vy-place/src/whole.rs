@@ -32,12 +32,14 @@ use vy_rules::walk::V2;
 
 use super::built::{about, among, Built};
 use super::sky::{Light, Sky, SkyImages};
+use super::weather::Weather;
 use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::frame::Frame;
 use vy_sdk::m3::{
-    Cut, Instance, Light as Lamp, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind,
+    Cut, Instance, Light as Lamp, Many, Matter, Mesh, Mirror, Model, ModelId, Relief, Sheer, Water,
+    Wind,
 };
 use vy_sdk::math::{sin, sqrt};
 use vy_sdk::prelude::ResourceId;
@@ -150,6 +152,9 @@ pub struct Place {
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
     streams: Vec<(V3, [[f32; 4]; 4])>,
     lamps: Vec<Lamp>,
+    weather: Weather,
+    /// How high the water lies that is frozen or still as a mirror.
+    still: Option<f32>,
     /// How much of [`COARSE`] holds here: less where no crown comes near.
     close: f32,
     /// What grows, what all that is green may cost, and what the ground did.
@@ -197,6 +202,9 @@ impl Place {
             0 => self.stands()?,
             1 => {
                 self.sky = Sky::new(res::read(self.id(HEAVEN))?)?;
+                if !self.built.none() {
+                    self.sky.weather(self.built.weather());
+                }
                 true
             }
             2 => self.sky.builds()?,
@@ -250,7 +258,14 @@ impl Place {
         &self.lamps
     }
 
-    /// Lights the four lanterns nearest `eye`: right after the look.
+    /// How high its ice lies, or water without a wave: what stands by it is seen
+    /// in it, and a page that leaves out what is not seen does not leave that
+    /// out ([`Sight::mirrored`]).
+    pub fn mirror(&self) -> Option<f32> {
+        self.still
+    }
+
+    /// Lights the eight lanterns nearest `eye`: right after the look.
     pub fn lights(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
         let off = |l: &&Lamp| {
             let d = [l.at[0] - eye[0], l.at[1] - eye[1], l.at[2] - eye[2]];
@@ -258,7 +273,7 @@ impl Place {
         };
         let mut near: Vec<&Lamp> = self.lamps.iter().filter(|l| off(l) < 1_600.0).collect();
         near.sort_by(|a, b| off(a).total_cmp(&off(b)));
-        near.iter().take(4).try_for_each(|l| f.light(l))
+        near.iter().take(8).try_for_each(|l| f.light(l))
     }
 
     fn on(&self, p: V2, y: f32) -> V3 {
@@ -330,6 +345,8 @@ impl Place {
                 reach: n(6).max(0.1),
             });
         }
+        // And what is in the air, in a file that says it.
+        self.weather = Weather::read(b, 4 + 28 * self.lamps.len());
         // A tree of size 1 as the eye's way is tried against it.
         let mut m = Model::new();
         let trunk = [(-0.4, 0.2, [0; 3]), (4.4, 0.14, [0; 3])];
@@ -377,6 +394,9 @@ impl Place {
                 (MARK, _) if sort == WATERS => {
                     let k = self.waters.len();
                     let (colour, waves) = self.streams.get(k).copied().unwrap_or_default();
+                    if waves.iter().all(|w| w[2] == 0.0) {
+                        self.still = Some(ball.0[1]);
+                    }
                     self.waters.push((id.0, colour, waves));
                 }
                 (MARK, _) => self.coats.push((sort, id, ball)),
@@ -451,7 +471,7 @@ impl Place {
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
         }
-        let own = (self.id(CLIFF), self.id(BED));
+        let own = [CLIFF, BED, BOTTOM].map(|k| self.id(k));
         laid += self.built.meshes(f, sight, own, self.light().bowl)?;
         self.laid.set(laid);
         Ok(())
@@ -507,6 +527,12 @@ impl Place {
             })?;
         }
         self.built.cuts(f)?;
+        if let Some(height) = self.still {
+            f.mirror(&Mirror {
+                height,
+                ripple: 0.0,
+            })?;
+        }
         for (image, amount) in [
             (PLANTS, 0.26),
             (OAK, 0.80),
@@ -696,6 +722,18 @@ impl Place {
             )?;
         }
         self.sky.glass(f, &self.heaven(), now)?;
-        self.built.glass(f, sight, self.id(BED))
+        self.built.glass(f, sight, self.id(BED))?;
+        if self.built.none() {
+            return Ok(());
+        }
+        // What floats in the air is lit by all of the sky and some of the sun.
+        let light = self.light();
+        let lit = core::array::from_fn(|k| {
+            0.55 * light.sky[k] + 0.25 * light.ground[k] + 0.22 * light.sun[k]
+        });
+        let image = self.built.weather();
+        let air = (now, light.wind, lit);
+        self.weather
+            .draws(f, sight, image, air, &|p| self.ground.height(p))
     }
 }

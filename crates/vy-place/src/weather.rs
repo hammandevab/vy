@@ -1,0 +1,292 @@
+//! What is in the air: snow that falls, smoke from the chimneys, and the
+//! glitter of snow that has fallen. Nothing is kept from one frame to the next:
+//! where a flake or a puff is follows from the time alone, so that the same
+//! moment is the same picture.
+
+use alloc::vec::Vec;
+
+use super::number;
+use vy_sdk::error::VyError;
+use vy_sdk::frame::Frame;
+use vy_sdk::m3::{Spark, Sparks};
+use vy_sdk::math::{floor, sin, sqrt};
+use vy_sdk::prelude::ResourceId;
+use vy_sdk::sight::Sight;
+use vy_sdk::space::V3;
+
+/// The cells of `vader.webp`, four by four (`smide/vader.py`).
+const CELLS: u8 = 4;
+const FLAKES: u8 = 0;
+const PUFFS: u8 = 4;
+/// See [`FLAKES`].
+pub(super) const MOON: u8 = 10;
+/// See [`FLAKES`].
+pub(super) const SPOT: u8 = 11;
+const GLINTS: u8 = 12;
+
+/// The upper left corner of a cell, in the picture.
+pub(super) fn corner(cell: u8) -> [f32; 2] {
+    [cell % CELLS, cell / CELLS].map(|v| f32::from(v) / f32::from(CELLS))
+}
+
+/// How many flakes there are when it snows as hard as it can, and the box about
+/// the eye they fall in, metres.
+const MOST: usize = 1_500;
+const ROOM: V3 = [22.0, 11.0, 22.0];
+/// A puff of smoke lives so long, seconds, and a chimney sends up so many a
+/// second.
+const LIVES: f32 = 9.0;
+const PACE: f32 = 3.2;
+/// How far off a glint is seen, metres, and how wide the squares are that may
+/// have one.
+const NEAR: f32 = 7.0;
+const SQUARE: f32 = 0.42;
+
+/// What a place has in the air, out of `plats.bin`.
+#[derive(Default)]
+pub(super) struct Weather {
+    /// How hard it snows, 0 to 1, and how much the snow on the ground glitters.
+    falls: f32,
+    glitters: f32,
+    /// Boxes with a roof over them, `x0, z0, x1, z1, y`: no snow falls there.
+    roofs: Vec<[f32; 5]>,
+    chimneys: Vec<V3>,
+}
+
+/// A number 0 to 1 that follows from `n` and looks like chance.
+fn chance(n: u32) -> f32 {
+    let mut h = n.wrapping_mul(0x9E37_79B1);
+    h = (h ^ (h >> 15)).wrapping_mul(0x85EB_CA77);
+    h = (h ^ (h >> 13)).wrapping_mul(0xC2B2_AE3D);
+    ((h ^ (h >> 16)) >> 8) as f32 / 16_777_216.0
+}
+
+impl Weather {
+    /// What is said of it from `at` in `bytes` on: two numbers, how many roofs
+    /// and how many chimneys, and those.
+    pub fn read(bytes: &[u8], at: usize) -> Self {
+        let n = |k: usize| number(bytes, at + 4 * k);
+        let (roofs, chimneys) = (
+            n(2).clamp(0.0, 64.0) as usize,
+            n(3).clamp(0.0, 64.0) as usize,
+        );
+        let from = 4 + 5 * roofs;
+        Weather {
+            falls: n(0).clamp(0.0, 1.0),
+            glitters: n(1).clamp(0.0, 1.0),
+            roofs: (0..roofs)
+                .map(|k| core::array::from_fn(|i| n(4 + 5 * k + i)))
+                .collect(),
+            chimneys: (0..chimneys)
+                .map(|k| core::array::from_fn(|i| n(from + 3 * k + i)))
+                .collect(),
+        }
+    }
+
+    fn covered(&self, p: V3) -> bool {
+        self.roofs
+            .iter()
+            .any(|r| p[0] > r[0] && p[2] > r[1] && p[0] < r[2] && p[2] < r[3] && p[1] < r[4])
+    }
+
+    /// All of it at `now` seconds as seen from `eye`, in light as bright as
+    /// `light`: the last of what is seen through. `height` is how high the
+    /// ground is.
+    pub fn draws(
+        &self,
+        f: &mut Frame,
+        sight: &Sight,
+        image: ResourceId,
+        (now, wind, light): (f32, f32, V3),
+        height: &dyn Fn([f32; 2]) -> f32,
+    ) -> Result<(), VyError> {
+        let look = |tint: V3, additive: bool| Sparks {
+            image: Some(image),
+            tint,
+            cells: CELLS,
+            additive,
+        };
+        let eye = sight.eye();
+        let mut all = Vec::new();
+        for (k, at) in self.chimneys.iter().enumerate() {
+            self.smokes(&mut all, sight, k as u32, *at, now, wind);
+        }
+        if !all.is_empty() {
+            // The farthest first, so that the nearer ones cover them.
+            let off = |s: &Spark| {
+                (0..3)
+                    .map(|k| (s.at[k] - eye[k]) * (s.at[k] - eye[k]))
+                    .sum::<f32>()
+            };
+            all.sort_unstable_by(|a, b| off(b).total_cmp(&off(a)));
+            f.sparks(&look(light, false), &all)?;
+            all.clear();
+        }
+        if self.glitters > 0.0 {
+            self.glints(&mut all, sight, height);
+            if !all.is_empty() {
+                let tint = light.map(|v| (22.0 * v).min(60.0));
+                f.sparks(&look(tint, true), &all)?;
+                all.clear();
+            }
+        }
+        if self.falls > 0.0 {
+            self.flakes(&mut all, sight, now, wind);
+            if !all.is_empty() {
+                f.sparks(&look(light.map(|v| 1.25 * v), false), &all)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The flakes about the eye: each has its place in a box that is laid again
+    /// and again over the world, and falls and swings in it.
+    fn flakes(&self, all: &mut Vec<Spark>, sight: &Sight, now: f32, wind: f32) {
+        let eye = sight.eye();
+        for k in 0..(self.falls * MOST as f32) as u32 {
+            let c = |i: u32| chance(8 * k + i);
+            let heavy = c(3);
+            let way = [0.9 * wind, -(0.75 + 0.5 * heavy), 0.5 * wind];
+            let swing = 0.16 + 0.18 * c(4);
+            let turn = (0.6 + 0.9 * c(5)) * now + 6.3 * c(6);
+            let at: V3 = core::array::from_fn(|i| {
+                let side = if i == 1 {
+                    0.0
+                } else {
+                    swing * sin(turn + 1.6 * i as f32)
+                };
+                let p = c(i as u32) * ROOM[i] + way[i] * now + side;
+                let from = eye[i] - 0.5 * ROOM[i];
+                let p = (p - from) / ROOM[i];
+                from + (p - floor(p)) * ROOM[i]
+            });
+            let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
+            let off = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if off < 0.7 || !sight.sees(at, 0.1) || self.covered(at) {
+                continue;
+            }
+            // It comes and goes at the box's walls, and not all at once.
+            let edge = (0..3).fold(0.0f32, |m, i| m.max((2.0 * d[i] / ROOM[i]).abs()));
+            let seen = ((1.0 - edge) * 5.0).min(1.0) * ((off - 0.7) * 1.4).min(1.0);
+            all.push(Spark {
+                at,
+                size: 0.030 + 0.042 * heavy * heavy,
+                rgba: [255, 255, 255, (225.0 * seen) as u8],
+                cell: FLAKES + (k % 4) as u8,
+                turn: ((c(7) + 0.05 * now * (c(6) - 0.5)) * 65_536.0) as i64 as u16,
+            });
+        }
+    }
+
+    /// The smoke of one chimney: puffs that rise, slow down, grow and thin, and
+    /// go with the wind the more the higher they are.
+    fn smokes(&self, all: &mut Vec<Spark>, sight: &Sight, who: u32, from: V3, now: f32, wind: f32) {
+        let first = floor(now * PACE) as i64;
+        for n in 0..(LIVES * PACE) as i64 {
+            let born = first - n;
+            let age = now - born as f32 / PACE;
+            let t = (age / LIVES).clamp(0.0, 1.0);
+            let c = |i: u32| chance((born as u32).wrapping_mul(16) + 977 * who + i);
+            let rise = 5.2 * (1.0 - (1.0 - t) * (1.0 - t)) + 0.8 * t;
+            let drift = (0.35 + 2.4 * wind) * t * (0.55 + 1.5 * t);
+            let curl = 0.5 * t * sin(0.9 * age + 6.3 * c(0) + 0.5 * who as f32);
+            let at = [
+                from[0] + 0.88 * drift + 0.48 * curl + 0.35 * t * (c(1) - 0.5),
+                from[1] + 0.05 + rise,
+                from[2] + 0.48 * drift - 0.88 * curl + 0.35 * t * (c(2) - 0.5),
+            ];
+            let size = 0.34 + 2.5 * t * (1.2 - 0.3 * t) * (0.8 + 0.4 * c(3));
+            if !sight.sees(at, size) {
+                continue;
+            }
+            // Born and gone little by little, and warm where it leaves the fire.
+            let thick = (age * 2.2).min(1.0) * (1.0 - t) * (1.0 - 0.45 * t);
+            let warm = (-3.0 * age) as i32;
+            let red = (235 + 2 * warm.max(-20)).clamp(0, 255) as u8;
+            all.push(Spark {
+                at,
+                size,
+                rgba: [236, 236, red.max(200), (150.0 * thick) as u8],
+                cell: PUFFS + (born.rem_euclid(6)) as u8,
+                turn: ((c(4) + 0.03 * age * (c(5) - 0.5)) * 65_536.0) as i64 as u16,
+            });
+        }
+    }
+
+    /// The glitter: here and there a crystal lies so that it throws the light
+    /// into the eye, and another one when the eye has moved a little.
+    fn glints(&self, all: &mut Vec<Spark>, sight: &Sight, height: &dyn Fn([f32; 2]) -> f32) {
+        let eye = sight.eye();
+        let reach = (NEAR / SQUARE) as i32;
+        let (i0, j0) = ((eye[0] / SQUARE) as i32, (eye[2] / SQUARE) as i32);
+        for i in -reach..=reach {
+            for j in -reach..=reach {
+                let n =
+                    ((i0 + i) as u32).wrapping_mul(7_919) ^ ((j0 + j) as u32).wrapping_mul(104_729);
+                let (u, v) = (chance(n), chance(n ^ 0x5555_5555));
+                let p = [(i0 + i) as f32 + u, (j0 + j) as f32 + v].map(|v| v * SQUARE);
+                let (x, z) = (p[0] - eye[0], p[1] - eye[2]);
+                let off = sqrt(x * x + z * z);
+                if !(1.2..NEAR).contains(&off) {
+                    continue;
+                }
+                // It turns with where it is seen from: a few degrees each.
+                let way = 23.0 * (x * (0.6 + u) + z * (0.6 + v)) / off + 9.0 * eye[1] + 40.0 * u;
+                let lit = sin(way) * sin(0.73 * way + 5.0 * v);
+                let much = (lit - 1.0 + 0.10 * self.glitters) * 14.0;
+                if much <= 0.0 {
+                    continue;
+                }
+                let at = [p[0], height(p) + 0.006, p[1]];
+                if !sight.sees(at, 0.05) || self.covered(at) {
+                    continue;
+                }
+                let fades = ((NEAR - off) * 0.6).min(1.0);
+                all.push(Spark {
+                    at,
+                    size: 0.012 + 0.0045 * off,
+                    rgba: [255, 255, 255, (255.0 * much.min(1.0) * fades) as u8],
+                    cell: GLINTS + (n % 4) as u8,
+                    turn: 0,
+                });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file() -> Vec<u8> {
+        let mut b = Vec::new();
+        for v in [0.5f32, 1.0, 1.0, 2.0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [-2.0f32, -2.0, 2.0, 2.0, 3.0, 1.0, 4.0, 1.0, -9.0, 5.0, 0.0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b
+    }
+
+    #[test]
+    fn it_says_where_there_is_a_roof_and_where_it_smokes() {
+        let w = Weather::read(&file(), 0);
+        assert_eq!((w.falls, w.glitters), (0.5, 1.0));
+        assert!(w.covered([0.0, 1.0, 0.0]));
+        assert!(!w.covered([0.0, 3.5, 0.0]) && !w.covered([2.5, 1.0, 0.0]));
+        assert_eq!(w.chimneys, [[1.0, 4.0, 1.0], [-9.0, 5.0, 0.0]]);
+        // A file from before there was any weather has none.
+        let none = Weather::read(&[], 0);
+        assert!(none.falls == 0.0 && none.roofs.is_empty() && none.chimneys.is_empty());
+    }
+
+    #[test]
+    fn chance_is_even_and_the_same_every_time() {
+        let all: Vec<f32> = (0..4_000).map(chance).collect();
+        assert!(all.iter().all(|v| (0.0..1.0).contains(v)));
+        let mean = all.iter().sum::<f32>() / 4_000.0;
+        assert!((mean - 0.5).abs() < 0.02, "{mean}");
+        assert_eq!(chance(77), chance(77));
+    }
+}
