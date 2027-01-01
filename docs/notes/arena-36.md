@@ -11,6 +11,8 @@ Spelet är detsamma: reglerna (`modules/arena/rules`) och rummet är orörda, oc
   andra banornas himmel, golv, väggar och rekvisita där. Rök, bländning, skott, figurer och vapen är som förut.
 - **Ljuset** är platsens eget: solen i väster, 36 grader upp, så att den når ned i hälften av gångarna. Skuggorna är ljusa nog att en figur i dem syns.
 - **Det som ligger i vattnet flyter.** Reglernas golv är havets botten, åtta centimeter ned. Tappade vapen, minor och granater ritas på ytan.
+- **Fönstren** i stugan och båthuset har ljust glas inifrån men ingen sikt: i reglerna är väggen tät bakom rutan. På en vanlig plats är rutorna klara
+  och man ser ut och in (`glas` i receptet).
 - **Måsar och dyning** hörs svagt (`skar::Airs`, `res/make_skar_sounds.py`), under ett steg på tio meters håll.
 
 ## Att det skymmer rätt
@@ -23,19 +25,20 @@ springan mellan två klossar som bara möts i ett hörn.
 
 ## Bara det som kan synas
 
-Snåren är sex meter höga. `skar/syn.bin` säger för varje ruta om två meter vilka av banans 474 delar som syns därifrån eller kastar en skugga som
+Snåren är sex meter höga. `skar/syn.bin` säger för varje ruta om två meter vilka av banans 480 delar som syns därifrån eller kastar en skugga som
 syns (`smide/syn.py`, räknat snällt: det som skymmer räknas 35 centimeter smalare än det är). Ungefär två av fem listas.
 
 ## Vad det kostar
 
 | | Före | Nu |
 | --- | --- | --- |
-| En spelare, jämn gång | 2,1–2,5 miljoner | 2,4–3,5 |
-| Tio figurer inom elva meter, skott och hål | inte mätt | 5,0–6,2 |
+| En spelare, jämn gång | 2,1–2,5 miljoner | 2,7–3,8 |
+| Tio figurer inom elva meter, skott och hål | inte mätt | 5,2–5,8 |
 | Dyraste bilden medan banan byggs | 5,2 | 5,2 |
-| Dyraste bilden när vapnen byggs med tio i bild | inte mätt | 7,5 |
+| Dyraste bilden när vapnen byggs med tio i bild | inte mätt | 7,8 |
 | Bilder innan banan syns (`shared` och banan) | omkring 60 | omkring 110 |
-| Modul och filer | 7,36 + 10,06 MB | 7,42 + 9,69 MB |
+| Modul och filer, med banan | 7,36 + 10,06 MB | 7,42 + 9,69 MB |
+| Modul och filer, också med de nya händerna och vapnen | | 7,45 + 12,93 MB |
 
 Figurerna kostar 3,3 miljoner av det: så många syns aldrig i Flaggan, som är en mot en, men nästa bana i samma dräkt kan ha dem.
 
