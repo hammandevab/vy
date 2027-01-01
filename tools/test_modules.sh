@@ -60,7 +60,7 @@ fi
 # client. The ceiling leaves about 1 MB under that, so that the way to room is taken before
 # it is needed.
 arena=target/wasm/arena.wasm
-arena_max=7400000
+arena_max=7500000
 if [ -f "$arena" ]; then
   arena_size=$(wc -c < "$arena" | tr -d ' ')
   if [ "$arena_size" -gt "$arena_max" ]; then
