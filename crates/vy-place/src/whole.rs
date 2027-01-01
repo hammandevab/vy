@@ -33,7 +33,7 @@ use vy_rules::walk::V2;
 use super::built::{about, among, Built};
 use super::sky::{Light, Sky, SkyImages};
 use super::weather::Weather;
-use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
+use super::{number, strewn, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::frame::Frame;
@@ -154,6 +154,11 @@ pub struct Place {
     stones: Vec<(Form, Ball)>,
     things: Vec<Thing>,
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
+    /// Where water that runs lies, and how far each piece reaches; and how high
+    /// what is seen of it lies in this frame.
+    shores: Vec<V3>,
+    pools: Vec<Ball>,
+    mirror: Cell<Option<f32>>,
     streams: Vec<(V3, [[f32; 4]; 4])>,
     lamps: Vec<Lamp>,
     weather: Weather,
@@ -170,6 +175,14 @@ pub struct Place {
     figures: f32,
     veil: Veil,
     shape: Option<Shape>,
+}
+
+/// How far what is mirrored in running water is moved by its waves, pixels.
+const RIPPLE: f32 = 40.0;
+
+/// The same sight, of a list that mirrors at `level`.
+fn in_water(sight: &Sight, level: Option<f32>) -> Sight {
+    level.map_or(*sight, |height| sight.mirrored(height))
 }
 
 /// The steps it is built in; each takes one frame or more.
@@ -253,6 +266,12 @@ impl Place {
         Ok(self.step == STEPS)
     }
 
+    /// About what it took to draw in the frame before, all but what grows on
+    /// the ground: a page that loads something else beside it has the rest.
+    pub fn cost(&self) -> f32 {
+        self.laid.get() + self.thrift.get().spent() + REST
+    }
+
     /// How much of it is there, 0 to 1.
     pub fn share(&self) -> f32 {
         let part = |(pack, done): &(Pack, usize)| *done as f32 / pack.len().max(1) as f32;
@@ -292,11 +311,30 @@ impl Place {
         &self.lamps
     }
 
-    /// How high its ice lies, or water without a wave: what stands by it is seen
-    /// in it, and a page that leaves out what is not seen does not leave that
-    /// out ([`Sight::mirrored`]).
+    /// How high the water lies that is seen in this frame, after
+    /// [`Place::meshes`]: what stands by it is seen in it, and a page that leaves
+    /// out what is not seen does not leave that out ([`Sight::mirrored`]).
     pub fn mirror(&self) -> Option<f32> {
-        self.still
+        self.mirror.get()
+    }
+
+    /// How high the water lies that is seen from where `sight` is, if any is:
+    /// what a list's mirror goes by. A stream runs downhill, and a mirror is
+    /// level, so it lies as the nearest of the stream does.
+    fn level(&self, sight: &Sight) -> Option<f32> {
+        if self.still.is_some() || !self.pools.iter().any(|(mid, r)| sight.sees(*mid, *r)) {
+            return self.still;
+        }
+        let eye = sight.eye();
+        let (mut all, mut high) = (0.0, 0.0);
+        for p in &self.shores {
+            let d = [p[0] - eye[0], p[2] - eye[2]];
+            let near = 1.0 / (4.0 + d[0] * d[0] + d[1] * d[1]);
+            let much = near * near;
+            all += much;
+            high += much * p[1];
+        }
+        (all > 0.0).then(|| high / all)
     }
 
     /// Lights the lanterns nearest `eye`, and the last of them less, so that
@@ -437,6 +475,9 @@ impl Place {
                     let (colour, waves) = self.streams.get(k).copied().unwrap_or_default();
                     if waves.iter().all(|w| w[2] == 0.0) {
                         self.still = Some(ball.0[1]);
+                    } else {
+                        self.shores.extend(strewn(model, 48));
+                        self.pools.push(ball);
                     }
                     self.waters.push((id.0, colour, waves));
                 }
@@ -494,6 +535,9 @@ impl Place {
     pub fn meshes(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
         vy_sdk::span!("place: ground");
         self.sky.meshes(f, &self.heaven())?;
+        let level = self.level(sight);
+        self.mirror.set(level);
+        let sight = &in_water(sight, level);
         let mut laid = 0.0;
         let parts = self.built.seen.from(sight.eye());
         for (k, (coat, (id, fuel), (mid, r))) in self.coats.iter().enumerate() {
@@ -572,11 +616,9 @@ impl Place {
             })?;
         }
         self.built.cuts(f)?;
-        if let Some(height) = self.still {
-            f.mirror(&Mirror {
-                height,
-                ripple: 0.0,
-            })?;
+        if let Some(height) = self.mirror.get() {
+            let ripple = if self.still.is_some() { 0.0 } else { RIPPLE };
+            f.mirror(&Mirror { height, ripple })?;
         }
         for (image, amount) in [
             (PLANTS, 0.26),
@@ -631,6 +673,7 @@ impl Place {
         let mut left = self.thrift.get();
         left.begins(self.dt, REST + self.laid.get() + self.figures);
         let ease = left.ease();
+        let sight = &in_water(sight, self.mirror.get());
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
         let mut woods: Vec<Vec<Instance>> = vec![Vec::new(); self.wood.len()];
         let parts = self.built.seen.from(eye);

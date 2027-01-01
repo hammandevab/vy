@@ -3470,7 +3470,7 @@ impl App for Page {
                 || bikes
             {
                 self.three.build(map, !playing)?;
-            } else if self.three.hands.loads(skar::taken(map, drawn))? {
+            } else if self.three.hands.loads(self.three.skar.taken(map, drawn))? {
                 // (The hands and what is made for them, a little a frame.)
             } else if dressed && skar::at_sea(map) && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)

@@ -41,16 +41,6 @@ pub fn own((meshes, triangles): (u64, u64)) -> f32 {
     PAGE + MESH * meshes as f32 + TRIANGLE * triangles as f32
 }
 
-/// What the place itself costs to draw, at the most: for what is loaded while
-/// it is in view.
-const DRAWN: u32 = 2_000_000;
-
-/// About what a frame on map `k` takes that draws so much of the page's own:
-/// what is loaded beside it has the rest.
-pub fn taken(k: usize, drawn: (u64, u64)) -> u32 {
-    own(drawn) as u32 + if on(k) { DRAWN } else { 0 }
-}
-
 /// Which of the places map `k` is, if it has a dress of its own.
 fn which(k: usize) -> Option<usize> {
     match MAPS.get(k)?.theme {
@@ -163,6 +153,13 @@ impl Skar {
         let crowd = if drawn.1 == 0 { CROWD } else { 0.0 };
         let own = own(drawn) + KEPT + crowd;
         self.places[k].frames(dt, (eye, eye), own);
+    }
+
+    /// About what a frame on map `k` takes that draws so much of the page's own:
+    /// what is loaded beside it has the rest.
+    pub fn taken(&self, k: usize, drawn: (u64, u64)) -> u32 {
+        let place = which(k).map_or(0.0, |k| self.places[k].cost());
+        (own(drawn) + place) as u32
     }
 
     /// Towards the sun, and the light of the sun, the sky, the ground and the

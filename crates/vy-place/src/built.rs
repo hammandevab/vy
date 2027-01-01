@@ -227,9 +227,15 @@ pub(super) fn among(parts: Option<&[u8]>, k: usize) -> bool {
 /// Whether a part that throws a shadow is so near the eye that the light about
 /// it is wrong without it, also when it is behind.
 pub(super) fn about(sight: &Sight, mid: V3, r: f32) -> bool {
-    const ABOUT: f32 = 9.0;
+    near(sight, mid, r, 9.0)
+}
+
+/// How far off the shoots on a thicket are drawn.
+const SHOOTS_TO: f32 = 45.0;
+
+fn near(sight: &Sight, mid: V3, r: f32, off: f32) -> bool {
     let d = sub(mid, sight.eye());
-    dot(d, d) < (r + ABOUT) * (r + ABOUT)
+    dot(d, d) < (r + off) * (r + off)
 }
 
 /// All of it.
@@ -346,7 +352,9 @@ impl Built {
             };
             let shade = || sight.sees_shadow(*mid, *r) || about(sight, *mid, *r);
             let seen = sight.sees(*mid, *r) || casts && shade();
-            if CLEAR.contains(layer) || !seen || !among(parts, self.before + k) {
+            // (Shoots a hand long are not missed where they are a few pixels.)
+            let far = of == Of::Built(SHOOTS) && !near(sight, *mid, *r, SHOOTS_TO);
+            if CLEAR.contains(layer) || !seen || far || !among(parts, self.before + k) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
