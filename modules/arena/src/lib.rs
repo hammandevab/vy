@@ -54,6 +54,7 @@ mod account;
 mod arms;
 mod client;
 mod figures;
+mod hands;
 mod icons;
 mod keys;
 mod math;
@@ -3444,6 +3445,8 @@ impl App for Page {
                 || bikes
             {
                 self.three.build(map, !playing)?;
+            } else if self.three.hands.loads()? {
+                // (The hands and what is made for them, a little a frame.)
             } else if !self.bank.done() {
                 self.bank.work(if self.client.live {
                     sound::ROOM_PACE

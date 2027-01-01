@@ -8,7 +8,7 @@ use crate::math::V3;
 use crate::three::{image, Eye};
 use arena_rules::maps::{MAPS, SEA_THEME};
 use vy_place::Place;
-use vy_sdk::m3::{Grade, Look, Scene, Shade};
+use vy_sdk::m3::{Grade, Look, Matter, Scene, Shade};
 use vy_sdk::prelude::*;
 use vy_sdk::sight::Sight;
 
@@ -102,18 +102,17 @@ impl Skar {
         }
     }
 
-    /// After the lists' settings: what things are made of, the trees and what
-    /// grows, and the water.
-    pub fn grows(
-        &self,
-        f: &mut Frame,
-        scene: &Scene,
-        eye: &Eye,
-        now: i64,
-    ) -> Result<(), VyError> {
+    /// After the lists' settings: what things are made of, with what `own`
+    /// says of the page's.
+    pub fn matters(&self, f: &mut Frame, now: i64, own: &[Matter]) -> Result<(), VyError> {
+        let now = now.rem_euclid(3_600_000) as f32 / 1000.0;
+        self.place.matters(f, now, own)
+    }
+
+    /// The trees and what grows, and the water.
+    pub fn grows(&self, f: &mut Frame, scene: &Scene, eye: &Eye, now: i64) -> Result<(), VyError> {
         let sight = Self::sight(scene, eye);
         let now = now.rem_euclid(3_600_000) as f32 / 1000.0;
-        self.place.matters(f, now, &[])?;
         self.place.many(f, &sight, eye.at)?;
         self.place.waters(f, &sight, now)
     }

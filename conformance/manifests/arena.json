@@ -78,7 +78,21 @@
     {"path": "../../modules/arena/res/skar/panel.webp", "mime": "image/webp", "w": 1024, "h": 1024},
     {"path": "../../modules/arena/res/skar/virke.webp", "mime": "image/webp", "w": 1024, "h": 1024},
     {"path": "../../modules/arena/res/skar/tak.webp", "mime": "image/webp", "w": 1024, "h": 1024},
-    {"path": "../../modules/arena/res/skar/syn.bin", "mime": "application/octet-stream"}
+    {"path": "../../modules/arena/res/skar/syn.bin", "mime": "application/octet-stream"},
+    {"path": "../../modules/arena/res/hand/hander.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/arena/res/hand/hander.webp", "mime": "image/webp", "w": 1024, "h": 1024},
+    {"path": "../../modules/arena/res/hand/hander-yta.webp", "mime": "image/webp", "w": 512, "h": 512},
+    {"path": "../../modules/arena/res/hand/hander-tyg.webp", "mime": "image/webp", "w": 1024, "h": 1024},
+    {"path": "../../modules/arena/res/hand/hander-tyg-yta.webp", "mime": "image/webp", "w": 512, "h": 512},
+    {"path": "../../modules/arena/res/hand/pistol.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/arena/res/hand/pistol.webp", "mime": "image/webp", "w": 1024, "h": 1024},
+    {"path": "../../modules/arena/res/hand/pistol-yta.webp", "mime": "image/webp", "w": 512, "h": 512},
+    {"path": "../../modules/arena/res/hand/karbin.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/arena/res/hand/karbin.webp", "mime": "image/webp", "w": 1024, "h": 1024},
+    {"path": "../../modules/arena/res/hand/karbin-yta.webp", "mime": "image/webp", "w": 512, "h": 512},
+    {"path": "../../modules/arena/res/hand/kniv.vyt", "mime": "application/octet-stream"},
+    {"path": "../../modules/arena/res/hand/kniv.webp", "mime": "image/webp", "w": 512, "h": 512},
+    {"path": "../../modules/arena/res/hand/kniv-yta.webp", "mime": "image/webp", "w": 256, "h": 256}
   ],
   "fallback": "# Arena\n\nEtt spel i förstaperson i ett rum på servern. Välj i menyn: spela nu, eller gör ett eget rum bakom en kod och ge koden till dem du vill spela med. Fem spel finns: slå ut det andra laget; ta en av två zoner och håll den i 25 sekunder; sist kvar, var och en för sig; flaggan, en mot en; och racet, sex cyklar med två på var, en som kör och en som skjuter, i åtta varv. I lagspelen köper man vapen, skydd och granater i början av varje runda, och först till tio rundor vinner. Sidan kräver en Vy-klient med ABI 1.10, som kan låsa musen, spela ljud och rita ljus, glas, skugga i vrår och relief. Världen ritas av grafikkortet på Windows och Linux; på Mac visas den inte än. Spelet räknas på sidans server. Från en adress som inte har bekräftat sin nyckel i DNS frågar Vy om sidan får nå den.",
   "source_url": "https://github.com/hammandevab/vy/tree/main/modules/arena"
