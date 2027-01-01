@@ -10629,3 +10629,28 @@ fn lavinen_s_track_is_painted_and_its_pads_lie_on_the_climb() {
         }
     }
 }
+
+/// One that goes out is seen to fall, over about half a second: it does not
+/// lie there in the frame after (`rig::pose`, `Stance::out`).
+#[test]
+fn one_that_goes_out_falls() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.frames(30);
+    let me = t.slot();
+    let other = (0..arena_rules::SLOTS)
+        .find(|&i| i != me && t.page.client.world.fig[i].present)
+        .expect("someone else");
+    review_0066_fell(t.room(), |i, _| i == other);
+    let lies = |t: &Table| t.now - t.page.client.pace[other].out_at;
+    let mut waited = 0;
+    while t.page.client.world.fig[other].alive() {
+        t.frames(1);
+        waited += 1;
+        assert!(waited < 60, "the page never saw it go out");
+    }
+    t.frames(1);
+    assert!(lies(&t) < 100, "it lies at once: {} ms", lies(&t));
+    t.frames(20);
+    assert!((300..600).contains(&lies(&t)), "{} ms", lies(&t));
+}

@@ -29,12 +29,17 @@ HANDS = {"hander.vyt": 0, "hander.webp": 1024, "hander-yta.webp": 512, "hander-t
 HANDS |= {f"{w}{e}": n // k for w, k in (("pistol", 1), ("karbin", 1), ("kniv", 2)) for e, n in ((".vyt", 0), (".webp", 1024), ("-yta.webp", 512))}
 for x, w in HANDS.items():
     FILES.append((f"modules/arena/res/hand/{x}", "image/webp" if w else "application/octet-stream", w, w))
-# The two teams' figures (`modules/arena/src/lag.rs`): the smithy's `lag/gor.py` makes them.
-for x in ("kustjagare", "skogskarl"):
-    for e, w in ((".webp", 1024), ("-yta.webp", 512), (".vyt", 0), ("-mellan.vyt", 0), ("-langt.vyt", 0), ("-hjalm.vyt", 0), ("-halsduk.vyt", 0)):
-        FILES.append((f"modules/arena/res/lag/{x}{e}", "image/webp" if w else "application/octet-stream", w, w))
+# The two teams' figures (`modules/arena/src/lag.rs`), which the smithy's `lag/gor.py` makes.
+def worn(x, ends):
+    FILES.extend((f"modules/arena/res/lag/{x}{e}", "image/webp" if w else "application/octet-stream", w, w) for e, w in ((".webp", 1024), ("-yta.webp", 512), *((f"{n}.vyt", 0) for n in ("", "-mellan", "-langt", *ends))))
+worn("kustjagare", ("-halsduk", "-hjalm", "-huvud", "-rygg", "-vast"))
+worn("skogskarl", ("-halsduk", "-hjalm", "-huvud", "-rygg", "-vast", "-skort", "-topp"))
 FILES += [(f"modules/arena/res/hand/{x}-mellan.vyt", "application/octet-stream", 0, 0) for x in ("pistol", "karbin", "kniv")]
-# What Fjället has of its own (`recept/fjallet.toml`, `MOUNTAIN` in `modules/arena/src/skar.rs`), last of all: the rest it shares with Skärgården.
+# What the factions have on (`lag/dress.py` there): of these the page needs at most two, and not to begin (SPEC-M.4.1).
+LATER = len(FILES) + 1
+for x in ("infiltratorer", "barbarer", "magiker", "kemister", "cyborger"):
+    worn(x, ("-hjalm",))
+# What Fjället has of its own (`recept/fjallet.toml`, `MOUNTAIN` in `modules/arena/src/skar.rs`), last of all, and not to begin either: the rest it shares with Skärgården.
 FJALL = {"plats.bin": 0, "mark.bin": 0, "trad.bin": 0, "vaxter.bin": 0, "himmel.bin": 0, "sno.webp": 1024, "is-hel.webp": 1024, "is-yta.webp": 8, "gran-sno.webp": 1024,
          **{f"himmel-{k}.webp": 1024 for k in range(6)}, "himmel-topp.webp": 512, "himmel-berg.webp": 1024, **{f"himmel-moln-{k}.webp": 1024 for k in range(3)},
          "bygg.bin": 0, "granbryn.webp": 1024, "granskott.webp": 1024, "syn.bin": 0, "vader.webp": 1024, "berg-fjall.webp": 1024}
@@ -175,15 +180,15 @@ cases = [
     case("arena-1280x800@1-skanning", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 23): Cyborgernas skanning, och motståndarna syns som röda märken med avstånd genom väggarna", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "faction:4,1", "scan"], events=IN),
     case("arena-1280x800@1-skugga", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 23): Infiltratörerna, och lagkamraten spelaren ser på är i sin skugga, en skimrande genomskinlig gestalt", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "crowd", "faction:0,2", "shadow"], events=IN),
     case("arena-1280x800@1-eldklot", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 23): Magikernas eldklot, kastat för 0,2 sekunder sedan, flyger österut över bron (fallet tar slut strax efter rummets svar: sidan låter klotet smälla där rummet gör det, granskning 0096, fynd 6)", 1280, 800, 68, 3, 9000, how=["map:0", "at:-95,140,16384,25", "faction:2,1", "fireball"], events=IN),
-    case("arena-800x600@1-klader-infiltratorer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna, med mörkgrön halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:0,1"],
+    case("arena-800x600@1-klader-infiltratorer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna, i svart med huva, axlar och remmar i lagets färg, och långa glasögon (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:0,1"],
          events=IN),
-    case("arena-800x600@1-klader-barbarer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna, med halsduk i ockra (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:1,4"],
+    case("arena-800x600@1-klader-barbarer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna, med päls över axlarna, horn på mössan, och gördel och flikar i lagets färg (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:1,4"],
          events=IN),
-    case("arena-800x600@1-klader-magiker", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna, med lila halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:2,3"],
+    case("arena-800x600@1-klader-magiker", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna, i långa kåpor i lagets färg, med spetsig luva och bårder som lyser svagt (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:2,3"],
          events=IN),
-    case("arena-800x600@1-klader-kemister", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna, med gul halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:3,0"],
+    case("arena-800x600@1-klader-kemister", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna, i skyddsdräkt i lagets färg, med gasmask och två tankar på ryggen (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:3,0"],
          events=IN),
-    case("arena-800x600@1-klader-cyborger", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna, med vit halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:4,2"],
+    case("arena-800x600@1-klader-cyborger", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna, med bröstplåt och hög axelplåt i lagets färg, en arm av stål och ett öga som lyser (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:4,2"],
          events=IN),
     case("arena-1280x800@1-minor", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 24): spelaren håller en mina, två till i fickan, och två av lagets minor ligger på kajen framför, armerade, deras ljus rött och blinkande", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "mines", "mine:-65,140", "mine:-50,137"],
          events=IN),
@@ -386,5 +391,6 @@ s = open(p, encoding="utf-8").read()
 a = s.index('  "resources": [')
 b = s.index('  ],', a)
 s = s[:a] + '  "resources": [\n' + lines + "\n" + s[b:]
+s = re.sub(r'(  \],\n)(  "later": \d+,\n)?', f'\\g<1>  "later": {LATER},\n', s, count=1)
 open(p, "w", encoding="utf-8").write(s)
 print("ok")

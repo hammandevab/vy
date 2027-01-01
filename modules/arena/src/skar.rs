@@ -66,6 +66,8 @@ pub fn at_sea(k: usize) -> bool {
 
 /// Fjället's files in the order a place has them: its own, and those that are
 /// Skärgården's too.
+/// How many of them are its own.
+const OWN: u16 = 26;
 static MOUNTAIN: [u16; (FILES + BUILT_FILES) as usize] = {
     const fn own(k: u16) -> u16 {
         image::FJALL + k
@@ -165,6 +167,8 @@ pub fn looks(now: i64) -> (Eye, f32) {
 pub struct Skar {
     places: [Place; 2],
     done: [bool; 2],
+    /// Their files have come.
+    here: [bool; 2],
     at: usize,
 }
 
@@ -176,6 +180,7 @@ impl Skar {
                 Place::listed(&MOUNTAIN),
             ],
             done: [false; 2],
+            here: [false; 2],
             at: SEA,
         }
     }
@@ -183,6 +188,15 @@ impl Skar {
     /// Some more of map `k`'s; true when all of it is there.
     pub fn builds(&mut self, k: usize) -> Result<bool, VyError> {
         let Some(k) = which(k) else { return Ok(true) };
+        // (Some files come when the page has already begun, SPEC-M.4.1.)
+        if !self.here[k] {
+            let first = if k == 0 { image::SKAR } else { image::FJALL };
+            let all = first..first + if k == 0 { FILES + BUILT_FILES } else { OWN };
+            self.here[k] = res::all_ready(all.map(ResourceId))?;
+            if !self.here[k] {
+                return Ok(false);
+            }
+        }
         self.done[k] = self.done[k] || self.places[k].builds()?;
         Ok(self.done[k])
     }
