@@ -131,11 +131,11 @@ const NEAR: f32 = 8.0;
 const FAR: f32 = 26.0;
 
 /// The colours of the two teams' sleeves, as light: the player sees their own.
-pub const SLEEVES: [[f32; 3]; 2] = [[0.050, 0.076, 0.108], [0.215, 0.032, 0.018]];
+pub const SLEEVES: [[f32; 3]; 2] = [[0.050, 0.076, 0.108], [0.150, 0.029, 0.019]];
 
 /// What a faction's clothes are multiplied by where they have the team's
 /// colour, their cloth being a pale grey.
-const COLOURS: [V3; 2] = [[0.028, 0.12, 0.34], [0.33, 0.056, 0.040]];
+const COLOURS: [V3; 2] = [[0.028, 0.12, 0.34], [0.36, 0.056, 0.038]];
 
 /// What the body is multiplied by under a faction's clothes: the
 /// Infiltrators' is all but black.
