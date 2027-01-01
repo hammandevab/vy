@@ -1157,10 +1157,12 @@ impl Three {
         }
     }
 
-    /// Whether every model is built, the map `first`'s first.
+    /// Whether every model is built, but those of other maps than `only`.
     #[cfg(test)]
-    pub fn all_built(&self, first: usize) -> bool {
-        jobs(first).all(|j| self.done(j))
+    pub fn all_built(&self, only: usize) -> bool {
+        jobs(only)
+            .filter(|j| j.map().is_none_or(|k| k == only))
+            .all(|j| self.done(j))
     }
 
     /// Forget the agents' parts as seen from far off, so that every

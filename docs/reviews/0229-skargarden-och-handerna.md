@@ -1,6 +1,7 @@
-# #185 – Arenas Skärgården i ny dräkt, egna händer och tre nya vapen
+# #185 – Arenas Skärgården i ny dräkt, egna händer, tre nya vapen och ny meny
 
-Granskad gren: **arena-skar**. Granskaren skrev inte banan, händerna eller platsernas hus, men rättade fynd 1 och 2 och bytte första sidans lista.
+Granskad gren: **arena-skar**. Granskaren skrev inte banan, händerna eller platsernas hus, men rättade fynd 1 och 2, bytte första sidans lista och
+skrev menyn. Menyn är därför granskad för sig av en annan agent, sist på sidan.
 
 **Dom.** Godkänd, när byggservern är grön.
 
@@ -21,7 +22,7 @@ trianglarna som ritas, högst tolv centimeter fel vid en kant. Reglerna och rumm
 3. *Medel, kvar:* modulen är 7,1 MB av 8. De gamla gubbarna och vapnen ligger i den. De ska ut till filer innan nästa bana läggs in.
 4. *Medel, kvar:* de gamla armarna syns tills de nya är laddade, flera sekunder på en långsam dator. De borde laddas i lobbyn.
 5. *Litet, kvar:* en enstaka bild kostar 7,8 miljoner av 8 när vapnen byggs med tio figurer i bild. Två i rad hade gett ett hack, och proven ser till att det inte blir två.
-6. *Litet, kvar:* menyns val av spel ligger för tätt när fönstret är lägre än 600 punkter, och menyn ser gammal ut bredvid banan.
+6. *Litet, rättat här:* menyns val av spel låg för tätt när fönstret är lägre än 600 punkter, och menyn såg gammal ut bredvid banan. Den är omgjord.
 7. *Litet, kvar:* ett recept som skickas in till smedjan får inte bygga hus än. Den säger nej i klartext.
 
 **Bevis.** Arenas 374 prov två gånger i rad, reglernas 534, `vy-place`, Kullen och Gläntan gröna. 29 guldbilder omgjorda och sedda, övriga Arenabilder gröna hos byggagenten.

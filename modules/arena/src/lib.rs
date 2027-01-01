@@ -331,6 +331,10 @@ const LIST_EVERY_MS: i64 = 4_000;
 /// room of the player's own is never counted.
 const LISTED: u8 = 0x80;
 
+/// What is kept of a frame behind the menu for a model to be made in it, in
+/// fuel.
+const MAKING: f32 = 2_500_000.0;
+
 /// What the page says of a room that answers in another version of the
 /// wire: one of the two is from before an update.
 /// Triangles drawn in a frame of the last one standing past which the
@@ -521,6 +525,8 @@ pub struct Page {
     bank: sound::Bank,
     /// What is heard over the sea (`skar::Airs`).
     airs: skar::Airs,
+    /// There are models yet to be made besides the map's own.
+    making: bool,
     voices: Vec<i64>,
     /// The music: its tunes, made after the sounds, and what plays.
     music: music::Music,
@@ -3387,6 +3393,7 @@ impl App for Page {
             held_slot: 255,
             bank: sound::Bank::new(),
             airs: skar::Airs::default(),
+            making: true,
             voices: Vec::new(),
             music: music::Music::new(),
             played: 0,
@@ -3415,6 +3422,15 @@ impl App for Page {
             dt_ms as f32
         };
         self.last_frame = now;
+        // Behind the start menu lies the archipelago (Arena 37), made after
+        // the first map and what every map has: one who plays before it is
+        // there does not wait for it.
+        if !self.client.live {
+            let behind = skar::behind();
+            let there = self.three.ready(usize::from(behind));
+            let next = self.want.is_none() && self.three.ready(0);
+            self.client.world.map = if there || next { behind } else { 0 };
+        }
         let map = usize::from(self.client.world.map);
         // The models first, one a frame; the room is asked for once the
         // map the page begins on can be drawn. Then the grenades, then
@@ -3438,7 +3454,8 @@ impl App for Page {
         // A map in its own dress is dearer to draw than the others are: what
         // is to be made besides it is made in half as large pieces there, and
         // the dear ones wait while several are in view.
-        let dressed = self.client.live && skar::on(map);
+        let dressed = skar::on(map) && (self.client.live || self.three.ready(map));
+        let behind = dressed && !self.client.live;
         let heavy = if dressed { HEAVY / 3 } else { HEAVY };
         self.three.hold = playing && (alone || dressed) && drawn.1 > heavy;
         self.three.ridden = self.client.riding()
@@ -3448,7 +3465,7 @@ impl App for Page {
                 .fig
                 .iter()
                 .any(|f| f.present && f.alive() && f.riding());
-        let pace = if dressed {
+        let pace = if dressed && !behind {
             music::ROOM_PACE / 2
         } else if self.client.live {
             music::ROOM_PACE
@@ -3472,13 +3489,13 @@ impl App for Page {
                 self.three.build(map, !playing)?;
             } else if self.three.hands.loads(skar::taken(map, drawn))? {
                 // (The hands and what is made for them, a little a frame.)
-            } else if dressed && self.airs.work() {
+            } else if dressed && self.client.live && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
-            } else if dressed && self.three.hold {
+            } else if dressed && self.client.live && self.three.hold {
                 // (A take handed over is dear: not while several are in
                 // view.)
             } else if !self.bank.done() {
-                self.bank.work(if dressed {
+                self.bank.work(if dressed && !behind {
                     sound::ROOM_PACE / 2
                 } else if self.client.live {
                     sound::ROOM_PACE
@@ -3488,8 +3505,10 @@ impl App for Page {
             } else if playing || !self.music.work(pace) {
                 // The music after the sounds and before the other maps,
                 // a little a frame, and not in a round. (Nor the other maps
-                // while one in its own dress is drawn.)
-                self.three.build(map, !playing && !dressed)?;
+                // while one in its own dress is drawn, in the menu as in a
+                // room: some of their pieces take all of a frame by
+                // themselves, and a room one goes into makes its own.)
+                self.making = self.three.build(map, !playing && !dressed)?;
             }
         }
         let ready = self.three.ready(map);
@@ -3549,7 +3568,10 @@ impl App for Page {
         self.frames[self.n_frames % self.frames.len()] = now;
         self.n_frames += 1;
         let eye = self.eye(now);
-        self.three.skar.frames(0.001 * dt, eye.at, drawn);
+        // (Behind the menu it has less grass until all is made: what is
+        // made has the rest of the frame.)
+        let more = if behind && self.making { MAKING } else { 0.0 };
+        self.three.skar.frames(0.001 * dt, eye.at, drawn, more);
         vy_sdk::span!("sound");
         self.play_music(now);
         self.play_cues(&eye, now);
@@ -3591,18 +3613,15 @@ impl App for Page {
             vy_sdk::span!("screen");
         } else {
             self.showing = None;
-            // Behind the start menu, once it can be drawn: the map the
-            // page begins on, seen from above by an eye that goes slowly
-            // round it. (A scene is the first thing in a frame's list.)
-            if ready && !self.client.live {
-                let turn = (now.rem_euclid(120_000) as f32) / 120_000.0 * core::f32::consts::TAU;
-                let (far, up) = (33.0f32, 15.0f32);
+            // Behind the start menu, once it can be drawn: the archipelago,
+            // from a few places in turn. (A scene is the first thing in a
+            // frame's list.)
+            if ready && !self.client.live && skar::on(map) {
+                let (around, dark) = skar::looks(now);
                 let around = Eye {
-                    at: [far * libm::sinf(turn), up, far * libm::cosf(turn)],
-                    yaw: turn + core::f32::consts::PI,
-                    pitch: -libm::atan2f(up - 1.0, far),
                     focal: self.window.height / 2.0 / 0.7536,
                     centre: [self.window.width / 2.0, self.window.height / 2.0],
+                    ..around
                 };
                 let view = View {
                     eye: around,
@@ -3611,9 +3630,13 @@ impl App for Page {
                     stride: 0.0,
                     air: 0.0,
                     raise: 0.0,
-                    // Seen in dusk, so that the menu over it is read.
+                    // Seen in dusk under a panel, so that it is read.
                     about: Air {
-                        dusk: 1.0,
+                        dusk: if self.menu.tab == menu::Tab::Play {
+                            dark
+                        } else {
+                            1.0
+                        },
                         ..Air::default()
                     },
                     spare: false,

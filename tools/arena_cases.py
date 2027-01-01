@@ -112,8 +112,8 @@ IN = [ENTER + "  # Enter i startmenyn: spela nu, och musen låses vid det trycke
 def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
-    case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar (Kanalen är byggd efter 56 frames: granskning 0090, fynd 2)", 1280, 800, 63, semantic="arena"),
-    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 53,
+    case("arena-1280x800@1", "startmenyn över Skärgården (Arena 37): spelen stora till vänster, flikarna och namnet i listen överst (Kanalen är byggd efter 56 frames, och Skärgården efter den: granskning 0090, fynd 2)", 1280, 800, 200, semantic="arena"),
+    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 200,
          count=listing([
              # game, map, phase, round, score, figures, bots, standing
              # (Banorna från Arena 19: 0 Kanalen, 1 Varvet, 2 Staden.)
@@ -124,8 +124,9 @@ cases = [
              ("UT2", 10, [0, 0, 3, 7, 4, 2, 10, 0, 6]),
          ]),
          events=['{kind = "fetch_done", after_frames = 2},  # listan över rummen',
-                 '{kind = "pointer_down", x = 700, y = 480, after_frames = 40},  # ett klick väljer det andra rummet',
-                 '{kind = "pointer_up", x = 700, y = 480},']),
+                 '{kind = "pointer_down", x = 900, y = 551, after_frames = 40},  # ett klick väljer det andra rummet',
+                 '{kind = "pointer_up", x = 900, y = 551},']),
+    case("arena-390x844@1-meny", "startmenyn på en stående telefon: flikarna under namnet, spelen under varandra och rummen under dem", 390, 844, 200),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
     case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den (sidan frågar efter ett rum när Kanalen är byggd, efter 56 frames: granskning 0090, fynd 2)", 1280, 800, 65,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
@@ -176,12 +177,12 @@ cases = [
     case("arena-1280x800@1-minor", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 24): spelaren håller en mina, två till i fickan, och två av lagets minor ligger på kajen framför, armerade, deras ljus rött och blinkande", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "mines", "mine:-65,140", "mine:-50,137"],
          events=IN),
     case("arena-1280x800@1-tangenter", "startmenyn: fliken Tangenter, varje sak man gör och dess två tangenter", 1280, 800, 6, semantic="arena-tangenter",
-         events=['{kind = "pointer_down", x = 100, y = 332, after_frames = 3},  # fliken Tangenter', '{kind = "pointer_up", x = 100, y = 332},']),
+         events=['{kind = "pointer_down", x = 614, y = 36, after_frames = 3},  # fliken Tangenter', '{kind = "pointer_up", x = 614, y = 36},']),
     case("arena-1280x800@1-egetrum", "startmenyn: fliken Eget rum, en kod, spelet, banan, bottarna och om rummet syns i listan", 1280, 800, 6,
-         events=['{kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum', '{kind = "pointer_up", x = 100, y = 244},']),
+         events=['{kind = "pointer_down", x = 364, y = 36, after_frames = 3},  # fliken Eget rum', '{kind = "pointer_up", x = 364, y = 36},']),
     case("arena-800x600@1-installningar", "startmenyn i ett mindre fönster: fliken Inställningar, musen, ljudet och musiken", 800, 600, 6,
-         events=['{kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar', '{kind = "pointer_up", x = 80, y = 288},']),
-    case("arena-1280x800@1-musik", "startmenyn i fem sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten", 1280, 800, 300,
+         events=['{kind = "pointer_down", x = 365, y = 26, after_frames = 3},  # fliken Inställningar', '{kind = "pointer_up", x = 365, y = 26},']),
+    case("arena-1280x800@1-musik", "startmenyn i sju sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten", 1280, 800, 420,
          events=['{kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)', '{kind = "pointer_up", x = 640, y = 150},']),
     case("arena-1280x800@1-rok", "Kanalen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 33, after_frames = 3},  # 4 tar spränggranaten']),
