@@ -301,7 +301,10 @@ fn knife(all: &[Drawn], fist: &M34) -> M34 {
     let metal = i32::from(image::METAL);
     let is = |d: &&Drawn| d.image == metal && (d.gloss - 0.55).abs() < 1e-6 && !d.casts;
     let off = |d: &&Drawn| len(sub(at(&d.m, [0.0; 3]), at(fist, [0.0; 3])));
-    let near = all.iter().filter(is).min_by(|a, b| off(a).total_cmp(&off(b)));
+    let near = all
+        .iter()
+        .filter(is)
+        .min_by(|a, b| off(a).total_cmp(&off(b)));
     near.expect("a knife").m
 }
 
@@ -481,7 +484,9 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
                         off * 1000.0
                     );
                     assert!(
-                        askew < 1e-4,
+                        // (The curved knife's handle is bent: it lies in the
+                        // fist as far askew as that, and no further.)
+                        askew < 1e-4 + if make == 3 { 1.0 - handle[2] } else { 0.0 },
                         "knife {make}, {tr:?} at {t:.2}: the handle askew in the fist"
                     );
                     at_ms += 52;

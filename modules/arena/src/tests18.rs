@@ -343,4 +343,3 @@ fn a_prop_is_drawn_in_place_of_its_solids() {
         }
     }
 }
-

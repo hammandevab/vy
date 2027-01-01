@@ -959,19 +959,17 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         // weapons there were before come ten frames later: the cases that
         // show those run so much longer, granskning 0102, fynd 3.)
         .chain((weapons::SILENCED..weapons::WEAPONS.len() as u8).map(Job::Arm));
-    let later = [
-        Job::Cloud,
-    ]
-    .into_iter()
-    .chain((FIRST_ARMS..weapons::LAUNCHER).map(Job::Arm))
-    .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
-    .chain([Job::Butterfly(false), Job::Butterfly(true)])
-    .chain((0..=nade::KINDS as u8).map(Job::Nade))
-    // The launcher after what was there before it (Arena 18), and its
-    // round.
-    .chain((weapons::LAUNCHER..weapons::SILENCED).map(Job::Arm))
-    // The grenades' fire and smoke.
-    .chain([Job::Vest, Job::Flame, Job::Scorch]);
+    let later = [Job::Cloud]
+        .into_iter()
+        .chain((FIRST_ARMS..weapons::LAUNCHER).map(Job::Arm))
+        .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
+        .chain([Job::Butterfly(false), Job::Butterfly(true)])
+        .chain((0..=nade::KINDS as u8).map(Job::Nade))
+        // The launcher after what was there before it (Arena 18), and its
+        // round.
+        .chain((weapons::LAUNCHER..weapons::SILENCED).map(Job::Arm))
+        // The grenades' fire and smoke.
+        .chain([Job::Vest, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
         [
             Job::Floor(k),
@@ -1407,11 +1405,7 @@ impl Three {
         let dear = |j: &Job| {
             matches!(
                 j,
-                Job::Skirts(..)
-                    | Job::Cloud
-                    | Job::Arm(_)
-                    | Job::Blade(_)
-                    | Job::Butterfly(_)
+                Job::Skirts(..) | Job::Cloud | Job::Arm(_) | Job::Blade(_) | Job::Butterfly(_)
             ) || (!self.ridden && matches!(j, Job::Prop(_, s) if is_bike(*s)))
         };
         let Some(job) = jobs(first).find(|j| {

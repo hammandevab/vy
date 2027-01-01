@@ -306,7 +306,8 @@ impl Hands {
             let k = cross(b, t).map(|v| v * side);
             let x = t.map(|v| v * -side);
             // The hand at rest has its back up and its knuckles ahead.
-            let wrist: V3 = core::array::from_fn(|i| point[i] + GRIPPED[0] * b[i] - GRIPPED[1] * k[i]);
+            let wrist: V3 =
+                core::array::from_fn(|i| point[i] + GRIPPED[0] * b[i] - GRIPPED[1] * k[i]);
             let hand: M34 = core::array::from_fn(|i| [x, b, k, wrist][i % 4][i / 4]);
             for (n, node) in asset.nodes.iter().enumerate() {
                 let (mine, part) = match node.name.strip_prefix("Right") {

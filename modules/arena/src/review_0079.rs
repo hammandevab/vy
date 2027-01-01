@@ -7,10 +7,7 @@
 //! module of `three` (three lines there), so that it reaches how the hands
 //! hold (`grips`) and the frame's lights (`After`).
 
-use super::{
-    blade_in_hand, chosen, inspected, trick, Eye, Three, Trick, BLADE_AT,
-    MOST_LIGHTS,
-};
+use super::{blade_in_hand, chosen, inspected, trick, Eye, Three, Trick, BLADE_AT, MOST_LIGHTS};
 use crate::math::{at, dot, len, mul, scale, shift, sub, turn_x, turn_y, M34, V3};
 use arena_rules::weapons::{self, blade};
 use vy_sdk::m3::Light;

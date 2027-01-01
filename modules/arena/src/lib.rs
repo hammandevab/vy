@@ -3471,10 +3471,7 @@ impl App for Page {
         }
         if calm {
             let bikes = self.client.race() && !self.three.bikes_ready();
-            if !self.three.ready(map)
-                || !self.three.nades_ready()
-                || bikes
-            {
+            if !self.three.ready(map) || !self.three.nades_ready() || bikes {
                 self.three.build(map, !playing)?;
             } else if dressed && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
