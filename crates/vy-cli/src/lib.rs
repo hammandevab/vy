@@ -2500,7 +2500,7 @@ mod tests {
         not_held.sort();
         assert_eq!(
             not_held,
-            ["arena", "hopp3d", "kulle", "kullen"],
+            ["arena", "glantan", "hopp3d", "kulle", "kullen"],
             "the modules over {HIT_HELD_UP_TO} bytes, whose cache hit only the backlog test holds"
         );
         let modules = std::fs::read_dir(

@@ -1,6 +1,6 @@
 //! A stag that keeps to a place: it grazes and chews, throws its head up when
 //! somebody comes, looks at them with its ears, and is off when they come too
-//! close. Made by `verktyg/recept.py` out of `recept/dimhjort.toml`.
+//! close. Made by the project's smithy out of a recipe of 22 lines.
 
 use vy_sdk::error::VyError;
 use vy_sdk::figure::Figure;
@@ -8,7 +8,7 @@ use vy_sdk::frame::Frame;
 use vy_sdk::math::{atan2, cos, exp, sin, sqrt};
 use vy_sdk::space::M34;
 
-/// A round of each gait in `dimhjort.txt`: its clip, seconds and metres.
+/// A round of each gait in `dimhjort.txt` (the smithy's list): its clip, seconds and metres.
 const WALK: (&str, f32, f32) = ("Ga", 1.12, 1.509);
 const TROT: (&str, f32, f32) = ("Trava", 0.66, 2.501);
 const GALLOP: (&str, f32, f32) = ("Galopp", 0.44, 4.598);

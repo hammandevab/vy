@@ -64,6 +64,7 @@ mod props;
 mod race_hud;
 mod rig;
 mod shop;
+mod skar;
 mod sound;
 mod three;
 
@@ -3414,7 +3415,8 @@ impl App for Page {
         // under four fifths of its budget with all ten in view, and their
         // weapons are to be built in it.)
         let alone = self.client.world.setup.mode == mode::LAST;
-        self.three.hold = playing && alone && three::drawn() > HEAVY;
+        let drawn = three::drawn();
+        self.three.hold = playing && alone && drawn.1 > HEAVY;
         self.three.ridden = self.client.riding()
             || self
                 .client
@@ -3510,6 +3512,7 @@ impl App for Page {
         self.frames[self.n_frames % self.frames.len()] = now;
         self.n_frames += 1;
         let eye = self.eye(now);
+        self.three.skar.frames(0.001 * dt, eye.at, drawn);
         self.play_music(now);
         self.play_cues(&eye, now);
         if self.client.live && ready {
