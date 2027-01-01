@@ -1073,10 +1073,12 @@ impl Page {
             }
             // On the tab of one's own room Enter makes it or goes into it
             // (granskning 0075, fynd 3); with the list of rooms taken up,
-            // Enter is the list's, and goes into the room chosen in it.
+            // Enter is the list's, and goes into the room chosen in it; and
+            // with the keyboard on a button Enter is the button's.
             let own = self.menu.tab == menu::Tab::Own;
             let listing = self.menu.tab == menu::Tab::Play && self.menu.list.active();
-            if code == key::ENTER && !paused && !self.menu.writing() && !listing {
+            let other = self.menu.writing() || listing || self.menu.on_a_button();
+            if code == key::ENTER && !paused && !other {
                 self.enter(own, now);
                 return true;
             }
@@ -3504,11 +3506,10 @@ impl App for Page {
                 });
             } else if playing || !self.music.work(pace) {
                 // The music after the sounds and before the other maps,
-                // a little a frame, and not in a round. (Nor the other maps
-                // while one in its own dress is drawn, in the menu as in a
-                // room: some of their pieces take all of a frame by
-                // themselves, and a room one goes into makes its own.)
-                self.making = self.three.build(map, !playing && !dressed)?;
+                // a little a frame, and not in a round. (Not the other maps:
+                // some of their pieces take all of a frame by themselves,
+                // and a room makes its own when it comes to it.)
+                self.making = self.three.build(map, false)?;
             }
         }
         let ready = self.three.ready(map);
@@ -3571,7 +3572,12 @@ impl App for Page {
         // (Behind the menu it has less grass until all is made: what is
         // made has the rest of the frame.)
         let more = if behind && self.making { MAKING } else { 0.0 };
-        self.three.skar.frames(0.001 * dt, eye.at, drawn, more);
+        let seen = if behind {
+            skar::looks(now).0.at
+        } else {
+            eye.at
+        };
+        self.three.skar.frames(0.001 * dt, seen, drawn, more);
         vy_sdk::span!("sound");
         self.play_music(now);
         self.play_cues(&eye, now);
@@ -3632,14 +3638,15 @@ impl App for Page {
                     raise: 0.0,
                     // Seen in dusk under a panel, so that it is read.
                     about: Air {
-                        dusk: if self.menu.tab == menu::Tab::Play {
+                        // (And under what is said on the way into a room.)
+                        dusk: if self.menu.tab == menu::Tab::Play && self.want.is_none() {
                             dark
                         } else {
                             1.0
                         },
                         ..Air::default()
                     },
-                    spare: false,
+                    spare: now < self.spare_until,
                     scale: self.window.scale,
                     showcase: None,
                 };
@@ -3653,8 +3660,7 @@ impl App for Page {
             }
             // On the way into a room: how far the models have come.
             if self.want.is_some() {
-                let total = Three::total() as f32;
-                let done = self.three.built as f32 / total;
+                let done = self.three.share(map);
                 let bar = Rect::new(
                     self.window.width / 2.0 - 120.0,
                     self.window.height * 0.62,

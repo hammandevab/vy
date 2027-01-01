@@ -610,7 +610,7 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
                 // (Large on the tab to play, and as far apart each: Arena 37.)
                 let apart = y - rows[k.max(1) - 1].1;
                 let wrong = match own {
-                    true => (apart - 28.0).abs() > 0.5,
+                    true => (apart - 28.0).abs() > 0.5 && (apart - 21.0).abs() > 0.5,
                     false => apart < 25.5 || (apart - (rows[1].1 - rows[0].1)).abs() > 0.5,
                 };
                 if k > 0 && wrong {

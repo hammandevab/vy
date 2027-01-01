@@ -30,3 +30,27 @@ Spelad av granskaren i Chrome med webbvisningen och ett riktigt rum: start på 1
 **Inte prövat:** ett riktigt grafikkort, telefon, två människor i samma rum, och hur måsarna låter.
 
 **Nya beroenden.** Arena använder `vy-place`, som redan finns i repot. **Hotbild.** Oförändrad. **Rekommendation.** Merge.
+
+## Menyn (Arena 37), granskad av en egen agent
+
+**Dom.** Inget sätt att fastna hittat. Flikarna var trasiga i låga fönster. Det är rättat, och ett prov vaktar det i tio fönster, på alla flikar, med noll till nio rum
+(`menu::tests::nothing_lies_over_another_in_any_window`).
+
+**Vad ändrades.** Startmenyn öppnar på de fem spelen, stora till vänster över Skärgården, som ses från fyra håll i tur. Flikarna och namnet ligger i en list överst, rummen i
+en egen ruta. Pausmenyn har samma list. Bakom menyn byggs bara första banan, det alla banor behöver och Skärgården.
+
+**Fynd.**
+
+8. *Medel, rättat:* panelen var för låg i fönster under 640 punkters höjd: knappar låg på val, och rutorna för tangenterna var fyra punkter höga. Låga fönster har nu
+   lägre rader, kortare ord och vägen in bredvid koden. Smala fönster har två spalter och tangenterna i en.
+9. *Medel, rättat:* de andra banornas bitar byggdes mellan ronderna i ett rum, och en del tar mer än en hel bild (mätt: 9,6 miljoner i den gamla sidan, 11,7 med den nya
+   bakom). Nu bygger ett rum bara sin egen bana.
+10. *Medel, rättat, äldre än ändringen:* Enter på en knapp man tabbat till startade en match. Nu är Enter knappens, och i namnfältet gör Enter det fliken säger.
+11. *Medel, rättat:* rumslistans spalter gick ihop med långa koder. Bredare ruta, och under 500 punkter bara rum, spel och spelare.
+12. *Litet, rättat:* felraden låg under panelen, "Ansluter" stod på ljus bild, mätaren räknade banor som inte byggs, gräset räknades från fel öga, en gul ram låg kvar
+    efter musklick, skärmläsaren fick inte beskrivningen, och "Ingen spelar just nu" stod innan servern svarat.
+13. *Litet, rättat:* "sex cyklar" stämmer inte på Lavinen, där man åker skidor och släde. Det heter "sex lag om två".
+14. *Litet, kvar:* försvinner det valda rummet ur listan gör Enter ingenting förrän man klickar någon annanstans.
+15. *Litet, kvar:* fönster smalare än 360 eller lägre än 390 punkter är inte prövade.
+
+**Bränsle.** 1 500 bilder i menyn: som mest 5,3 miljoner av 8, medan allt byggs. Förut 9,6.

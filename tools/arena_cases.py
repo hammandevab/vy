@@ -112,8 +112,8 @@ IN = [ENTER + "  # Enter i startmenyn: spela nu, och musen låses vid det trycke
 def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
-    case("arena-1280x800@1", "startmenyn över Skärgården (Arena 37): spelen stora till vänster, flikarna och namnet i listen överst (Kanalen är byggd efter 56 frames, och Skärgården efter den: granskning 0090, fynd 2)", 1280, 800, 200, semantic="arena"),
-    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 200,
+    case("arena-1280x800@1", "startmenyn över Skärgården (Arena 37): spelen stora till vänster, flikarna och namnet i listen överst (Kanalen är byggd efter 56 frames, och Skärgården efter den: granskning 0090, fynd 2)", 1280, 800, 240, semantic="arena"),
+    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 240,
          count=listing([
              # game, map, phase, round, score, figures, bots, standing
              # (Banorna från Arena 19: 0 Kanalen, 1 Varvet, 2 Staden.)
@@ -126,7 +126,7 @@ cases = [
          events=['{kind = "fetch_done", after_frames = 2},  # listan över rummen',
                  '{kind = "pointer_down", x = 900, y = 551, after_frames = 40},  # ett klick väljer det andra rummet',
                  '{kind = "pointer_up", x = 900, y = 551},']),
-    case("arena-390x844@1-meny", "startmenyn på en stående telefon: flikarna under namnet, spelen under varandra och rummen under dem", 390, 844, 200),
+    case("arena-390x844@1-meny", "startmenyn på en stående telefon: flikarna under namnet, spelen under varandra och rummen under dem", 390, 844, 240),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
     case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den (sidan frågar efter ett rum när Kanalen är byggd, efter 56 frames: granskning 0090, fynd 2)", 1280, 800, 65,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
