@@ -79,6 +79,8 @@ pub mod image {
     /// The first of the files of the hands and the weapons in them
     /// (`crate::hands`), after Skärgården's.
     pub const HANDS: u16 = SKAR + vy_place::FILES + vy_place::BUILT_FILES + 2;
+    /// The first of the files of the two teams' figures (`crate::lag`).
+    pub const TEAMS: u16 = HANDS + 14;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -726,6 +728,8 @@ pub struct Three {
     pub skar: crate::skar::Skar,
     /// The player's own hands, and the weapons made for them.
     pub hands: crate::hands::Hands,
+    /// The two teams' figures.
+    pub teams: crate::lag::Teams,
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     /// The looks each map has solids of, a bit each, once worked out
     /// (none yet, 0): a look a map has none of is nothing, at once,
@@ -1113,6 +1117,7 @@ impl Three {
         Three {
             skar: crate::skar::Skar::new(),
             hands: crate::hands::Hands::new(),
+            teams: crate::lag::Teams::new(),
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             look_mask: [0; MAPS.len()],
             away: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
@@ -1239,14 +1244,17 @@ impl Three {
         // What the hands are made of: every relief before the first matter,
         // and what bends after them.
         self.hands.reliefs(f)?;
-        let own = self.hands.matters();
+        self.teams.reliefs(f)?;
+        let mut own = self.hands.matters();
+        own.extend(self.teams.matters());
         match dress {
             Some((_, v, _)) => self.skar.matters(f, v.now, &own)?,
             None => own.iter().try_for_each(|m| f.matter(m))?,
         }
         self.hands.bends(f)?;
+        self.teams.bends(f)?;
         // (As many triangles as they cost: eight a triangle.)
-        let fuel = (self.hands.fuel() / 8.0) as u64;
+        let fuel = ((self.hands.fuel() + self.teams.fuel()) / 8.0) as u64;
         tally(|t| t.drawn.fetch_add(fuel, Relaxed));
         if let Some((scene, v, _)) = dress {
             self.skar.grows(f, scene, &v.eye, v.now)?;
@@ -1914,6 +1922,7 @@ impl Three {
     pub fn draw(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         {
             self.hands.clear();
+            self.teams.clear();
             let mut after = self.after.borrow_mut();
             after.lights.clear();
             after.glass.clear();
@@ -3538,7 +3547,13 @@ impl Three {
         // as (granskning 0104, fynd 9): no weapon's model is number MAX.
         let c4 = alive && fig.hand == weapons::C4_HAND;
         let arm = if c4 { (u8::MAX, 0) } else { (wid, fig.blade) };
-        let far = away(v.eye.at, at) > if c.race() { RACE_FAR } else { FIGURE_FAR };
+        let off = away(v.eye.at, at);
+        let far = off > if c.race() { RACE_FAR } else { FIGURE_FAR };
+        // (A pack in a race is drawn simpler, and what a scope brings near is
+        // near.)
+        let zoom = (v.eye.focal * 0.7536 / v.eye.centre[1]).max(1.0);
+        let seen = off * if c.race() { 1.7 } else { 1.0 } / zoom;
+        let stood = self.teams.stand(&base, &pose, &stance, who(c, i), seen);
         self.posed(
             f,
             &pose,
@@ -3548,6 +3563,7 @@ impl Three {
             fig.has(flag::HELMET),
             flash,
             far,
+            stood,
         )?;
         if c4 && pose.armed && !far {
             self.c4_pack(f, &mul(&base, &pose.weapon), false)?;
@@ -3599,8 +3615,11 @@ impl Three {
         helmet: bool,
         flash: Option<i64>,
         far: bool,
+        stood: bool,
     ) -> Result<(), VyError> {
-        self.body(f, agent, base, &pose.parts, helmet, true, far)?;
+        if !stood {
+            self.body(f, agent, base, &pose.parts, helmet, true, far)?;
+        }
         if !pose.armed {
             return Ok(());
         }
@@ -4355,6 +4374,27 @@ pub(crate) fn agent(c: &Client, i: usize) -> usize {
     // A team of a faction wears the faction's (Arena 24).
     let team = c.world.fig[i.min(SLOTS - 1)].team();
     figures::agent_of_faction(c.faction_of_team(team), usize::from(team % 2), i)
+}
+
+/// Who figure `i` of the world is (`crate::lag`): of its team, and where
+/// everyone is on their own the player is of the blue and the rest of the
+/// red.
+fn who(c: &Client, i: usize) -> crate::lag::Who {
+    let team = c.world.fig[i.min(SLOTS - 1)].team();
+    let alone = c.world.setup.mode == mode::LAST;
+    crate::lag::Who {
+        team: if alone {
+            usize::from(i != usize::from(c.you))
+        } else {
+            usize::from(team % 2)
+        },
+        faction: if alone {
+            arena_rules::faction::NONE
+        } else {
+            c.faction_of_team(team)
+        },
+        place: i,
+    }
 }
 
 /// How near the eye the scene is drawn from, and how far.

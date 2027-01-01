@@ -57,6 +57,7 @@ mod figures;
 mod hands;
 mod icons;
 mod keys;
+mod lag;
 mod math;
 mod menu;
 mod models;
@@ -3474,6 +3475,8 @@ impl App for Page {
                 // (The sea and its gulls, a little a frame.)
             } else if self.three.hands.loads(skar::taken(map, drawn))? {
                 // (The hands and what is made for them, a little a frame.)
+            } else if self.three.teams.loads(skar::taken(map, drawn))? {
+                // (The two teams' figures, a little a frame.)
             } else if dressed && self.three.hold {
                 // (A take handed over is dear: not while several are in
                 // view.)
