@@ -373,8 +373,10 @@ impl Built {
             if *layer != SHALLOWS || !seen {
                 continue;
             }
-            let mut glass = Glass::new(place([0.0; 3], 0.0), 0.34);
-            (glass.image, glass.gloss) = (Some(bed), 0.25);
+            // The bottom as it is seen through a hand's depth of sea.
+            let mut glass = Glass::new(place([0.0; 3], 0.0), 0.86);
+            (glass.image, glass.gloss) = (Some(bed), 0.0);
+            glass.tint = [0.10, 0.25, 0.27];
             (glass.unlit, glass.receives) = (false, true);
             f.glass(*id, &glass)?;
         }

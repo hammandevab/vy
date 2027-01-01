@@ -96,11 +96,13 @@ impl Skar {
         self.place.light().shade()
     }
 
-    /// How the picture is finished: sharp, and clear out to its corners.
+    /// How the picture is finished: sharp, clear out to its corners, and with
+    /// less between light and dark than an eye would have, so that one who
+    /// stands in the shade is seen.
     pub fn grade(&self) -> Grade {
         Grade {
-            saturation: 1.02,
-            contrast: 1.04,
+            saturation: 1.10,
+            contrast: 0.90,
             warmth: 0.04,
             vignette: 0.1,
             sharpen: 0.25,
