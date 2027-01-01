@@ -10,7 +10,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use arena_rules::maps::{MAPS, SEA_THEME};
 use vy_place::{Place, BUILT_FILES, FILES};
-use vy_sdk::m3::{Grade, Look, Scene, Shade};
+use vy_sdk::m3::{Grade, Light, Look, Scene, Shade};
 use vy_sdk::prelude::*;
 use vy_sdk::qoa::Qoa;
 use vy_sdk::res;
@@ -89,6 +89,11 @@ impl Skar {
         let mut look = self.place.light().look();
         look.exposure *= 1.0 - 0.45 * dusk;
         look
+    }
+
+    /// The lanterns indoors.
+    pub fn lamps(&self) -> &[Light] {
+        self.place.lamps()
     }
 
     /// How light falls.

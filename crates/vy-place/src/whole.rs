@@ -16,6 +16,7 @@
 //! let sight = Sight::new(&scene, size);
 //! place.meshes(f, &sight)?;
 //! f.look(&place.light().look())?;
+//! place.lights(f, eye)?;
 //! place.matters(f, now, &[])?;
 //! hero.bends(f, [1.0; 3])?;
 //! place.many(f, &sight, eye)?;
@@ -35,7 +36,7 @@ use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::frame::Frame;
-use vy_sdk::m3::{Cut, Instance, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
+use vy_sdk::m3::{Cut, Instance, Light as Lamp, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
 use vy_sdk::math::{sin, sqrt};
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::res;
@@ -148,6 +149,7 @@ pub struct Place {
     things: Vec<Thing>,
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
     streams: Vec<(V3, [[f32; 4]; 4])>,
+    lamps: Vec<Lamp>,
     /// How much of [`COARSE`] holds here: less where no crown comes near.
     close: f32,
     /// What grows, what all that is green may cost, and what the ground did.
@@ -239,6 +241,22 @@ impl Place {
         self.sky.light()
     }
 
+    /// Its lanterns, for a page that has lights of its own to choose among.
+    pub fn lamps(&self) -> &[Lamp] {
+        &self.lamps
+    }
+
+    /// Lights the four lanterns nearest `eye`: right after the look.
+    pub fn lights(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
+        let off = |l: &&Lamp| {
+            let d = [l.at[0] - eye[0], l.at[1] - eye[1], l.at[2] - eye[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+        };
+        let mut near: Vec<&Lamp> = self.lamps.iter().filter(|l| off(l) < 1_600.0).collect();
+        near.sort_by(|a, b| off(a).total_cmp(&off(b)));
+        near.iter().take(4).try_for_each(|l| f.light(l))
+    }
+
     fn on(&self, p: V2, y: f32) -> V3 {
         [p[0], self.ground.height(p) + y, p[1]]
     }
@@ -292,6 +310,16 @@ impl Place {
             let wave = |i: usize| [n(3 + 4 * i), n(4 + 4 * i), n(5 + 4 * i), n(6 + 4 * i)];
             let waves = [wave(0), wave(1), wave(2), wave(3)];
             self.streams.push(([n(0), n(1), n(2)], waves));
+        }
+        // The lanterns, in a file that has them.
+        let b = b.get(4 + 76 * self.streams.len()..).unwrap_or_default();
+        for b in b.get(4..).unwrap_or_default().chunks_exact(28).take(word(b, 0).min(64) as usize) {
+            let n = |k: usize| number(b, 4 * k);
+            self.lamps.push(Lamp {
+                at: [n(0), n(1), n(2)],
+                color: [n(3), n(4), n(5)],
+                reach: n(6).max(0.1),
+            });
         }
         // A tree of size 1 as the eye's way is tried against it.
         let mut m = Model::new();

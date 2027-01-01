@@ -2067,6 +2067,9 @@ impl Three {
         let sun = [sun[0] / len, sun[1] / len, sun[2] / len];
         if dressed {
             self.skar.meshes(f, &scene, eye)?;
+            for l in self.skar.lamps() {
+                self.shine(l.at, l.color, l.reach, eye.at);
+            }
         } else {
             // The sky around the eye, unlit, then the ground.
             let mut sky = Mesh::new(shift([eye.at[0], 0.0, eye.at[2]]));
