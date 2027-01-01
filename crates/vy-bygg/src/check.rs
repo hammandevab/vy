@@ -160,13 +160,20 @@ pub fn main(args: &[String]) -> ExitCode {
             let mut image = drawn.image;
             let whole = (image.width, image.height);
             // Grass and leaves hardly pack: a picture that is too large to
-            // send is sent smaller, and not left out.
+            // send is sent in fewer colours, and if that is not enough
+            // smaller, and not left out.
+            let mut coarse = false;
             while std::fs::metadata(&path).map_err(|e| e.to_string())?.len()
                 > MAX_PREVIEW_BYTES as u64
             {
-                let half = (image.width / 2, image.height / 2);
-                image.data = halved(&image.data, image.width as usize, image.height as usize);
-                (image.width, image.height) = half;
+                if coarse {
+                    let (w, h) = (image.width, image.height);
+                    image.data = halved(&image.data, w as usize, h as usize);
+                    (image.width, image.height) = (w / 2, h / 2);
+                } else {
+                    image.data.iter_mut().for_each(|v| *v = *v & !3 | *v >> 6);
+                    coarse = true;
+                }
                 let png = image.encode_png().map_err(|e| e.to_string())?;
                 std::fs::write(&path, png).map_err(|e| e.to_string())?;
             }

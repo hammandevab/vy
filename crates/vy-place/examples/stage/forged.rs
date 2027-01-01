@@ -35,7 +35,7 @@ pub static KOLERSKA: Figure = Figure {
     image2: ResourceId(35),
     matter2: ResourceId(36),
     file: ResourceId(37),
-    far: None,
+    far: Some(ResourceId(38)),
     held: Some((
         "kolerska-haller",
         [ResourceId(39), ResourceId(40), ResourceId(41)],

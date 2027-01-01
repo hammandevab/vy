@@ -267,7 +267,8 @@ impl Page {
         Ok(false)
     }
 
-    /// A spot for the `k`th some metres off `from`, in no trunk or stone.
+    /// A spot for the `k`th some metres ahead of `from`, now to the right and
+    /// now to the left, in no trunk or stone.
     fn spot(&self, from: [f32; 2], k: usize) -> [f32; 2] {
         let free = |p: &[f32; 2]| match &self.place {
             Some(l) => {
@@ -279,7 +280,9 @@ impl Page {
             None => true,
         };
         let round = (0..12).map(|n| {
-            let a = self.cam.yaw + 0.6 + 2.4 * k as f32 + 0.5 * n as f32;
+            let side = if k % 2 == 1 { 1.0 } else { -1.0 };
+            let off = 0.3 * k.div_ceil(2) as f32 + 0.5 * n as f32;
+            let a = self.cam.yaw + side * off;
             [from[0] + 5.0 * sin(a), from[1] + 5.0 * cos(a)]
         });
         let kept = round.map(|p| self.place.as_ref().map_or(p, |l| l.ground().keeps(p)));

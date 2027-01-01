@@ -452,3 +452,214 @@ const HEAD: &str = {
     }
     ALL.split_at(at).0
 };
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// A file as the smithy answers it, with `n` bytes.
+    fn file(path: &str, role: &str, n: usize) -> Value {
+        let mut v = json!({
+            "path": path, "roll": role, "mime": "application/octet-stream",
+            "base64": vy_bygg::wire::base64(&vec![7u8; n]),
+        });
+        if path.ends_with(".webp") {
+            (v["mime"], v["w"], v["h"]) = ("image/webp".into(), 64.into(), 32.into());
+        }
+        v
+    }
+
+    /// A figure as the smithy answers it; with something in its hand or not.
+    pub(crate) fn a_figure(name: &str, held: bool) -> Value {
+        let p = |end: &str| format!("res/{name}{end}");
+        let mut files = vec![
+            file(&p(".webp"), "bild", 9),
+            file(&p("-yta.webp"), "yta", 9),
+            file(&p("-tyg.webp"), "bild2", 9),
+            file(&p("-tyg-yta.webp"), "yta2", 9),
+            file(&p(".vyt"), "form", 9),
+            file(&p("-mellan.vyt"), "långt", 9),
+        ];
+        if held {
+            files.push(file(&p("-haller.webp"), "sakens bild", 9));
+            files.push(file(&p("-haller-yta.webp"), "sakens yta", 9));
+            files.push(file(&p("-haller.vyt"), "sakens form", 9));
+        }
+        json!({
+            "version": 1, "ok": true, "slag": "figur", "namn": name, "sekunder": 1.0,
+            "filer": files, "obs": [],
+            "rorelser": [["Star", 6.8, 0.0], ["Ga", 1.3, 1.09]],
+        })
+    }
+
+    /// A place as the smithy answers it: files that lie in a row.
+    pub(crate) fn a_place() -> Value {
+        let mut files = vec![file("res/plats.bin", "plats", 9)];
+        files.extend((1..32).map(|k| file(&format!("res/p{k}.webp"), "plats", 9)));
+        json!({
+            "version": 1, "ok": true, "slag": "plats", "namn": "Hällmarken", "sekunder": 1.0,
+            "filer": files, "obs": [], "rorelser": [],
+        })
+    }
+
+    fn thing(v: &Value) -> Thing {
+        Thing::read(v, true).expect("it holds")
+    }
+
+    fn source_of(d: &Drafted) -> &str {
+        text(&d.files, SOURCE).unwrap()
+    }
+
+    fn lines_of(d: &Drafted) -> Vec<String> {
+        let v: Value = serde_json::from_str(text(&d.files, MANIFEST).unwrap()).unwrap();
+        let of = |l: &Value| l["path"].as_str().unwrap().to_string();
+        v["resources"].as_array().unwrap().iter().map(of).collect()
+    }
+
+    /// A place and then a figure on a new page: every file is there and in
+    /// the manifest, the page's files hold, and the source is the example's
+    /// own, which the workspace compiles.
+    #[test]
+    fn a_place_and_a_figure_are_put_in_a_new_page() {
+        let d = add(stage("en-sida", "2027-01-01"), thing(&a_place())).unwrap();
+        assert!(source_of(&d).contains("PLACE: Option<ResourceId> = Some(ResourceId(1));"));
+        assert!(source_of(&d).contains("FIGURES: &[&Figure] = &[];"));
+        let d = add(d.files, thing(&a_figure("kolerska", true))).unwrap();
+        assert!(d.moved.is_empty());
+        let lines = lines_of(&d);
+        assert_eq!(lines.len(), 41);
+        assert_eq!(
+            (lines[0].as_str(), lines[32].as_str()),
+            ("res/plats.bin", "res/kolerska.webp")
+        );
+        let plain = |s: &str| {
+            let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+            s.replace(",)", ")").replace(",]", "]")
+        };
+        assert_eq!(
+            plain(source_of(&d)),
+            plain(include_str!("../../../vy-place/examples/stage/forged.rs"))
+        );
+        let lib = text(&d.files, "src/lib.rs").unwrap();
+        assert!(lib.contains("mod forged;") && !lib.contains("fn main()"));
+        let none = Map::new();
+        let request = vy_bygg::wire::Request::over(d.files, &none, None).unwrap();
+        assert_eq!(request.files.draft().name, "En sida");
+    }
+
+    /// Forged again a thing takes its own place. What is the page's own stays,
+    /// and where it has another number that is said.
+    #[test]
+    fn forged_again_it_takes_its_own_place() {
+        let d = add(stage("x", "2027-01-01"), thing(&a_figure("ada", true))).unwrap();
+        let mut files = d.files;
+        // The page's own picture, last.
+        let mut v: Value = serde_json::from_str(text(&files, MANIFEST).unwrap()).unwrap();
+        let own = json!({"path": "res/egen.webp", "mime": "image/webp", "w": 1, "h": 1});
+        v["resources"].as_array_mut().unwrap().push(own);
+        put(&mut files, MANIFEST, v.to_string().into_bytes());
+        put(&mut files, "res/egen.webp", b"egen".to_vec());
+        put(&mut files, "src/lib.rs", b"// mine".to_vec());
+        let d = add(files, thing(&a_figure("bo", false))).unwrap();
+        assert!(d.moved.is_empty());
+        let d = add(d.files, thing(&a_figure("ada", false))).unwrap();
+        assert_eq!(d.moved, [("res/egen.webp".to_string(), 10, 7)]);
+        assert_eq!(lines_of(&d).len(), 6 + 1 + 6);
+        assert!(!d.files.iter().any(|(p, _)| p == "res/ada-haller.vyt"));
+        assert_eq!(text(&d.files, "src/lib.rs"), Some("// mine"));
+        let s = source_of(&d);
+        assert!(s.contains("&[&ADA, &BO]"), "{s}");
+        assert!(s.contains("held: None"));
+        // A page's own file is never written over.
+        let taken = add(d.files, thing(&a_figure("egen", false))).err().unwrap();
+        assert!(taken.contains("res/egen.webp") && taken.contains("another name"));
+    }
+
+    /// The threat analysis, test 4: what the smithy or the page's own list
+    /// says is written into a source, so nothing but plain names and finite
+    /// numbers gets there, and no path outside `res/`.
+    #[test]
+    fn what_does_not_hold_is_never_written() {
+        let bad = |f: &dyn Fn(&mut Value)| {
+            let mut v = a_figure("ada", true);
+            f(&mut v);
+            assert_eq!(Thing::read(&v, true), None, "{v}");
+        };
+        for name in ["", "Ada", "1a", "a\"b", "a b", "../a", "å", &"a".repeat(25)] {
+            bad(&|v| v["namn"] = name.into());
+        }
+        for path in [
+            "res/../src/lib.rs",
+            "src/lib.rs",
+            "/etc/passwd",
+            "res/forged.json",
+            "manifest.json",
+            "res/ada-yta.webp",
+        ] {
+            bad(&|v| v["filer"][0]["path"] = path.into());
+        }
+        bad(&|v| v["filer"][0]["mime"] = "text/html".into());
+        bad(&|v| v["filer"][0]["w"] = 0.into());
+        bad(&|v| v["filer"][0]["w"] = 5000.into());
+        bad(&|v| v["filer"][4]["w"] = 5.into());
+        bad(&|v| v["filer"][0]["base64"] = "%".into());
+        bad(&|v| v["filer"][4]["roll"] = "annat".into());
+        bad(&|v| v["filer"] = json!([]));
+        bad(&|v| v["rorelser"] = json!([]));
+        bad(&|v| v["rorelser"][0][0] = "a\", 0.0, 0.0)]; //".into());
+        bad(&|v| v["rorelser"][0][1] = 0.into());
+        bad(&|v| v["rorelser"][0][1] = (-1).into());
+        bad(&|v| v["rorelser"][0][2] = 1e300.into());
+        bad(&|v| v["rorelser"][0][2] = Value::Null);
+        bad(&|v| v["slag"] = "annat".into());
+        // The page's own list, which has been in the assistant's hands.
+        let d = add(stage("x", "2027-01-01"), thing(&a_figure("ada", true))).unwrap();
+        for list in ["{}", "[1]", "nej", r#"[{"slag":"figur","namn":"A;"}]"#] {
+            let mut files = d.files.clone();
+            put(&mut files, LIST, list.into());
+            let why = add(files, thing(&a_place())).err().unwrap();
+            assert!(why.contains(LIST), "{why}");
+        }
+        // And its manifest.
+        for manifest in ["nej", "[]", r#"{"resources": 4}"#] {
+            let mut files = d.files.clone();
+            put(&mut files, MANIFEST, manifest.into());
+            assert!(add(files, thing(&a_place())).is_err(), "{manifest}");
+        }
+    }
+
+    /// A page has one place, its files in a row, and not without end.
+    #[test]
+    fn a_page_has_one_place_and_so_many_figures() {
+        let mut files = stage("x", "2027-01-01");
+        for k in 0..MOST {
+            files = add(files, thing(&a_figure(&format!("f{k}"), false)))
+                .unwrap()
+                .files;
+        }
+        let why = add(files, thing(&a_place())).err().unwrap();
+        assert!(why.contains("at most 12"), "{why}");
+        let d = add(stage("x", "2027-01-01"), thing(&a_place())).unwrap();
+        let mut v: Value = serde_json::from_str(text(&d.files, MANIFEST).unwrap()).unwrap();
+        v["resources"].as_array_mut().unwrap().swap(0, 5);
+        let mut files = d.files;
+        put(&mut files, MANIFEST, v.to_string().into_bytes());
+        let why = add(files, thing(&a_figure("ada", false))).err().unwrap();
+        assert!(why.contains("one after the other"), "{why}");
+    }
+
+    /// The ABI and the memory are raised to what it takes, and never lowered.
+    #[test]
+    fn the_manifest_asks_for_enough() {
+        let of = |abi: &str, memory: u64| {
+            let mut v = json!({"abi": abi, "memory_max": memory});
+            needs(v.as_object_mut().unwrap());
+            (
+                v["abi"].as_str().unwrap().to_string(),
+                v["memory_max"].as_u64().unwrap(),
+            )
+        };
+        assert_eq!(of("1.1", 64), ("1.10".into(), 512));
+        assert_eq!(of("1.12", 1024), ("1.12".into(), 1024));
+    }
+}

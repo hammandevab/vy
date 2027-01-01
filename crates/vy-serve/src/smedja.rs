@@ -495,3 +495,179 @@ fn answered(v: &Value, sketch: bool) -> Result<(Forged, Option<Thing>), Box<Outc
     };
     Ok((forged, (!sketch).then_some(thing)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bygg::{Bygg, BUILDS_PER_DAY, BUILDS_PER_HOUR};
+    use crate::mcp::forged::tests::{a_figure, a_place};
+
+    const KEY: &str = "prov-prov-prov-prov-prov-prov-prov";
+
+    fn who(n: u8) -> Who {
+        Who {
+            uid: [n; 16],
+            name: format!("konto{n}"),
+        }
+    }
+
+    /// The smithy on, with nothing ever sent to it: what is queued stays so.
+    fn quiet() -> (Smedja, Bygg) {
+        let b = Bygg::new();
+        b.open_for_tests();
+        let s = Smedja::new();
+        let key = SmedjaKey::new(KEY).unwrap();
+        s.open_quiet("http://127.0.0.1:9", key, b.drafts().unwrap())
+            .unwrap();
+        (s, b)
+    }
+
+    fn sketch() -> Order {
+        Order {
+            recipe: "namn = \"ada\"".into(),
+            page: None,
+        }
+    }
+
+    fn finish_all(s: &Smedja, now: u64) {
+        let mut inner = s.shared.get().unwrap().inner();
+        inner.queue.clear();
+        for j in inner.jobs.values_mut() {
+            j.finished = Some(now);
+            j.outcome = Some(Arc::new(Outcome::Failed("prov".into())));
+        }
+    }
+
+    /// The threat analysis, test 2: one at a time per account, as many an hour
+    /// and a day as builds, so many waiting of all accounts, and no long
+    /// recipe.
+    #[test]
+    fn the_limits_of_forging() {
+        let (s, _b) = quiet();
+        let t0 = 1_000_000_000u64;
+        let one = who(1);
+        s.order(&one, sketch(), t0).unwrap();
+        let again = s.order(&one, sketch(), t0).unwrap_err();
+        assert!(again.contains("is being forged"), "{again}");
+        let long = Order {
+            recipe: "#".repeat(MAX_RECIPE + 1),
+            page: None,
+        };
+        assert!(s.order(&who(2), long, t0).unwrap_err().contains("at most"));
+        for _ in 1..BUILDS_PER_HOUR {
+            finish_all(&s, t0);
+            s.order(&one, sketch(), t0).unwrap();
+        }
+        finish_all(&s, t0);
+        let no = s.order(&one, sketch(), t0 + 1).unwrap_err();
+        assert!(no.contains("forges at most 20 times an hour"), "{no}");
+        let mut t = t0;
+        for _ in 1..BUILDS_PER_DAY / BUILDS_PER_HOUR {
+            t += 3_600_000;
+            for _ in 0..BUILDS_PER_HOUR {
+                finish_all(&s, t);
+                s.order(&one, sketch(), t).unwrap();
+            }
+        }
+        finish_all(&s, t);
+        let no = s.order(&one, sketch(), t + 3_600_000).unwrap_err();
+        assert!(no.contains("100 times a day"), "{no}");
+
+        let (s, _b) = quiet();
+        for n in 0..QUEUE as u8 {
+            s.order(&who(n + 1), sketch(), t0).unwrap();
+        }
+        let full = s.order(&who(99), sketch(), t0).unwrap_err();
+        assert!(full.contains("queue is full"), "{full}");
+    }
+
+    /// The threat analysis, test 3: a forging is its account's, and is
+    /// forgotten after half an hour.
+    #[test]
+    fn a_forging_is_its_accounts_and_is_forgotten() {
+        let (s, _b) = quiet();
+        let t0 = 1_000_000_000u64;
+        s.order(&who(1), sketch(), t0).unwrap();
+        let id = s.order(&who(2), sketch(), t0).unwrap();
+        let wait = |n: u8, id: &str, t| s.wait(&who(n), id, Duration::ZERO, t);
+        assert!(matches!(wait(2, &id, t0), Ok(Stage::Waiting(1))));
+        for (n, id) in [(1, id.as_str()), (2, &"0".repeat(32)), (2, "x")] {
+            assert_eq!(wait(n, id, t0).err().unwrap(), NO_JOB);
+        }
+        finish_all(&s, t0);
+        assert!(matches!(wait(2, &id, t0), Ok(Stage::Done(_))));
+        assert!(wait(2, &id, t0 + KEEP_MS).is_err());
+    }
+
+    /// Without an address and a key there is no smithy; only plain HTTP
+    /// reaches one; and the key is never written.
+    #[test]
+    fn the_smithy_is_off_without_an_address_and_a_key() {
+        let s = Smedja::new();
+        assert!(!s.on());
+        assert_eq!(s.order(&who(1), sketch(), 0).unwrap_err(), OFF);
+        assert!(s.guide().is_err());
+        let b = Bygg::new();
+        b.open_for_tests();
+        for bad in ["https://x", "x:1", "http://", "http://a/b", "http://u:p@a"] {
+            let key = SmedjaKey::new(KEY).unwrap();
+            let why = s.open(bad, key, b.drafts().unwrap()).unwrap_err();
+            assert!(bad == "http://" || !why.contains(bad), "{why}");
+        }
+        for bad in ["", "kort", &"a".repeat(257), &format!("{KEY} x")] {
+            assert!(SmedjaKey::new(bad).is_none(), "{bad}");
+        }
+        let key = SmedjaKey::new(KEY).unwrap();
+        assert!(!format!("{key:?}").contains("prov"));
+    }
+
+    /// The threat analysis, test 4: an answer that does not hold is none.
+    #[test]
+    fn an_answer_is_tried_before_it_is_used() {
+        let picture = vy_bygg::wire::base64(b"\x89PNG\r\n\x1a\nprov");
+        let whole = |mut v: Value| {
+            v["bild"] = picture.clone().into();
+            v
+        };
+        let fine = |v: &Value, sketch| answered(v, sketch).ok().unwrap();
+        let (f, thing) = fine(&whole(a_figure("ada", true)), false);
+        assert!(f.figure && f.moves.len() == 2 && thing.unwrap().files.len() == 9);
+        let (f, thing) = fine(&whole(a_place()), false);
+        assert!(!f.figure && f.name == "Hällmarken" && thing.is_some());
+        // A sketch has a picture, and no files or movements.
+        let mut v = whole(a_figure("ada", true));
+        (v["filer"], v["rorelser"]) = (json!([]), json!([]));
+        assert!(fine(&v, true).1.is_none());
+        assert!(answered(&v, false).is_err());
+
+        let odd = |v: Value| match answered(&v, false) {
+            Err(o) => assert!(matches!(*o, Outcome::Failed(_)), "{v}"),
+            Ok(_) => panic!("{v}"),
+        };
+        odd(json!([]));
+        odd(a_figure("ada", true));
+        odd(json!({"version": 1, "ok": false}));
+        odd(json!({"version": 1, "ok": false, "fel": []}));
+        let mut v = whole(a_figure("ada", true));
+        v["version"] = 2.into();
+        odd(v);
+        let mut v = whole(a_figure("ada", true));
+        v["bild"] = vy_bygg::wire::base64(b"<html>").into();
+        odd(v);
+        // What is wrong with a recipe is said on one line, and not without end.
+        let v = json!({"version": 1, "ok": false, "fel": [
+            {"rad": 3, "fel": "a\nb", "i stället": "c".repeat(9000)}, {"fel": "d"},
+        ]});
+        let Err(o) = answered(&v, false) else {
+            panic!("it does not hold");
+        };
+        let Outcome::Refused(f) = *o else {
+            panic!("it is the recipe that is wrong");
+        };
+        assert_eq!(
+            (f[0].0, f[0].1.as_str(), f[0].2.len()),
+            (Some(3), "a b", 600)
+        );
+        assert_eq!(f[1], (None, "d".into(), String::new()));
+    }
+}
