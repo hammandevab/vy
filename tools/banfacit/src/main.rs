@@ -4,7 +4,7 @@
 //! cargo run --manifest-path tools/banfacit/Cargo.toml -- Skärgården > skargarden.json
 //! ```
 //!
-//! A place made from a recipe (`docs/PLATS.md` in vy2) stands on these: what
+//! A place made from a recipe (`docs/PLATS.md` in the project's smithy) stands on these: what
 //! hides a figure in the rules hides it in the picture. Nothing is copied by
 //! hand, and `modules/arena/src/skar_tests.rs` holds the two against each other.
 

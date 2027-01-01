@@ -601,7 +601,7 @@ ingen fastnar i vattnet mellan klipporna (trådens version 29; `docs/notes/arena
 
 Från Arena 36 har Skärgården en egen dräkt, med samma regler: släta hällar med lavar och en mörk rand i vattenbrynet, täta snår
 av en och ung tall med martallar som reser sig ur dem, vatten med stenbotten, tång i vikarna, en röd stuga med tegeltak, ett båthus, en bod och
-bryggor på stenkistor, och svaga måsskrik. Allt kommer ur ett recept (`recept/skargarden.toml` i vy2) som läser banans klossar ur reglerna
+bryggor på stenkistor, och svaga måsskrik. Allt kommer ur ett recept (`recept/skargarden.toml` i smedjan) som läser banans klossar ur reglerna
 (`tools/banfacit`), och ritas av `crates/vy-place` genom `src/skar.rs`. `skar_tests` drar 120 000 blickar mellan platser där man kan stå, också
 i hopp, och kräver att bilden skymmer den som reglerna skymmer och ingen annan, utom en kant på tolv centimeter (`docs/notes/arena-36.md`).
 
