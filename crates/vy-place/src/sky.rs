@@ -1,5 +1,4 @@
-//! The sky over a place, and the light it gives: pictures `smide/himmel.py`
-//! of the vy2 repository counted, in three layers. The air and the high thin
+//! The sky over a place, and the light it gives: pictures the project's smithy counted, in three layers. The air and the high thin
 //! clouds stand still on a bowl outside everything, the mountains far off
 //! stand before it, and the clouds drift between the two.
 

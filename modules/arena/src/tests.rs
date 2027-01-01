@@ -10417,7 +10417,13 @@ fn a_frame_lays_how_light_falls_and_the_reliefs() {
             _ => unreachable!(),
         })
         .collect();
-    assert_eq!(reliefs.len(), crate::three::RELIEFS.len());
+    // The page's own, then those of the hands and of what they hold.
+    let own = t.page.three.hands.images();
+    assert!(!own.is_empty(), "the hands are not in view yet");
+    assert_eq!(reliefs.len(), crate::three::RELIEFS.len() + own.len());
+    for ((image, _), [want, _]) in reliefs[crate::three::RELIEFS.len()..].iter().zip(&own) {
+        assert_eq!(*image, i32::from(want.0));
+    }
     for ((image, depth), (want_image, want_depth)) in reliefs.iter().zip(crate::three::RELIEFS) {
         assert_eq!((*image, *depth), (i32::from(want_image), want_depth));
     }

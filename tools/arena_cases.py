@@ -11,7 +11,7 @@ def moment(seed, ms, how=()):
     r = subprocess.run(cmd, cwd=f"{ROOT}/modules/arena", capture_output=True, text=True, check=True)
     return dict(l.split(": ", 1) for l in r.stdout.strip().splitlines())
 
-# Skärgården's own (`modules/arena/src/skar.rs`), as `smide/ny_plats.py` of the vy2 repository lists a place's files (`FILER`, then
+# Skärgården's own (`modules/arena/src/skar.rs`), as `smide/ny_plats.py` of the smithy lists a place's files (`FILER`, then
 # `BYGGDA`): what lies under `skar` is made by `recept/skargarden.toml` there, and the rest is Kullen's.
 KULLEN = {"orter.bin": 0, "berg.webp": 1024, "tall.webp": 1024, "gnista.png": 64}
 SKAR = {"plats.bin": 0, "mark.bin": 0, "orter.bin": 0, "trad.bin": 0, "sten.bin": 0, "vaxter.bin": 0, "himmel.bin": 0, "hall.webp": 1024,
@@ -24,6 +24,11 @@ for x, w in SKAR.items():
     where = "modules/kullen/res" if x in KULLEN else "modules/arena/res/skar"
     FILES.append((f"{where}/{x}", "image/" + x.rsplit(".", 1)[1] if w else "application/octet-stream", w, w))
 FILES += [(f"modules/arena/res/skar/{x}.qoa", "application/octet-stream", 0, 0) for x in ("mas", "vagor")]
+# The hands and the weapons made for them (`modules/arena/src/hands.rs`), after every other: the smithy's `vapen/gor.py` makes them.
+HANDS = {"hander.vyt": 0, "hander.webp": 1024, "hander-yta.webp": 512, "hander-tyg.webp": 1024, "hander-tyg-yta.webp": 512}
+HANDS |= {f"{w}{e}": n // k for w, k in (("pistol", 1), ("karbin", 1), ("kniv", 2)) for e, n in ((".vyt", 0), (".webp", 1024), ("-yta.webp", 512))}
+for x, w in HANDS.items():
+    FILES.append((f"modules/arena/res/hand/{x}", "image/webp" if w else "application/octet-stream", w, w))
 res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
 lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 

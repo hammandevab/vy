@@ -13,7 +13,23 @@
       "image": "aruvana",
       "browser": "https://aruvana-production.up.railway.app/webb/aruvana",
       "address": "vy://aruvana-production.up.railway.app/aruvana"
+    },
+    {
+      "name": "Kullen",
+      "line": "Fyren på toppen har slocknat, och den vaktas. Ta dig upp över en ö i kvällsljus, ensam eller med tre vänner.",
+      "image": "kullen",
+      "browser": "https://www.vyber.se/webb/kullen",
+      "address": "vy://www.vyber.se/kullen"
+    },
+    {
+      "name": "Gläntan",
+      "line": "En skogsglänta i morgondimma, med en bäck och en hjort som lyssnar när du kommer. Gå stilla.",
+      "image": "glantan",
+      "browser": "https://www.vyber.se/webb/glantan",
+      "address": "vy://www.vyber.se/glantan"
     }
   ],
-  "pages": ["brev"]
+  "pages": [
+    "brev"
+  ]
 }

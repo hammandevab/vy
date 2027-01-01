@@ -54,6 +54,9 @@ pub const READERS_AT_ONCE: usize = 4;
 pub const BODY_DEADLINE_MS: u64 = 120_000;
 /// See [`BODY_DEADLINE_MS`].
 pub const BODY_READ_TIMEOUT_MS: u64 = 30_000;
+/// The most drafts of an account ([`Drafts`]): one more, and its oldest is
+/// forgotten.
+pub const DRAFTS: usize = 4;
 /// How long the build service may take to answer: its own limits (180 s
 /// for cargo, 90 s for the check) and some.
 pub const SERVICE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -78,12 +81,55 @@ fn json_reply(status: u16, v: serde_json::Value) -> Reply {
     .header("Cache-Control", "no-store")
 }
 
+/// How often each account has begun something: at most
+/// [`BUILDS_PER_HOUR`] and [`BUILDS_PER_DAY`]. The builds have one, and the
+/// smithy (`smedja.rs`) one of its own.
+#[derive(Default)]
+pub(crate) struct Meter(HashMap<[u8; 16], VecDeque<u64>>);
+
+impl Meter {
+    /// Forget what is older than a day.
+    pub(crate) fn prune(&mut self, now: u64) {
+        for times in self.0.values_mut() {
+            while times.front().is_some_and(|&t| t + 24 * 3_600_000 <= now) {
+                times.pop_front();
+            }
+        }
+        self.0.retain(|_, t| !t.is_empty());
+    }
+
+    /// Whether `uid` may begin one more at `now`, or how many times an
+    /// account `does` it at most.
+    pub(crate) fn admits(&self, uid: &[u8; 16], does: &str, now: u64) -> Result<(), String> {
+        let times = self.0.get(uid);
+        let last_hour = times.map_or(0, |t| t.iter().filter(|&&t| t + 3_600_000 > now).count());
+        if last_hour >= BUILDS_PER_HOUR {
+            return Err(format!(
+                "an account {does} at most {BUILDS_PER_HOUR} times an hour"
+            ));
+        }
+        if times.map_or(0, VecDeque::len) >= BUILDS_PER_DAY {
+            return Err(format!(
+                "an account {does} at most {BUILDS_PER_DAY} times a day"
+            ));
+        }
+        Ok(())
+    }
+
+    /// `uid` began one at `now`.
+    pub(crate) fn count(&mut self, uid: [u8; 16], now: u64) {
+        self.0.entry(uid).or_default().push_back(now);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Queued,
     Building,
     Failed,
     Built,
+    /// Files to build on, which nobody has built ([`Drafts`]).
+    Draft,
 }
 
 impl State {
@@ -93,6 +139,7 @@ impl State {
             State::Building => "building",
             State::Failed => "failed",
             State::Built => "built",
+            State::Draft => "draft",
         }
     }
 }
@@ -116,7 +163,7 @@ impl Job {
     }
 
     fn done(&self) -> bool {
-        matches!(self.state, State::Built | State::Failed)
+        matches!(self.state, State::Built | State::Failed | State::Draft)
     }
 }
 
@@ -125,7 +172,7 @@ struct Inner {
     jobs: HashMap<[u8; 16], Job>,
     queue: VecDeque<[u8; 16]>,
     /// When each account's builds were tried, for the limits.
-    started: HashMap<[u8; 16], VecDeque<u64>>,
+    started: Meter,
     /// The accounts whose files are on their way ([`Turn`]).
     sending: HashSet<[u8; 16]>,
     /// What the service said when it was last asked.
@@ -141,12 +188,7 @@ impl Inner {
     fn prune(&mut self, now: u64) {
         self.jobs
             .retain(|_, j| j.finished.is_none_or(|t| t + KEEP_MS > now));
-        for times in self.started.values_mut() {
-            while times.front().is_some_and(|&t| t + 24 * 3_600_000 <= now) {
-                times.pop_front();
-            }
-        }
-        self.started.retain(|_, t| !t.is_empty());
+        self.started.prune(now);
     }
 
     /// Forget the job done first, of whoever it was.
@@ -176,7 +218,7 @@ impl Shared {
 
 /// A job as [`Bygg::look`] sees it.
 pub(crate) struct Look {
-    /// `queued`, `building`, `failed` or `built`.
+    /// `queued`, `building`, `failed`, `built` or `draft`.
     pub(crate) state: &'static str,
     /// How many wait before it, while it is queued.
     pub(crate) queue: usize,
@@ -276,6 +318,11 @@ impl Bygg {
         let _ = self.open_quiet("http://127.0.0.1:9");
     }
 
+    /// Where drafts are kept, when builds are on.
+    pub(crate) fn drafts(&self) -> Option<Drafts> {
+        self.shared.get().map(|s| Drafts(Arc::clone(s)))
+    }
+
     /// Whether builds are on.
     pub(crate) fn on(&self) -> bool {
         self.shared.get().is_some()
@@ -324,7 +371,7 @@ impl Bygg {
         let mut inner = s.inner();
         Self::admit_in(&mut inner, who, length, now)?;
         inner.sending.insert(who.uid);
-        inner.started.entry(who.uid).or_default().push_back(now);
+        inner.started.count(who.uid, now);
         Ok(Turn {
             shared: Arc::clone(s),
             uid: who.uid,
@@ -345,20 +392,10 @@ impl Bygg {
                 "a build of this account is under way: wait for it",
             ));
         }
-        let times = inner.started.get(&who.uid);
-        let last_hour = times.map_or(0, |t| t.iter().filter(|&&t| t + 3_600_000 > now).count());
-        if last_hour >= BUILDS_PER_HOUR {
-            return Err(text(
-                429,
-                &format!("an account builds at most {BUILDS_PER_HOUR} times an hour"),
-            ));
-        }
-        if times.map_or(0, VecDeque::len) >= BUILDS_PER_DAY {
-            return Err(text(
-                429,
-                &format!("an account builds at most {BUILDS_PER_DAY} times a day"),
-            ));
-        }
+        inner
+            .started
+            .admits(&who.uid, "builds", now)
+            .map_err(|why| text(429, &why))?;
         Self::room_in(inner, length)
     }
 
@@ -367,8 +404,15 @@ impl Bygg {
         if inner.queue.len() >= QUEUE {
             return Err(text(503, "the build queue is full: try again shortly"));
         }
-        while inner.jobs.len() >= MAX_JOBS || inner.bytes() + length > MAX_BYTES {
-            if !inner.forget_oldest_done() {
+        inner.make_room(length)
+    }
+}
+
+impl Inner {
+    /// Room in memory for one more job with files of `length` bytes.
+    fn make_room(&mut self, length: usize) -> Result<(), Reply> {
+        while self.jobs.len() >= MAX_JOBS || self.bytes() + length > MAX_BYTES {
+            if !self.forget_oldest_done() {
                 return Err(text(
                     503,
                     "the site holds as many builds as it may: try again shortly",
@@ -377,7 +421,48 @@ impl Bygg {
         }
         Ok(())
     }
+}
 
+/// Where the files are kept that something else than a build made: the
+/// smithy's ([`crate::smedja`]).
+pub(crate) struct Drafts(Arc<Shared>);
+
+impl Drafts {
+    /// Keep `request` for `uid` as a job nobody has built, for as long as a
+    /// build: its id, to build `from`.
+    pub(crate) fn keep(&self, uid: [u8; 16], request: Request, now: u64) -> Result<String, String> {
+        let mut id = [0u8; 16];
+        getrandom::getrandom(&mut id).map_err(|_| "no randomness")?;
+        let mut inner = self.0.inner();
+        inner.prune(now);
+        let mut own: Vec<_> = inner
+            .jobs
+            .iter()
+            .filter(|(_, j)| j.owner == uid && j.state == State::Draft)
+            .map(|(id, j)| (j.finished, *id))
+            .collect();
+        own.sort_unstable();
+        for (_, old) in own.iter().rev().skip(DRAFTS - 1) {
+            inner.jobs.remove(old);
+        }
+        inner
+            .make_room(request.files.size())
+            .map_err(|r| String::from_utf8_lossy(&r.body).trim().to_string())?;
+        inner.jobs.insert(
+            id,
+            Job {
+                owner: uid,
+                finished: Some(now),
+                state: State::Draft,
+                request: Arc::new(request),
+                built: None,
+            },
+        );
+        Ok(hex_id(&id))
+    }
+}
+
+impl Bygg {
     /// Queue `request` with the account's `turn`: `202` with the job and
     /// how many wait before it. The turn ends here, whatever the answer.
     pub(crate) fn submit_turn(&self, turn: Turn, request: Request) -> Reply {
@@ -570,6 +655,10 @@ impl Bygg {
             (Some(_), _) => Err(text(
                 409,
                 "the build did not hold (see its log and checks): it cannot be published",
+            )),
+            (None, State::Draft) => Err(text(
+                409,
+                "the job is a draft: vy_build from it, look at the picture, and publish that",
             )),
             (None, _) => Err(text(409, "the job is not built yet")),
         })
@@ -814,6 +903,34 @@ mod tests {
         }
         assert_eq!(status(&b.status(&who(1), &id, t0 + KEEP_MS - 1)), 200);
         assert_eq!(status(&b.status(&who(1), &id, t0 + KEEP_MS)), 404);
+    }
+
+    /// What the smithy made is kept as a job nobody has built: its
+    /// account's, to build from and to read, never to publish, and an
+    /// account has few of them.
+    #[test]
+    fn a_draft_is_kept_and_never_published() {
+        let b = quiet();
+        let t0 = 1_000_000_000u64;
+        let drafts = b.drafts().unwrap();
+        let id = drafts.keep([1; 16], request(), t0).unwrap();
+        let look = b.look(&who(1), &id, t0).ok().unwrap();
+        assert_eq!((look.state, look.built.is_none()), ("draft", true));
+        assert!(b.look(&who(2), &id, t0).is_err());
+        let no = b.built(&who(1), &id, t0).err().unwrap();
+        assert_eq!(status(&no), 409);
+        assert!(String::from_utf8_lossy(&no.body).contains("a draft"));
+        assert!(b.wait(&who(1), &id, Duration::ZERO));
+        // It is no build under way, and counts as none.
+        assert_eq!(status(&b.submit(&who(1), request(), t0)), 202);
+        // Another account's stays, whatever this one does.
+        let theirs = drafts.keep([2; 16], request(), t0).unwrap();
+        for k in 1..=DRAFTS as u64 {
+            drafts.keep([1; 16], request(), t0 + k).unwrap();
+        }
+        assert!(b.look(&who(1), &id, t0 + 9).is_err());
+        assert!(b.look(&who(2), &theirs, t0 + 9).is_ok());
+        assert!(b.look(&who(2), &theirs, t0 + KEEP_MS).is_err());
     }
 
     /// Builds are off without a service, and only plain HTTP reaches one.

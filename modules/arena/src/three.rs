@@ -11,6 +11,7 @@
 
 use crate::client::{Client, Tracer, TEAMS};
 use crate::figures;
+use crate::hands::Does;
 use crate::math::{
     add, at, cos, cross, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z,
     turned, unit, M34, V3,
@@ -75,6 +76,9 @@ pub mod image {
     /// The first of Skärgården's files (`crate::skar`, Arena 36): its
     /// pictures, its ground and what stands on it.
     pub const SKAR: u16 = 34;
+    /// The first of the files of the hands and the weapons in them
+    /// (`crate::hands`), after Skärgården's.
+    pub const HANDS: u16 = SKAR + vy_place::FILES + vy_place::BUILT_FILES + 2;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -720,6 +724,8 @@ pub struct Three {
     /// Skärgården's dress, and the meshes and triangles of the page's own
     /// that the frame before drew.
     pub skar: crate::skar::Skar,
+    /// The player's own hands, and the weapons made for them.
+    pub hands: crate::hands::Hands,
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     /// The looks each map has solids of, a bit each, once worked out
     /// (none yet, 0): a look a map has none of is nothing, at once,
@@ -1106,6 +1112,7 @@ impl Three {
     pub fn new() -> Three {
         Three {
             skar: crate::skar::Skar::new(),
+            hands: crate::hands::Hands::new(),
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             look_mask: [0; MAPS.len()],
             away: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
@@ -1229,6 +1236,18 @@ impl Three {
                 depth,
             })?;
         }
+        // What the hands are made of: every relief before the first matter,
+        // and what bends after them.
+        self.hands.reliefs(f)?;
+        let own = self.hands.matters();
+        match dress {
+            Some((_, v, _)) => self.skar.matters(f, v.now, &own)?,
+            None => own.iter().try_for_each(|m| f.matter(m))?,
+        }
+        self.hands.bends(f)?;
+        // (As many triangles as they cost: eight a triangle.)
+        let fuel = (self.hands.fuel() / 8.0) as u64;
+        tally(|t| t.drawn.fetch_add(fuel, Relaxed));
         if let Some((scene, v, _)) = dress {
             self.skar.grows(f, scene, &v.eye, v.now)?;
         }
@@ -1894,6 +1913,7 @@ impl Three {
     /// list (SPEC-D.4.2).
     pub fn draw(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         {
+            self.hands.clear();
             let mut after = self.after.borrow_mut();
             after.lights.clear();
             after.glass.clear();
@@ -3719,7 +3739,19 @@ impl Three {
             (cos(2.0 * v.stride) - 1.0) * 0.005 * ground * (1.0 + 1.5 * sprint) + 0.02 * v.air,
         ];
         let kick = (c.punch.1 / 900.0).min(0.06);
-        let dip = (1.0 - v.raise) * 0.22;
+        // A weapon made with its own hands is loaded in them, in view: only
+        // the others dip out of it.
+        let reload = i64::from(weapons::get(wid).reload);
+        let loading = (v.room < c.reload_until).then(|| {
+            let left = (c.reload_until - v.room).min(reload);
+            (reload - left) as f32 / reload.max(1) as f32
+        });
+        let fist = c.nade_in_hand().is_some() || c.hand == weapons::C4_HAND;
+        let made = self.hands.loads_in_view(wid) && !fist;
+        let dip = match loading {
+            Some(_) if made => 0.0,
+            _ => (1.0 - v.raise) * 0.22,
+        };
         // Where the grip is held: a pistol further out, a long weapon
         // nearer the shoulder.
         let (right, down, ahead) = match hold(wid) {
@@ -3809,7 +3841,28 @@ impl Three {
         // model is a left hand: the right one is it mirrored,
         // `models::part::HAND`.)
         let front = turned(&world, [0.0, 0.0, 1.0]);
-        for (k, grip) in grips.into_iter().enumerate() {
+        // The new hands, once they are there, and the weapon made for them
+        // (of the knives the one every figure has).
+        let ready = self.hands.ready();
+        let own = ready && !fist && self.hands.has(wid) && (wid != weapons::KNIFE || make == 0);
+        if ready {
+            let does = Does {
+                weapon: (!fist).then_some(wid),
+                shot: v.now.saturating_sub(c.cases[0]),
+                loading: loading.filter(|_| !fist),
+                raise: v.raise,
+                rounds: c.rounds().0,
+                now: v.now,
+                eye: world,
+                lit: v.now < c.flash_until,
+                shirt: lin(
+                    figures::PALETTES[you][figures::stuff::SHIRT].map(|c| f32::from(c) / 255.0)
+                ),
+            };
+            self.hands.hold(&grip_frame, &does, own.then_some(&drawn))?;
+        }
+        let old = if ready { [None, None] } else { grips };
+        for (k, grip) in old.into_iter().enumerate() {
             let Some((wrist, how)) = grip else {
                 continue;
             };
@@ -3878,7 +3931,7 @@ impl Three {
                 m.casts = false;
                 put(f, id, &m)?;
             }
-        } else if let Some(id) = self.arm(wid, make) {
+        } else if let Some(id) = self.arm(wid, make).filter(|_| !own) {
             let place = drawn;
             let shown = |at: M34| {
                 let mut m = Mesh::new(at);
@@ -3909,6 +3962,19 @@ impl Three {
                 _ => put(f, id, &shown(place))?,
             }
         }
+        self.shot(f, c, v, wid, &place)
+    }
+
+    /// What a shot of the weapon in hand, at `place`, throws out and lights:
+    /// its cases and its flash.
+    fn shot(
+        &self,
+        f: &mut Frame,
+        c: &Client,
+        v: &View,
+        wid: u8,
+        place: &M34,
+    ) -> Result<(), VyError> {
         // The cases of its last shots, thrown out to the right and up,
         // tumbling, and falling away.
         if weapons::get(wid).magazine > 0 && c.nade_in_hand().is_none() {
@@ -3926,7 +3992,7 @@ impl Three {
                     ];
                     let spin = mul(&turn_y(t * 40.0 + k as f32), &turn_x(t * 25.0));
                     let mut m = Mesh::new(mul(
-                        &place,
+                        place,
                         &mul(&shift(fly), &mul(&spin, &sized([0.009, 0.009, 0.022]))),
                     ));
                     m.tint = [0.86, 0.66, 0.3];
@@ -3938,7 +4004,7 @@ impl Three {
         }
         if v.now < c.flash_until && weapons::get(wid).magazine > 0 && !weapons::quiet(wid) {
             if let Some(fl) = self.flash.id() {
-                let at = mul(&place, &shift([0.0, 0.03, muzzle(wid)]));
+                let at = mul(place, &shift([0.0, 0.03, muzzle(wid)]));
                 let mut g = Glass::new(mul(&at, &models::flash_turn(c.flash_until)), 1.0);
                 g.tint = [3.6, 3.0, 2.0];
                 g.additive = true;
@@ -4689,10 +4755,12 @@ fn within(m: &Mesh) -> Mesh {
 /// fire of an explosion, the sun) never costs the frame; and its
 /// triangles are counted ([`drawn`]).
 fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
-    if let Some(n) = TRIANGLES.get(id.get() as usize) {
-        DRAWN.fetch_add(u64::from(n.load(Relaxed)), Relaxed);
-    }
-    MESHES.fetch_add(1, Relaxed);
+    tally(|t| {
+        if let Some(n) = t.triangles.get(id.get() as usize) {
+            t.drawn.fetch_add(u64::from(n.load(Relaxed)), Relaxed);
+        }
+        t.meshes.fetch_add(1, Relaxed);
+    });
     f.mesh(id, &within(m))
 }
 
@@ -4700,24 +4768,54 @@ fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
 /// those of the meshes put since [`drawn`] was last asked: the client
 /// charges a frame for each (SPEC-9.3.4), and with the rest of a frame's
 /// work they say how much room it leaves.
-static TRIANGLES: [AtomicU32; 8192] = [const { AtomicU32::new(0) }; 8192];
-static DRAWN: AtomicU64 = AtomicU64::new(0);
-static MESHES: AtomicU64 = AtomicU64::new(0);
+struct Tally {
+    triangles: [AtomicU32; 8192],
+    drawn: AtomicU64,
+    meshes: AtomicU64,
+}
+
+/// The page has one. The tests run many pages at once, a page a thread, and
+/// what one draws is nothing to the others.
+#[cfg(not(test))]
+static TALLY: Tally = Tally::new();
+#[cfg(test)]
+std::thread_local! {
+    static TALLY: Tally = const { Tally::new() };
+}
+
+impl Tally {
+    const fn new() -> Self {
+        Self {
+            triangles: [const { AtomicU32::new(0) }; 8192],
+            drawn: AtomicU64::new(0),
+            meshes: AtomicU64::new(0),
+        }
+    }
+}
+
+fn tally<R>(f: impl FnOnce(&Tally) -> R) -> R {
+    #[cfg(not(test))]
+    return f(&TALLY);
+    #[cfg(test)]
+    TALLY.with(f)
+}
 
 /// Upload a model of `m3` bytes, and keep its triangles.
 fn up(bytes: &[u8]) -> Result<Up, VyError> {
     let id = m3::upload(bytes)?;
     let tris = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) / 3;
-    if let Some(n) = TRIANGLES.get(id.get() as usize) {
-        n.store(tris, Relaxed);
-    }
+    tally(|t| {
+        if let Some(n) = t.triangles.get(id.get() as usize) {
+            n.store(tris, Relaxed);
+        }
+    });
     Ok(Up::Is(id))
 }
 
 /// The meshes put since this was last asked and their triangles: those of
 /// the frame before, asked at the start of a frame.
 pub fn drawn() -> (u64, u64) {
-    (MESHES.swap(0, Relaxed), DRAWN.swap(0, Relaxed))
+    tally(|t| (t.meshes.swap(0, Relaxed), t.drawn.swap(0, Relaxed)))
 }
 
 /// How the knife in the player's hand is moved by its latest swing, if

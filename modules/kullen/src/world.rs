@@ -553,7 +553,7 @@ impl World {
         Ok(())
     }
 
-    /// The stones out of `stenar.bin` (`stenlista` in `smide/kullen.py`):
+    /// The stones out of `stenar.bin` (`stenlista` in the smithy):
     /// twelve bytes each, for its form, its turn, where, how deep it sits, how
     /// large it is each way and how light.
     fn strewn(&mut self) -> Result<(), VyError> {
@@ -983,7 +983,7 @@ mod tests {
     use super::*;
     use vy_place::SQUARE;
 
-    /// The files `smide/` writes are what this page reads: as many sorts and
+    /// The files the smithy writes are what this page reads: as many sorts and
     /// forms as it counts with, and each model whole.
     #[test]
     fn the_files_of_the_place_are_what_the_page_reads() {

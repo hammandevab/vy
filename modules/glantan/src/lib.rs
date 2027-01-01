@@ -1,7 +1,7 @@
 //! Gläntan: a glade with a brook, just after sunrise, to walk about in.
 //!
 //! Nothing of the place is written here. It is made from a recipe of one page
-//! (`recept/glantan.toml` in the vy2 repository) and drawn by
+//! (a recipe of one page) and drawn by
 //! [`vy_place::Place`]: the ground, the sky, the trees, what grows and
 //! the water. What is here is the one who walks in it, the eye behind him and
 //! the words on the screen. Copy it for a place of your own.
@@ -31,7 +31,7 @@ use vy_sdk::walk::{self, Gait, Walker};
 use vy_sdk::{key_down, pointer_lock};
 
 /// The hero's files, in the manifest's order (SPEC-4.5.1), and where the
-/// place's begin: `smide/ny_plats.py` says the number when it writes them there.
+/// place's begin: the smithy says the number when it writes them there.
 const HERO_IMAGE: ResourceId = ResourceId(1);
 const HERO_MATTER: ResourceId = ResourceId(2);
 const HERO_CLOTH: ResourceId = ResourceId(3);
@@ -204,9 +204,7 @@ impl Page {
             hero.body.at = ground.keeps(hero.body.at);
         }
         if let Some(deer) = &mut self.deer {
-            deer.frame(dt, hero.body.at, &|p| ground.height(p), &|p| {
-                ground.keeps(p)
-            })?;
+            deer.frame(dt, hero.body.at, ground)?;
         }
         let stands = Stands {
             at: hero.body.at,

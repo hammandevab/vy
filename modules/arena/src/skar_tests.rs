@@ -41,7 +41,10 @@ pub fn hand_over() {
         files()
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.extension().is_some_and(|e| e == "bin" || e == "qoa"))
+            .filter(|(_, p)| {
+                p.extension()
+                    .is_some_and(|e| e == "bin" || e == "qoa" || e == "vyt")
+            })
             .map(|(k, p)| (k as i32 + 1, std::fs::read(p).unwrap()))
             .collect()
     });

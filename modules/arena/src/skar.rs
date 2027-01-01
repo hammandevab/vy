@@ -10,7 +10,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use arena_rules::maps::{MAPS, SEA_THEME};
 use vy_place::{Place, BUILT_FILES, FILES};
-use vy_sdk::m3::{Grade, Light, Look, Scene, Shade};
+use vy_sdk::m3::{Grade, Light, Look, Matter, Scene, Shade};
 use vy_sdk::prelude::*;
 use vy_sdk::qoa::Qoa;
 use vy_sdk::res;
@@ -23,15 +23,33 @@ pub const WATER: f32 = 0.08;
 const AFLOAT: f32 = WATER + 0.015;
 /// What a frame costs besides the place, the meshes and their triangles, over
 /// what the place itself reckons with: the page's own work and what stands on
-/// the screen; and a good million more, kept for the smoke, the shots and the
+/// the screen; and a million more, kept for the smoke, the shots and the
 /// figures that may come into view in the next frame.
-const PAGE: f32 = 1_900_000.0;
+const PAGE: f32 = 1_500_000.0;
+/// What the place leaves besides that, for what is built beside it.
+const KEPT: f32 = 400_000.0;
 /// What is kept in the first frame, before the page knows who is in view: as
 /// for ten.
 const CROWD: f32 = 3_000_000.0;
 /// What a mesh costs, and a triangle of it.
 const MESH: f32 = 560.0;
 const TRIANGLE: f32 = 8.0;
+
+/// About what a frame costs that draws so many meshes, of so many triangles in
+/// all, of the page's own.
+pub fn own((meshes, triangles): (u64, u64)) -> f32 {
+    PAGE + MESH * meshes as f32 + TRIANGLE * triangles as f32
+}
+
+/// What the place itself costs to draw, at the most: for what is loaded while
+/// it is in view.
+const DRAWN: u32 = 2_000_000;
+
+/// About what a frame on map `k` takes that draws so much of the page's own:
+/// what is loaded beside it has the rest.
+pub fn taken(k: usize, drawn: (u64, u64)) -> u32 {
+    own(drawn) as u32 + if on(k) { DRAWN } else { 0 }
+}
 
 /// Whether map `k` has this dress.
 pub fn on(k: usize) -> bool {
@@ -60,13 +78,9 @@ impl Skar {
 
     /// A frame of `dt` seconds begins, seen from `eye`; the one before drew
     /// `meshes` of the page's own, of `triangles` in all.
-    pub fn frames(&mut self, dt: f32, eye: V3, (meshes, triangles): (u64, u64)) {
-        let drawn = if triangles == 0 {
-            CROWD
-        } else {
-            MESH * meshes as f32 + TRIANGLE * triangles as f32
-        };
-        let own = PAGE + drawn;
+    pub fn frames(&mut self, dt: f32, eye: V3, drawn: (u64, u64)) {
+        let crowd = if drawn.1 == 0 { CROWD } else { 0.0 };
+        let own = own(drawn) + KEPT + crowd;
         self.place.frames(dt, (eye, eye), own);
     }
 
@@ -122,12 +136,17 @@ impl Skar {
         }
     }
 
-    /// After the lists' settings: what things are made of, the trees and what
-    /// grows, and the water.
+    /// After the lists' settings: what things are made of, with what `own`
+    /// says of the page's.
+    pub fn matters(&self, f: &mut Frame, now: i64, own: &[Matter]) -> Result<(), VyError> {
+        let now = now.rem_euclid(3_600_000) as f32 / 1000.0;
+        self.place.matters(f, now, own)
+    }
+
+    /// The trees and what grows, and the water.
     pub fn grows(&self, f: &mut Frame, scene: &Scene, eye: &Eye, now: i64) -> Result<(), VyError> {
         let sight = Self::sight(scene, eye);
         let now = now.rem_euclid(3_600_000) as f32 / 1000.0;
-        self.place.matters(f, now, &[])?;
         self.place.many(f, &sight, eye.at)?;
         self.place.waters(f, &sight, now)
     }

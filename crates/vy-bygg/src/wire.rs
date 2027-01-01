@@ -114,7 +114,7 @@ impl Preview {
     /// See [`Preview::MAX_WIDTH`].
     pub const MAX_HEIGHT: u32 = 1200;
     /// See [`Preview::MAX_WIDTH`].
-    pub const MAX_FRAMES: u32 = 120;
+    pub const MAX_FRAMES: u32 = 240;
 
     fn from_json(v: &Value) -> Result<Preview, String> {
         let mut p = Preview::default();

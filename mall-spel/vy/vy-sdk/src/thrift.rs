@@ -59,9 +59,16 @@ pub fn green(rest: f32) -> f32 {
     (CALM + (MOST - CALM) * crowd - rest).max(LEAST)
 }
 
+/// The most of what is green that trees and stones may take before they grow
+/// plainer: the rest is the meadow's. A thick wood does not need a crowd in it
+/// to cost too much.
+const STANDS: f32 = 0.60;
+
 /// Keeps count from frame to frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Thrift {
+    /// What there was for what is green, and what is left of it.
+    green: f32,
     left: f32,
     ease: f32,
     begun: bool,
@@ -70,6 +77,7 @@ pub struct Thrift {
 impl Default for Thrift {
     fn default() -> Self {
         Thrift {
+            green: PLENTY,
             left: PLENTY,
             ease: 0.0,
             begun: false,
@@ -81,8 +89,13 @@ impl Thrift {
     /// A frame of `dt` seconds begins, and all that is not green in it costs
     /// `rest`.
     pub fn begins(&mut self, dt: f32, rest: f32) {
-        self.left = green(rest);
-        let goal = ((PLENTY - self.left) / (PLENTY - SCANT)).clamp(0.0, 1.0);
+        // What stood in the frame before says whether it is too much here.
+        let stood = (self.green - self.left) / (STANDS * self.green);
+        self.green = green(rest);
+        self.left = self.green;
+        let crowd = (PLENTY - self.left) / (PLENTY - SCANT);
+        let wood = self.ease + 0.5 * (stood - 1.0);
+        let goal = crowd.max(wood).clamp(0.0, 1.0);
         // Half a second to grow plainer, and longer to grow fine again. The
         // first frame of all has nothing to go over from.
         let most = if goal > self.ease { 2.0 } else { 0.7 } * dt;
@@ -141,6 +154,25 @@ mod tests {
                 assert!(forms.is_sorted_by(|a, b| a >= b), "larger is never plainer");
             }
         }
+    }
+
+    /// A wood that costs too much grows plainer until it does not, stays there
+    /// without swinging to and fro, and is fine again out in the open.
+    #[test]
+    fn a_thick_wood_gives_way_to_the_meadow() {
+        let mut thrift = Thrift::default();
+        let mut last = [0.0; 2];
+        for trees in [4_500_000.0, 900_000.0] {
+            for k in 0..600 {
+                thrift.begins(0.016, 1_800_000.0);
+                thrift.spends(trees * (1.0 - 0.7 * thrift.ease()));
+                last = [last[1], thrift.ease()];
+                assert!(k == 0 || (last[1] - last[0]).abs() < 0.04);
+            }
+            assert!((last[1] - last[0]).abs() < 0.002, "it has come to rest");
+            assert!(thrift.left() > 0.38 * green(1_800_000.0));
+        }
+        assert!(last[1] < 0.01);
     }
 
     #[test]
