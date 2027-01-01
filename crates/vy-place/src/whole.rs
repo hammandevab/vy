@@ -19,7 +19,7 @@
 //! place.matters(f, now, &[])?;
 //! hero.bends(f, [1.0; 3])?;
 //! place.many(f, &sight, eye)?;
-//! place.waters(f, now)?;
+//! place.waters(f, &sight, now)?;
 //! ```
 
 use alloc::vec;
@@ -29,6 +29,7 @@ use core::cell::Cell;
 use vy_rules::place::Ground;
 use vy_rules::walk::V2;
 
+use super::built::Built;
 use super::sky::{Light, Sky, SkyImages};
 use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
@@ -86,8 +87,10 @@ const BODIES: [usize; 3] = [0, 3, 4];
 const WATERS: usize = 5;
 
 /// The trees' pictures in the order of `trad.bin`: five trees, and then
-/// brushwood, a trunk that lies, a stump and driftwood.
-const WOODS: [u16; 9] = [OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH];
+/// brushwood, a trunk that lies, a stump, driftwood and a pine bent by the wind.
+const WOODS: [u16; 10] = [
+    OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH, PINE,
+];
 /// How far a tree has its first form, and from how far off its plain one.
 const COARSE: (f32, f32) = (14.0, 23.0);
 /// The stones' pictures in the order of `sten.bin`.
@@ -143,6 +146,7 @@ pub struct Place {
     streams: Vec<(V3, [[f32; 4]; 4])>,
     /// What grows, what all that is green may cost, and what the ground did.
     meadow: Meadow,
+    built: Built,
     thrift: Cell<Thrift>,
     laid: Cell<f32>,
     dt: f32,
@@ -152,7 +156,7 @@ pub struct Place {
 }
 
 /// The steps it is built in; each takes one frame or more.
-const STEPS: usize = 9;
+const STEPS: usize = 10;
 
 impl Bed for Ground {
     fn height(&self, p: V2) -> f32 {
@@ -197,6 +201,7 @@ impl Place {
                 true
             }
             8 => self.grows()?,
+            9 => self.built.builds(PORTION)?,
             _ => return Ok(true),
         };
         self.step += usize::from(done);
@@ -235,6 +240,11 @@ impl Place {
         const EACH: usize = 16;
         let bytes = res::read(self.id(GROUND_FILE))?;
         self.ground = Ground::read(&bytes).ok_or(VyError::Resource)?;
+        // How far on from its own files those of what is built begin, or 0.
+        let built = number(&bytes, 4 * 9) as u16;
+        if built > 0 {
+            self.built = Built::new(self.first + built);
+        }
         let b = bytes.get(self.ground.bytes()..).unwrap_or_default();
         let many = word(b, 0) as usize;
         let end = 4 + EACH * many.min(65_536);
@@ -387,6 +397,8 @@ impl Place {
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
         }
+        let own = (self.id(BOTTOM), self.id(BED));
+        laid += self.built.meshes(f, sight, own)?;
         self.laid.set(laid);
         Ok(())
     }
@@ -413,6 +425,7 @@ impl Place {
                 depth,
             })?;
         }
+        self.built.reliefs(f)?;
         f.air(&self.light().air())?;
         // Gravel is dull, and shines where the water has just been.
         f.matter(&Matter {
@@ -439,6 +452,7 @@ impl Place {
                 edge,
             })?;
         }
+        self.built.cuts(f)?;
         for (image, amount) in [
             (PLANTS, 0.26),
             (OAK, 0.80),
@@ -452,6 +466,7 @@ impl Place {
                 amount,
             })?;
         }
+        self.built.sheers(f)?;
         let wind = self.light().wind;
         let gust = wind * (0.6 + 0.4 * sin(0.37 * now) * sin(0.23 * now));
         for (image, x) in [
@@ -469,6 +484,7 @@ impl Place {
                 phase: (1.7 * now) % TAU,
             })?;
         }
+        self.built.sways(f, wind, (1.7 * now) % TAU)?;
         Ok(())
     }
 
@@ -573,7 +589,7 @@ impl Place {
 
     /// The water at `now` seconds, and the clouds and the sun behind it: after
     /// everything that is solid, before the page's own glass.
-    pub fn waters(&self, f: &mut Frame, now: f32) -> Result<(), VyError> {
+    pub fn waters(&self, f: &mut Frame, sight: &Sight, now: f32) -> Result<(), VyError> {
         for (id, colour, waves) in &self.waters {
             f.water(
                 *id,
@@ -585,6 +601,7 @@ impl Place {
                 },
             )?;
         }
-        self.sky.glass(f, &self.heaven(), now)
+        self.sky.glass(f, &self.heaven(), now)?;
+        self.built.glass(f, sight, self.id(BED))
     }
 }

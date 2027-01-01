@@ -1,0 +1,337 @@
+//! What is built on a place, and the thickets nobody sees through: walls,
+//! roofs, jetties, and the shoots that stand before a wall of juniper. A place
+//! has them only when its recipe does (`smide/bygge.py`, `smide/snar.py`): then
+//! seven files lie after the other ones.
+
+use alloc::vec::Vec;
+
+use super::thrift::THING;
+use super::{number, unfold, word, Ball, Form, Opening, Pack};
+use vy_sdk::error::VyError;
+use vy_sdk::frame::Frame;
+use vy_sdk::m3::{self, Cut, Glass, Mesh, RawModel, Relief, Sheer, Wind};
+use vy_sdk::math::{cos, sin};
+use vy_sdk::prelude::ResourceId;
+use vy_sdk::sight::Sight;
+use vy_sdk::space::{add, cross, place, scale, unit, TAU, V3};
+
+/// How many files they are, after the place's own: the models, and pictures of
+/// the thicket, of its shoots, of boards, of timber and of a roof. As `BYGGDA`
+/// in `smide/ny_plats.py` has them; one is kept for what comes.
+pub const BUILT_FILES: u16 = 7;
+const MODELS: u16 = 0;
+const THICKET: u16 = 1;
+const SHOOTS: u16 = 2;
+const BOARDS: u16 = 3;
+const TIMBER: u16 = 4;
+const ROOF: u16 = 5;
+
+/// Where a layer has its picture.
+#[derive(Clone, Copy, PartialEq)]
+enum Of {
+    /// One of these files.
+    Built(u16),
+    /// The place's own ground, and what lies under its water.
+    Ground,
+    Bed,
+    /// Its corners' colours alone.
+    Plain,
+}
+
+/// The layers of `bygg.bin`: the picture, how light, how it shines, and
+/// whether it throws a shadow.
+const LAYERS: [(Of, f32, f32, bool); 9] = [
+    (Of::Built(THICKET), 1.15, 0.03, true),
+    (Of::Built(SHOOTS), 1.15, 0.04, false),
+    (Of::Built(BOARDS), 1.0, 0.06, true),
+    (Of::Built(TIMBER), 1.0, 0.07, true),
+    (Of::Built(ROOF), 1.0, 0.12, true),
+    (Of::Ground, 1.0, 0.10, true),
+    (Of::Plain, 1.0, 0.25, true),
+    (Of::Plain, 1.0, 0.92, false),
+    (Of::Bed, 1.0, 0.25, false),
+];
+/// The one that is glass: what lies under the water, for a client that does
+/// not see down through it.
+const SHALLOWS: usize = 8;
+
+/// Shoots as they are written (`kortlista` in `smide/facit.py`): where each
+/// stands, which way is out, how it is turned, how large it is, which picture
+/// it has and its colour.
+struct Shoots<'a> {
+    low: V3,
+    wide: V3,
+    each: &'a [u8],
+}
+
+/// Where each picture lies: its left and upper edge, and how wide and high it
+/// is, in points of 1 024. As `RUTOR` in `smide/snar.py`.
+const PICTURES: [[f32; 4]; 10] = [
+    [0.0, 0.0, 256.0, 320.0],
+    [256.0, 0.0, 256.0, 320.0],
+    [512.0, 0.0, 256.0, 320.0],
+    [768.0, 0.0, 256.0, 320.0],
+    [0.0, 320.0, 320.0, 320.0],
+    [320.0, 320.0, 320.0, 320.0],
+    [640.0, 320.0, 384.0, 320.0],
+    [0.0, 640.0, 384.0, 384.0],
+    [384.0, 640.0, 320.0, 384.0],
+    [704.0, 640.0, 320.0, 384.0],
+];
+
+impl<'a> Shoots<'a> {
+    const HEAD: usize = 8 + 24;
+    const EACH: usize = 14;
+
+    fn read(b: &'a [u8]) -> Option<Self> {
+        if word(b, 0) != 0xFFFF_0002 {
+            return None;
+        }
+        let n = |k: usize| number(b, 8 + 4 * k);
+        let end = Self::HEAD.checked_add(Self::EACH.checked_mul(word(b, 4) as usize)?)?;
+        Some(Shoots {
+            low: [n(0), n(1), n(2)],
+            wide: [n(3), n(4), n(5)],
+            each: b.get(Self::HEAD..end)?,
+        })
+    }
+
+    /// All of them as one model, and the ball round it.
+    fn grown(&self) -> (RawModel, Ball) {
+        let many = self.each.len() / Self::EACH;
+        let mut m = RawModel::with_room(4 * many, 2 * many);
+        for b in self.each.chunks_exact(Self::EACH) {
+            let at = |k: usize| self.low[k] + self.wide[k] * super::half(b, 2 * k) / 65_535.0;
+            let foot = [at(0), at(1), at(2)];
+            let out = unfold(b[6], b[7]);
+            let turn = 0.5 * TAU * f32::from(b[8] as i8) / 127.0;
+            let high = f32::from(b[9]) / 200.0;
+            let [x, y, w, h] = PICTURES[usize::from(b[10]) % PICTURES.len()];
+            // Up along the wall and a little out from it; one that lies on the
+            // water has no up but its own.
+            let flat = out[1] > 0.9;
+            let up = if flat {
+                [sin(turn), 0.0, cos(turn)]
+            } else {
+                let side = unit(cross([0.0, 1.0, 0.0], out));
+                let steep = add(scale([0.0, 1.0, 0.0], 0.90), scale(out, 0.36));
+                unit(add(scale(steep, cos(turn)), scale(side, sin(turn))))
+            };
+            let side = scale(unit(cross(up, out)), 0.5 * high * w / h);
+            let lit = unit(add(out, [0.0, 0.55, 0.0]));
+            let colour = [b[11], b[12], b[13]].map(|v| (u16::from(v) * 2).min(255) as u8);
+            let mut first = None;
+            for (across, along) in [(-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (1.0, 1.0)] {
+                let p = add(add(foot, scale(side, across)), scale(up, high * along));
+                let uv = [
+                    (x + w * (0.5 + 0.496 * across)) / 1024.0,
+                    (y + h * (0.996 - 0.992 * along)) / 1024.0,
+                ];
+                let id = m.vertex(p, lit, uv, colour);
+                first = first.or(id);
+            }
+            if let Some(k) = first {
+                m.triangle(k, k + 2, k + 1);
+                m.triangle(k + 1, k + 2, k + 3);
+            }
+        }
+        let (mid, r) = super::boxed(self.low, self.wide);
+        (m, (mid, r + 0.7))
+    }
+}
+
+/// All of it.
+#[derive(Default)]
+pub(super) struct Built {
+    /// Its first file in the package, or 0 when the place has none.
+    first: u16,
+    open: Option<(Pack, usize)>,
+    opening: Opening,
+    coats: Vec<(usize, Form, Ball)>,
+    done: bool,
+}
+
+impl Built {
+    /// The one whose files begin at `first`.
+    pub fn new(first: u16) -> Self {
+        Built {
+            first,
+            ..Self::default()
+        }
+    }
+
+    fn id(&self, k: u16) -> ResourceId {
+        ResourceId(self.first + k)
+    }
+
+    /// Some more of it; true when all of it is there, or there is none.
+    pub fn builds(&mut self, portion: usize) -> Result<bool, VyError> {
+        if self.first == 0 || self.done {
+            return Ok(true);
+        }
+        let id = self.id(MODELS);
+        let Some((pack, at)) = &mut self.open else {
+            self.open = Some((Pack::new(vy_sdk::res::read(id)?), 0));
+            return Ok(false);
+        };
+        let mut spent = 0;
+        while let Some((layer, model)) = pack.get(*at) {
+            // A shoot is written small and is ten times as much when grown.
+            let shoots = Shoots::read(model);
+            let long = if shoots.is_some() { 10 } else { 1 } * model.len();
+            if spent > 0 && spent + long > portion {
+                return Ok(false);
+            }
+            let (form, ball) = if let Some(shoots) = shoots {
+                let (m, ball) = shoots.grown();
+                let form = (m3::upload(&m.to_bytes())?, super::fuel(m.triangles()));
+                (form, ball)
+            } else {
+                match self.opening.goes_on(model)? {
+                    Some(there) => there,
+                    None => return Ok(false),
+                }
+            };
+            self.coats.push((layer, form, ball));
+            spent += long;
+            *at += 1;
+        }
+        self.open = None;
+        self.done = true;
+        Ok(true)
+    }
+
+    fn image(&self, of: Of, ground: ResourceId, bed: ResourceId) -> Option<ResourceId> {
+        match of {
+            Of::Built(k) => Some(self.id(k)),
+            Of::Ground => Some(ground),
+            Of::Bed => Some(bed),
+            Of::Plain => None,
+        }
+    }
+
+    /// Among the meshes; what they cost.
+    pub fn meshes(
+        &self,
+        f: &mut Frame,
+        sight: &Sight,
+        (ground, bed): (ResourceId, ResourceId),
+    ) -> Result<f32, VyError> {
+        let mut laid = 0.0;
+        for (layer, (id, fuel), (mid, r)) in &self.coats {
+            let Some(&(of, tint, gloss, casts)) = LAYERS.get(*layer) else {
+                continue;
+            };
+            let seen = sight.sees(*mid, *r) || casts && sight.sees_shadow(*mid, *r);
+            if *layer == SHALLOWS || !seen {
+                continue;
+            }
+            let mut mesh = Mesh::new(place([0.0; 3], 0.0));
+            mesh.image = self.image(of, ground, bed);
+            (mesh.gloss, mesh.tint, mesh.casts) = (gloss, [tint; 3], casts);
+            f.mesh(*id, &mesh)?;
+            laid += fuel + THING;
+        }
+        Ok(laid)
+    }
+
+    /// How deep its pictures are.
+    pub fn reliefs(&self, f: &mut Frame) -> Result<(), VyError> {
+        for (image, depth) in [
+            (THICKET, 0.10),
+            (BOARDS, 0.012),
+            (TIMBER, 0.010),
+            (ROOF, 0.03),
+        ] {
+            if self.first > 0 {
+                let image = self.id(image);
+                f.relief(&Relief { image, depth })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Where the shoots are cut out.
+    pub fn cuts(&self, f: &mut Frame) -> Result<(), VyError> {
+        if self.first == 0 {
+            return Ok(());
+        }
+        let (image, edge) = (self.id(SHOOTS), 0.42);
+        f.cut(&Cut { image, edge })
+    }
+
+    /// How much light goes through them.
+    pub fn sheers(&self, f: &mut Frame) -> Result<(), VyError> {
+        if self.first == 0 {
+            return Ok(());
+        }
+        let (image, amount) = (self.id(SHOOTS), 0.30);
+        f.sheer(&Sheer { image, amount })
+    }
+
+    /// How they sway: little, for nobody is to be hidden by it.
+    pub fn sways(&self, f: &mut Frame, wind: f32, phase: f32) -> Result<(), VyError> {
+        if self.first == 0 {
+            return Ok(());
+        }
+        let x = 0.010 * wind;
+        f.wind(&Wind {
+            image: self.id(SHOOTS),
+            x,
+            z: 0.55 * x,
+            phase,
+        })
+    }
+
+    /// The bottom painted over the water: among the glass.
+    pub fn glass(&self, f: &mut Frame, sight: &Sight, bed: ResourceId) -> Result<(), VyError> {
+        for (layer, (id, _), (mid, r)) in &self.coats {
+            if *layer != SHALLOWS || !sight.sees(*mid, *r) {
+                continue;
+            }
+            let mut glass = Glass::new(place([0.0; 3], 0.0), 0.85);
+            (glass.image, glass.gloss) = (Some(bed), 0.25);
+            (glass.unlit, glass.receives) = (false, true);
+            f.glass(*id, &glass)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two shoots: one on a wall that faces east, one on the water.
+    #[test]
+    fn a_shoot_stands_along_its_wall_and_reaches_little_out_of_it() {
+        let mut b = Vec::new();
+        for v in [0xFFFF_0002u32, 2] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [1.0f32, 0.0, 2.0, 1.0, 2.0, 1.0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&[0, 0, 0, 0, 0, 0, 127, 0, 0, 80, 1, 128, 128, 128]);
+        b.extend_from_slice(&[255, 255, 0, 0, 255, 255, 0, 0, 0, 100, 6, 64, 64, 64]);
+        let shoots = Shoots::read(&b).expect("shoots");
+        let (m, (mid, r)) = shoots.grown();
+        assert_eq!((m.vertices(), m.triangles()), (8, 4));
+        let bytes = m.to_bytes();
+        let at = |k: usize| [0, 1, 2].map(|i| number(&bytes, 8 + 36 * k + 4 * i));
+        // Forty centimetres high, and out no more than a third of that.
+        let tip = at(2);
+        assert!(
+            (tip[1] - 0.37).abs() < 0.02 && tip[0] - 1.0 < 0.16,
+            "{tip:?}"
+        );
+        // The other one lies flat.
+        assert!((4..8).all(|k| at(k)[1].abs() < 1.0e-4));
+        for k in 0..8 {
+            let d = vy_sdk::space::sub(at(k), mid);
+            assert!(vy_sdk::space::dot(d, d) <= r * r);
+        }
+        assert!(Shoots::read(&b[..b.len() - 1]).is_none());
+        assert!(Shoots::read(&bytes).is_none());
+    }
+}
