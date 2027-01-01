@@ -59,7 +59,7 @@ const NEAR: f32 = 8.0;
 const FAR: f32 = 26.0;
 
 /// The colours of the two teams' sleeves, as light: the player sees their own.
-pub const SLEEVES: [[f32; 3]; 2] = [[0.095, 0.125, 0.150], [0.330, 0.062, 0.036]];
+pub const SLEEVES: [[f32; 3]; 2] = [[0.050, 0.076, 0.108], [0.215, 0.032, 0.018]];
 
 /// What a scarf is multiplied by, its cloth being a pale grey: a team
 /// without a faction wears it pale, and each faction has its own.
