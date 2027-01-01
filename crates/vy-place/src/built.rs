@@ -324,7 +324,7 @@ impl Built {
             mesh.image = self.image(of, rock, bed);
             (mesh.gloss, mesh.tint, mesh.casts) = (gloss, [tint; 3], casts);
             if *layer == DAY {
-                (mesh.unlit, mesh.receives, mesh.tint) = (true, false, [day; 3]);
+                (mesh.unlit, mesh.receives, mesh.tint) = (true, false, [0.45 * day; 3]);
             }
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
