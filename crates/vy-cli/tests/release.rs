@@ -795,10 +795,10 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
     // Koppla (docs/webb/W4.md, step C) and Publicera (docs/bygg/README.md) too.
-    assert_eq!(packages.len(), 26);
+    assert_eq!(packages.len(), 27);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 26, "a preview of each");
+    assert_eq!(shots.len(), 27, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -819,9 +819,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 27);
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 28);
     let shots = previews(&log);
-    assert_eq!(shots.len(), 27, "a preview of each");
+    assert_eq!(shots.len(), 28, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
