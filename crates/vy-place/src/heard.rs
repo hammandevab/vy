@@ -1,7 +1,7 @@
 //! What is heard at a place: the wind and the trees in it, the brook, the birds
 //! or the owl, the fire indoors, the ice, and steps that sound of what one
 //! walks on. All of it is in two files the smithy makes from the recipe's
-//! `[ljud]` (`smide/ljud.py`): what there is and where, and the sounds
+//! `[ljud]` (`smide/platsljud.py`): what there is and where, and the sounds
 //! themselves, each a part of one file.
 //!
 //! ```no_run
@@ -29,7 +29,7 @@ use vy_sdk::res;
 use vy_sdk::sound::{Bus, Clip, Desk, Echo, Listener, Voice};
 use vy_sdk::space::{chance, TAU, V3};
 
-/// The kinds of sound in the order of `BITAR` in `smide/ljud.py`.
+/// The kinds of sound in the order of `BITAR` in `smide/platsljud.py`.
 const WIND: usize = 0;
 const TREES: usize = 1;
 const FIRE: usize = 4;
@@ -59,6 +59,15 @@ pub struct Foot {
     pub at: V3,
     /// How hard, 0 to 1: a walk is half of a run.
     pub hard: f32,
+}
+
+/// What is about the one who hears, for a page whose place is not a [`Place`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Around {
+    /// Under a roof: the world is heard through the walls.
+    pub roof: bool,
+    /// How hard it blows, 1 an evening by the sea.
+    pub wind: f32,
 }
 
 /// Somewhere a sound comes from: which kind, how strong, and how far it is heard.
@@ -220,7 +229,11 @@ impl Heard {
     ) -> Result<(), VyError> {
         let mut desk = core::mem::take(&mut self.desk);
         desk.frame(now);
-        self.plays(&mut desk, now, ears, place, feet);
+        let around = Around {
+            roof: place.ceiling(ears.0).is_some_and(|y| ears.0[1] < y),
+            wind: place.light().wind,
+        };
+        self.plays(&mut desk, now, ears, around, feet);
         let sent = desk.send();
         self.desk = desk;
         match sent {
@@ -236,7 +249,7 @@ impl Heard {
         desk: &mut Desk,
         now: i64,
         (ear, way): (V3, V3),
-        place: &Place,
+        around: Around,
         feet: &[Foot],
     ) {
         self.opens();
@@ -245,18 +258,16 @@ impl Heard {
             forward: way,
             up: [0.0, 1.0, 0.0],
         };
-        // Under a roof the world is heard through the walls.
-        let roof = place.ceiling(ear).is_some_and(|y| ear[1] < y);
         let dt = self
             .last
             .map_or(0.0, |l| (now - l).clamp(0, 200) as f32 * 0.001);
         self.last = Some(now);
-        self.outside += (if roof { 0.0 } else { 1.0 } - self.outside) * (5.0 * dt).min(1.0);
+        self.outside += (if around.roof { 0.0 } else { 1.0 } - self.outside) * (5.0 * dt).min(1.0);
         desk.echo = Echo {
             decay_ms: 420.0 + 900.0 * self.outside,
             damp: 0.5 + 0.2 * self.outside,
         };
-        self.lasts(desk, now, ear, place.light().wind);
+        self.lasts(desk, now, ear, around.wind);
         self.calls(desk, now, ear);
         for foot in feet {
             let kind = STEPS + self.floor(foot.at);
@@ -267,7 +278,8 @@ impl Heard {
             if let Some(v) = self.voice(kind, take) {
                 let v = v.strength((loud * other).min(1.0)).pitch(pitch);
                 let v = v.echo(0.10 - 0.06 * self.outside).bus(WORLD);
-                desk.shot(v.at(foot.at).reach(1.6, 28.0));
+                // (Whole as far off as an eye is that goes behind him.)
+                desk.shot(v.at(foot.at).reach(4.0, 40.0));
             }
         }
     }
@@ -279,7 +291,7 @@ impl Heard {
         // never fit in one another.
         let gust =
             0.62 + 0.20 * sin(0.113 * t) + 0.13 * sin(0.271 * t + 1.7) + 0.05 * sin(0.77 * t);
-        let much = (0.30 + 0.70 * wind.clamp(0.0, 1.5)) * gust;
+        let much = (0.45 + 0.55 * wind.clamp(0.0, 1.5)) * gust;
         let out = self.outside;
         for (kind, part) in [(WIND, 0), (TREES, 1)] {
             // Each take on a side of its own, and as long as no other: what is

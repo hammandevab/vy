@@ -18904,6 +18904,8 @@ resources = [
   {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/hjalte-mellan.vyt"},
+  {path = "modules/kullen/res/ljud.bin"},
+  {path = "modules/kullen/res/ljud.qoa"},
 ]
 
 [[case]]
@@ -18970,6 +18972,8 @@ resources = [
   {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/hjalte-mellan.vyt"},
+  {path = "modules/kullen/res/ljud.bin"},
+  {path = "modules/kullen/res/ljud.qoa"},
 ]
 events = [
   {kind = "pointer_down", x = 238, y = 424, after_frames = 240},
