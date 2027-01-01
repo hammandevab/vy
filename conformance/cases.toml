@@ -2215,7 +2215,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 semantic = "arena"
 
@@ -2358,7 +2358,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/list", hex = "0503555431060a020000020402010a0407055349535431040a020202020100000a0609044b415454030a02000001020100030003045a4f4e31020a020101010100000a080a035554320a0a020000030704020a0006"},
@@ -2507,7 +2507,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 
 [[case]]
@@ -2648,7 +2648,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 
 [[case]]
@@ -2789,7 +2789,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 semantic = "arena-nekad"
 events = [
@@ -2935,7 +2935,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 semantic = "arena-kop"
 fetch = [
@@ -3088,7 +3088,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3239,7 +3239,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3391,7 +3391,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3542,7 +3542,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3694,7 +3694,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3845,7 +3845,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3996,7 +3996,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4147,7 +4147,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4298,7 +4298,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4450,7 +4450,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4603,7 +4603,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4759,7 +4759,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4910,7 +4910,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5061,7 +5061,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5213,7 +5213,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5364,7 +5364,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5515,7 +5515,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5666,7 +5666,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5817,7 +5817,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5968,7 +5968,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6119,7 +6119,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6270,7 +6270,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6421,7 +6421,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6572,7 +6572,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6723,7 +6723,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6874,7 +6874,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7024,7 +7024,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 semantic = "arena-tangenter"
 events = [
@@ -7170,7 +7170,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 events = [
   {kind = "pointer_down", x = 364, y = 36, after_frames = 3},  # fliken Eget rum
@@ -7315,7 +7315,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 events = [
   {kind = "pointer_down", x = 365, y = 26, after_frames = 3},  # fliken Inställningar
@@ -7460,7 +7460,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 events = [
   {kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)
@@ -7606,7 +7606,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7758,7 +7758,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7909,7 +7909,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8060,7 +8060,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8211,7 +8211,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8363,7 +8363,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8515,7 +8515,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8667,7 +8667,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8819,7 +8819,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8971,7 +8971,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9124,7 +9124,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9276,7 +9276,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9429,7 +9429,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9582,7 +9582,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9733,7 +9733,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9884,7 +9884,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10035,7 +10035,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10187,7 +10187,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10339,7 +10339,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10491,7 +10491,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10643,7 +10643,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10794,7 +10794,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10947,7 +10947,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11099,7 +11099,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11251,7 +11251,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11405,7 +11405,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11557,7 +11557,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11709,7 +11709,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11861,7 +11861,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12012,7 +12012,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12164,7 +12164,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12316,7 +12316,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12468,7 +12468,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12620,7 +12620,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12772,7 +12772,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12924,7 +12924,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -13075,7 +13075,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -13227,7 +13227,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -13379,7 +13379,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -13531,7 +13531,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -13682,7 +13682,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -13833,7 +13833,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -13984,7 +13984,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -14135,7 +14135,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -14286,7 +14286,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -14437,7 +14437,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -14588,7 +14588,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -14739,7 +14739,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -14890,7 +14890,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -15041,7 +15041,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -15192,7 +15192,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -15343,7 +15343,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -15494,7 +15494,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -15645,7 +15645,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -15796,7 +15796,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -15947,7 +15947,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -16098,7 +16098,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -16249,7 +16249,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -16400,7 +16400,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -16551,7 +16551,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -16702,7 +16702,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -16853,7 +16853,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -17004,7 +17004,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -17155,7 +17155,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -17306,7 +17306,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -17457,7 +17457,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -17608,7 +17608,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -17759,7 +17759,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -17910,7 +17910,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -18061,7 +18061,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -18212,7 +18212,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -18363,7 +18363,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -18515,7 +18515,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -18666,7 +18666,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -18817,7 +18817,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -18968,7 +18968,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -19119,7 +19119,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -19270,7 +19270,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -19421,7 +19421,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -19572,7 +19572,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -19723,7 +19723,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -19874,7 +19874,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -20025,7 +20025,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -20176,7 +20176,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -20328,7 +20328,7 @@ resources = [
   {path = "modules/arena/res/fjall/granskott.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/fjall/syn.bin"},
   {path = "modules/arena/res/fjall/vader.webp", w = 1024, h = 1024},
-  {path = "modules/arena/res/fjall/granvagg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/fjall/berg-fjall.webp", w = 1024, h = 1024},
 ]
 semantic = "arena-paus"
 fetch = [
