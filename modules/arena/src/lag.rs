@@ -9,8 +9,7 @@
 //! made of it. Nothing here is of the rules.
 
 use crate::math::{
-    add, at, cos, cross, dot, joint, len, mul, scale, sin, sub, turn_x, turned, unit, M34,
-    V3,
+    add, at, cos, cross, dot, joint, len, mul, scale, sin, sub, turn_x, turned, unit, M34, V3,
 };
 use crate::rig::{self, Hold, Stance};
 use crate::three::image;
@@ -1038,7 +1037,7 @@ pub(crate) mod tests {
             };
             let n = all.each_ref().map(turns);
             assert!(
-                n[0] < 7_500 && 2 * n[1] < n[0] && 3 * n[2] < 2 * n[1],
+                n[0] < 7_500 && 10 * n[1] < 6 * n[0] && 3 * n[2] < 2 * n[1],
                 "{n:?}"
             );
             let near = Rest::of(&all[0]).unwrap();

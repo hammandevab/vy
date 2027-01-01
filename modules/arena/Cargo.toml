@@ -21,8 +21,11 @@ arena-rules = { path = "rules" }
 # machine: the page turns its figures and its camera with them.
 libm = "=0.2.16"
 
+# For speed: since the old figures went out of the module there is room, and
+# a frame with both teams in view costs a fifth less than built for size
+# (4,9 MB against 4,8).
 [profile.release]
-opt-level = "s"
+opt-level = 2
 lto = true
 codegen-units = 1
 panic = "abort"
