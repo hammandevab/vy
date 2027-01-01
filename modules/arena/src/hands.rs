@@ -59,6 +59,12 @@ static MADE: [Made; 3] = [
     made(weapons::KNIFE, "Kniv", 11),
 ];
 
+/// The image of weapon `wid`, if it is made for the hands, and what that is
+/// made of.
+pub fn painted(wid: u8) -> Option<[ResourceId; 2]> {
+    MADE.iter().find(|m| m.weapon == wid).map(|m| m.image)
+}
+
 /// What the hands do now.
 pub struct Does {
     /// The weapon in them, or none for what is held in the fist.
@@ -116,6 +122,22 @@ fn elbows(asset: &Asset<'_>, world: &mut [M34], at: &M34, eye: &M34) {
             (i, _) => wrist[i] - long * FORE * z[i],
         });
     }
+}
+
+/// Where in a closed hand what it holds lies: under the palm, and ahead of
+/// the wrist.
+const GRIPPED: [f32; 2] = [0.032, 0.065];
+
+/// What undoes `m`, which turns and moves and no more.
+fn back(m: &M34) -> M34 {
+    let t = [m[3], m[7], m[11]];
+    core::array::from_fn(|i| {
+        let (r, c) = (i / 4, i % 4);
+        match c {
+            3 => -(0..3).map(|k| m[4 * k + r] * t[k]).sum::<f32>(),
+            _ => m[4 * c + r],
+        }
+    })
 }
 
 /// What is drawn of them this frame.
@@ -258,6 +280,63 @@ impl Hands {
             made: k.zip(own.copied()),
             lit: does.lit,
             shirt: dyed(does.shirt),
+        });
+        Ok(())
+    }
+
+    /// Each hand closed round something: the left and the right, where what
+    /// they hold runs through them, the way of the thumb along it, and the
+    /// way the palm faces. For a bike's bar and a pair of poles.
+    pub fn grips(&self, at: &[[V3; 3]; 2], eye: &M34, shirt: [f32; 3]) -> Result<(), VyError> {
+        let Some(arms) = self.body("arms") else {
+            return Ok(());
+        };
+        let asset = arms.asset();
+        let named = |c: &vy_sdk::asset::Clip<'_>| c.name == "Knivhall";
+        let clip = asset.clips.iter().position(named);
+        let mut pose = asset.rest();
+        asset.sample(clip.ok_or(VyError::Resource)?, 0.0, &mut pose);
+        let closed = asset.world(&pose);
+        let mut world = closed.clone();
+        let fist = closed[asset.node("RightHand").ok_or(VyError::Resource)?];
+        for (side, [point, thumb, palm]) in [-1.0f32, 1.0].into_iter().zip(at) {
+            let t = toward(*thumb, [0.0, 1.0, 0.0]);
+            let b = sub([0.0; 3], *palm);
+            let b = toward(sub(b, t.map(|v| v * dot(b, t))), [0.0, 1.0, 0.0]);
+            let k = cross(b, t).map(|v| v * side);
+            let x = t.map(|v| v * -side);
+            // The hand at rest has its back up and its knuckles ahead.
+            let wrist: V3 = core::array::from_fn(|i| point[i] + GRIPPED[0] * b[i] - GRIPPED[1] * k[i]);
+            let hand: M34 = core::array::from_fn(|i| [x, b, k, wrist][i % 4][i / 4]);
+            for (n, node) in asset.nodes.iter().enumerate() {
+                let (mine, part) = match node.name.strip_prefix("Right") {
+                    Some(part) => (side > 0.0, part),
+                    None => match node.name.strip_prefix("Left") {
+                        Some(part) => (side < 0.0, part),
+                        None => continue,
+                    },
+                };
+                // The left hand is the right one mirrored.
+                let Some(like) = asset.node(&format!("Right{part}")).filter(|_| mine) else {
+                    continue;
+                };
+                let mut m = vy_sdk::asset::mul(&back(&fist), &closed[like]);
+                if side < 0.0 {
+                    for i in [1, 2, 3, 4, 8] {
+                        m[i] = -m[i];
+                    }
+                }
+                world[n] = vy_sdk::asset::mul(&hand, &m);
+            }
+        }
+        let here = vy_sdk::asset::IDENTITY;
+        elbows(asset, &mut world, &here, eye);
+        *self.held.borrow_mut() = Some(Held {
+            at: here,
+            world,
+            made: None,
+            lit: false,
+            shirt: dyed(shirt),
         });
         Ok(())
     }

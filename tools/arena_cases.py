@@ -31,8 +31,9 @@ for x, w in HANDS.items():
     FILES.append((f"modules/arena/res/hand/{x}", "image/webp" if w else "application/octet-stream", w, w))
 # The two teams' figures (`modules/arena/src/lag.rs`): the smithy's `lag/gor.py` makes them.
 for x in ("kustjagare", "skogskarl"):
-    for e, w in ((".webp", 1024), ("-yta.webp", 512), (".vyt", 0), ("-mellan.vyt", 0), ("-langt.vyt", 0)):
+    for e, w in ((".webp", 1024), ("-yta.webp", 512), (".vyt", 0), ("-mellan.vyt", 0), ("-langt.vyt", 0), ("-hjalm.vyt", 0)):
         FILES.append((f"modules/arena/res/lag/{x}{e}", "image/webp" if w else "application/octet-stream", w, w))
+FILES += [(f"modules/arena/res/hand/{x}-mellan.vyt", "application/octet-stream", 0, 0) for x in ("pistol", "karbin", "kniv")]
 res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
 lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 

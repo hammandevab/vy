@@ -2449,12 +2449,6 @@ impl Finger {
     }
 }
 
-/// Part `k` of agent `agent` (`part`, `crate::figures`), in metres
-/// about its joint.
-pub fn figure_part(k: usize, agent: usize) -> Model {
-    crate::figures::figure(agent, k)
-}
-
 /// Weapon `id` of the rules, its grip at the origin and its barrel along
 /// +z, in metres ([`crate::arms`]).
 pub fn weapon(id: u8) -> Model {

@@ -15,7 +15,7 @@ use crate::math::{
 use crate::rig::{self, Hold, Stance};
 use crate::three::image;
 use alloc::vec::Vec;
-use arena_rules::faction;
+use arena_rules::{faction, weapons};
 use core::cell::RefCell;
 use vy_sdk::asset::Asset;
 use vy_sdk::figure::Body;
@@ -26,8 +26,23 @@ use vy_sdk::store::{Store, Ware};
 
 /// Body `k`'s file `n`: its image, its map, and its shapes from near to far.
 const fn file(team: usize, n: u16) -> ResourceId {
-    ResourceId(image::TEAMS + 5 * team as u16 + n)
+    ResourceId(image::TEAMS + 6 * team as u16 + n)
 }
+
+/// What shows that one has a helmet, which is bought: the blue's goggles and
+/// ear cups, and a helmet over the red's cap.
+const HELMETS: [&str; 2] = ["blue helmet", "red helmet"];
+
+/// The weapons made for the hands (`crate::hands`), simpler, as they are seen
+/// in another's: which, and its name here.
+const ARMS: [(u8, &str); 3] = [
+    (weapons::PISTOL, "pistol"),
+    (weapons::AUTO_RIFLE, "rifle"),
+    (weapons::KNIFE, "knife"),
+];
+
+/// Past this nobody sees more of a weapon than that it is there.
+const ARMS_SEEN: f32 = 60.0;
 
 /// The shapes, the one for far away first: it is small, and a figure is
 /// drawn with what there is.
@@ -42,6 +57,9 @@ const DEPTH: f32 = 0.016;
 /// From how far off, in metres, the second shape is drawn and the third.
 const NEAR: f32 = 8.0;
 const FAR: f32 = 26.0;
+
+/// The colours of the two teams' sleeves, as light: the player sees their own.
+pub const SLEEVES: [[f32; 3]; 2] = [[0.095, 0.125, 0.150], [0.330, 0.062, 0.036]];
 
 /// What a scarf is multiplied by, its cloth being a pale grey: a team
 /// without a faction wears it pale, and each faction has its own.
@@ -66,6 +84,10 @@ pub struct Who {
     /// Its place among the world's figures, by which those of a team differ
     /// a little.
     pub place: usize,
+    /// Whether it has a helmet.
+    pub helmet: bool,
+    /// What it has in hand, if that is made for the hands (`ARMS`).
+    pub weapon: Option<u8>,
 }
 
 /// The joints that are placed, in the order of [`Rest`].
@@ -486,6 +508,8 @@ struct Stands {
     who: Who,
     shape: usize,
     world: Vec<M34>,
+    /// Which of `ARMS` it holds, and where.
+    weapon: Option<(usize, M34)>,
 }
 
 /// The teams' bodies, and who stands where.
@@ -503,6 +527,14 @@ impl Teams {
             for (team, names) in SHAPES.iter().enumerate() {
                 wares.push(Ware::file(names[k], file(team, n), file(team, 0), ALL));
             }
+        }
+        for (team, name) in HELMETS.into_iter().enumerate() {
+            wares.push(Ware::file(name, file(team, 5), file(team, 0), ALL));
+        }
+        for (k, (wid, name)) in ARMS.into_iter().enumerate() {
+            let shape = ResourceId(image::TEAMS + 12 + k as u16);
+            let painted = crate::hands::painted(wid).map_or(shape, |i| i[0]);
+            wares.push(Ware::file(name, shape, painted, ALL));
         }
         Teams {
             store: RefCell::new(Store::new(&wares)),
@@ -564,13 +596,32 @@ impl Teams {
             return false;
         };
         let world = placed(rest, pose, s);
+        let weapon = ARMS
+            .iter()
+            .position(|(wid, name)| who.weapon == Some(*wid) && self.body(name).is_some())
+            .filter(|_| pose.armed && off < ARMS_SEEN)
+            .map(|k| (k, mul(at, &pose.weapon)));
         self.drawn.borrow_mut().push(Stands {
             at: *at,
             who,
             shape,
             world,
+            weapon,
         });
         true
+    }
+
+    /// Whether weapon `wid` is drawn by the one who was last said to stand.
+    pub fn arms(&self) -> bool {
+        self.drawn.borrow().last().is_some_and(|s| s.weapon.is_some())
+    }
+
+    /// The images of the weapons in their hands.
+    fn armed(&self) -> Vec<[ResourceId; 2]> {
+        let drawn = self.drawn.borrow();
+        let held = |k: usize| drawn.iter().any(|s| s.weapon.is_some_and(|w| w.0 == k));
+        let image = |k: usize| crate::hands::painted(ARMS[k].0);
+        (0..ARMS.len()).filter(|&k| held(k)).filter_map(image).collect()
     }
 
     /// Which teams are in this frame.
@@ -580,8 +631,14 @@ impl Teams {
         (0..2).filter(move |&t| there[t])
     }
 
-    /// How deep their images are: before the first matter.
-    pub fn reliefs(&self, f: &mut Frame) -> Result<(), VyError> {
+    /// How deep their images are, but those of `done`: before the first
+    /// matter.
+    pub fn reliefs(&self, f: &mut Frame, done: &[[ResourceId; 2]]) -> Result<(), VyError> {
+        for [image, map] in self.armed() {
+            if !done.contains(&[image, map]) {
+                f.relief(&Relief { image, depth: 0.006 })?;
+            }
+        }
         self.seen().try_for_each(|t| {
             f.relief(&Relief {
                 image: file(t, 0),
@@ -590,14 +647,22 @@ impl Teams {
         })
     }
 
-    /// What they are made of.
-    pub fn matters(&self) -> Vec<Matter> {
+    /// What they are made of, but those of `done`.
+    pub fn matters(&self, done: &[[ResourceId; 2]]) -> Vec<Matter> {
+        let arms = self.armed();
+        let arms = arms.iter().filter(|i| !done.contains(i));
+        let arms = arms.map(|&[image, map]| Matter {
+            image,
+            map,
+            glow: 1.0,
+        });
+        let arms: Vec<Matter> = arms.collect();
         let one = |t: usize| Matter {
             image: file(t, 0),
             map: file(t, 1),
             glow: 0.0,
         };
-        self.seen().map(one).collect()
+        self.seen().map(one).chain(arms).collect()
     }
 
     /// The figures, bent.
@@ -615,6 +680,15 @@ impl Teams {
                 m.tint = if part == 1 { scarf } else { [worn; 3] };
                 m.gloss = 0.1;
             })?;
+            if let Some(helmet) = self.body(HELMETS[team]).filter(|_| s.who.helmet) {
+                helmet.bends_at(f, &s.at, &s.world, |_, m| m.tint = [worn; 3])?;
+            }
+            if let Some((k, at)) = &s.weapon {
+                if let Some(arm) = self.body(ARMS[*k].1) {
+                    let asset = arm.asset();
+                    arm.bends_at(f, at, &asset.world(&asset.rest()), |_, _| ())?;
+                }
+            }
         }
         Ok(())
     }
@@ -622,8 +696,15 @@ impl Teams {
     /// About what they cost to draw this frame.
     pub fn fuel(&self) -> f32 {
         let drawn = self.drawn.borrow();
-        let one = |s: &Stands| self.body(SHAPES[s.who.team.min(1)][s.shape]);
-        drawn.iter().filter_map(one).map(|b| b.fuel()).sum()
+        let one = |s: &Stands| {
+            let team = s.who.team.min(1);
+            let helmet = s.who.helmet.then_some(HELMETS[team]);
+            let arm = s.weapon.map(|(k, _)| ARMS[k].1);
+            let all = [Some(SHAPES[team][s.shape]), helmet, arm];
+            let cost = |name: &str| self.body(name).map_or(0.0, |b| b.fuel());
+            all.into_iter().flatten().map(cost).sum::<f32>()
+        };
+        drawn.iter().map(one).sum()
     }
 }
 
