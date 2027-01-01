@@ -3325,6 +3325,10 @@ fn team_style(s: &Styles, team: u8) -> StyleId {
 /// as well: most of them cost a third of it.
 const BESIDE: u32 = 1_500_000;
 
+/// What is kept besides in a frame that loads what can wait: one that sees
+/// far, as from the town's tower, takes more than [`skar::taken`] reckons.
+const GENTLY: u32 = 1_500_000;
+
 impl App for Page {
     fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
         let white = Color::rgb(0xFF, 0xFF, 0xFF);
@@ -3473,9 +3477,13 @@ impl App for Page {
             let bikes = self.client.race() && !self.three.bikes_ready();
             if !self.three.ready(map) || !self.three.nades_ready() || bikes {
                 self.three.build(map, !playing)?;
-            } else if self.three.teams.loads(skar::taken(map, drawn))? {
+            } else if self
+                .three
+                .teams
+                .loads(skar::taken(map, drawn) + GENTLY)?
+            {
                 // (What is seen of the two teams' figures near, a little a
-                // frame.)
+                // frame: they are seen in their simpler shapes until then.)
             } else if dressed && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
             } else if dressed && self.three.hold {
