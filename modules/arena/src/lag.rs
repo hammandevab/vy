@@ -58,6 +58,11 @@ const SHAPES: [[&str; 3]; 2] = [
 /// How deep the images are.
 const DEPTH: f32 = 0.016;
 
+/// How much light their clothes give of themselves, those of the team's
+/// colour the most: nothing that is seen in the sun, and enough that the
+/// teams are told apart in the deepest shade.
+const SEEN: f32 = 0.10;
+
 /// How many of the nearest are drawn in their nearest shape: a whole team
 /// close about the eye is more than a frame has room for.
 const MOST_NEAR: usize = 3;
@@ -730,7 +735,7 @@ impl Teams {
         let one = |t: usize| Matter {
             image: file(t, 0),
             map: file(t, 1),
-            glow: 0.0,
+            glow: SEEN,
         };
         self.seen().map(one).chain(arms).collect()
     }
