@@ -238,6 +238,11 @@ impl Built {
         ResourceId(self.first + k)
     }
 
+    /// Whether the place has none of it.
+    pub fn none(&self) -> bool {
+        self.first == 0
+    }
+
     /// Some more of it; true when all of it is there, or there is none.
     pub fn builds(&mut self, portion: usize) -> Result<bool, VyError> {
         if self.first == 0 || self.done {

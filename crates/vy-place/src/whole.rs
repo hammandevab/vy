@@ -216,6 +216,10 @@ impl Place {
             _ => return Ok(true),
         };
         self.step += usize::from(done);
+        // Where nothing is built there is nothing to wait for.
+        if self.step == 9 && self.built.none() {
+            self.step = STEPS;
+        }
         Ok(self.step == STEPS)
     }
 
