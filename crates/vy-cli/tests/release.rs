@@ -385,7 +385,15 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     newest.sort();
     assert_eq!(
         newest,
-        ["arena", "brev", "glantan", "kullen", "lagret", "ljud", "vinterbyn"]
+        [
+            "arena",
+            "brev",
+            "glantan",
+            "kullen",
+            "lagret",
+            "ljud",
+            "vinterbyn"
+        ]
     );
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
