@@ -13,11 +13,11 @@ use vy_sdk::m3::{self, Cut, Glass, Mesh, RawModel, Relief, Sheer, Wind};
 use vy_sdk::math::{cos, sin};
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::sight::Sight;
-use vy_sdk::space::{add, cross, place, scale, unit, TAU, V3};
+use vy_sdk::space::{add, cross, dot, place, scale, sub, unit, TAU, V3};
 
 /// How many files they are, after the place's own: the models, and pictures of
-/// the thicket, of its shoots, of boards, of timber and of a roof. As `BYGGDA`
-/// in `smide/ny_plats.py` has them; one is kept for what comes.
+/// the thicket, of its shoots, of boards, of timber and of a roof, and what is
+/// seen from where. As `BYGGDA` in `smide/ny_plats.py` has them.
 pub const BUILT_FILES: u16 = 7;
 const MODELS: u16 = 0;
 const THICKET: u16 = 1;
@@ -25,6 +25,7 @@ const SHOOTS: u16 = 2;
 const BOARDS: u16 = 3;
 const TIMBER: u16 = 4;
 const ROOF: u16 = 5;
+const SEEN: u16 = 6;
 
 /// Where a layer has its picture.
 #[derive(Clone, Copy, PartialEq)]
@@ -140,6 +141,76 @@ impl<'a> Shoots<'a> {
     }
 }
 
+/// Which parts of the place can be seen, or throw a shadow that can, from each
+/// square of it where someone may stand (`smide/syn.py`): among thickets six
+/// metres high most of it never is. The parts are numbered as the page has
+/// them: the ground's coats, what is built, and what stands.
+#[derive(Default)]
+pub(super) struct Seen {
+    bytes: Vec<u8>,
+    half: [f32; 2],
+    cell: f32,
+    across: [usize; 2],
+    parts: usize,
+}
+
+impl Seen {
+    const HEAD: usize = 32;
+
+    fn read(bytes: Vec<u8>) -> Option<Self> {
+        if bytes.get(..4) != Some(b"SYN1") {
+            return None;
+        }
+        let whole = |k: usize| word(&bytes, 16 + 4 * k) as usize;
+        let (across, parts, sorts) = ([whole(0), whole(1)], whole(2), whole(3));
+        let cells = across[0].checked_mul(across[1])?;
+        let long = Self::HEAD
+            .checked_add(cells.checked_mul(3)?)?
+            .checked_add(parts.div_ceil(8).checked_mul(sorts)?)?;
+        (bytes.len() >= long).then_some(Seen {
+            half: [number(&bytes, 4), number(&bytes, 8)],
+            cell: number(&bytes, 12).max(0.1),
+            across,
+            parts,
+            bytes,
+        })
+    }
+
+    /// The parts to be listed for an eye at `eye`, or `None` for all of them:
+    /// from over the place, and where nobody was reckoned to stand.
+    pub fn from(&self, eye: V3) -> Option<&[u8]> {
+        let [x, z] = [(eye[0], 0), (eye[2], 1)].map(|(at, k)| (at + self.half[k]) / self.cell);
+        if x < 0.0 || z < 0.0 || x as usize >= self.across[0] || z as usize >= self.across[1] {
+            return None;
+        }
+        let (cells, k) = (
+            self.across[0] * self.across[1],
+            z as usize * self.across[0] + x as usize,
+        );
+        let sort = super::half(&self.bytes, Self::HEAD + 2 * k) as usize;
+        let high = 0.05 * f32::from(*self.bytes.get(Self::HEAD + 2 * cells + k)?);
+        if sort == 0xFFFF || eye[1] > high {
+            return None;
+        }
+        let each = self.parts.div_ceil(8);
+        let at = Self::HEAD + 3 * cells + each * sort;
+        self.bytes.get(at..at + each)
+    }
+}
+
+/// Whether part `k` is one of `parts` ([`Seen::from`]).
+pub(super) fn among(parts: Option<&[u8]>, k: usize) -> bool {
+    parts.is_none_or(|b| b.get(k / 8).is_none_or(|v| v & 1 << (k % 8) != 0))
+}
+
+/// Whether a part that throws a shadow is so near the eye that the light about
+/// it is wrong without it, also when it is behind.
+pub(super) fn about(sight: &Sight, mid: V3, r: f32) -> bool {
+    const ABOUT: f32 = 9.0;
+    let d = sub(mid, sight.eye());
+    dot(d, d) < (r + ABOUT) * (r + ABOUT)
+}
+
 /// All of it.
 #[derive(Default)]
 pub(super) struct Built {
@@ -148,6 +219,9 @@ pub(super) struct Built {
     open: Option<(Pack, usize)>,
     opening: Opening,
     coats: Vec<(usize, Form, Ball)>,
+    /// What is seen from where, and how many parts the ground has before these.
+    pub seen: Seen,
+    pub before: usize,
     done: bool,
 }
 
@@ -197,8 +271,14 @@ impl Built {
             *at += 1;
         }
         self.open = None;
+        self.seen = Seen::read(vy_sdk::res::read(self.id(SEEN))?).unwrap_or_default();
         self.done = true;
         Ok(true)
+    }
+
+    /// How many parts there are before what stands.
+    pub fn parts(&self) -> usize {
+        self.before + self.coats.len()
     }
 
     fn image(&self, of: Of, ground: ResourceId, bed: ResourceId) -> Option<ResourceId> {
@@ -218,12 +298,14 @@ impl Built {
         (ground, bed): (ResourceId, ResourceId),
     ) -> Result<f32, VyError> {
         let mut laid = 0.0;
-        for (layer, (id, fuel), (mid, r)) in &self.coats {
+        let parts = self.seen.from(sight.eye());
+        for (k, (layer, (id, fuel), (mid, r))) in self.coats.iter().enumerate() {
             let Some(&(of, tint, gloss, casts)) = LAYERS.get(*layer) else {
                 continue;
             };
-            let seen = sight.sees(*mid, *r) || casts && sight.sees_shadow(*mid, *r);
-            if *layer == SHALLOWS || !seen {
+            let shade = || sight.sees_shadow(*mid, *r) || about(sight, *mid, *r);
+            let seen = sight.sees(*mid, *r) || casts && shade();
+            if *layer == SHALLOWS || !seen || !among(parts, self.before + k) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
@@ -285,8 +367,10 @@ impl Built {
 
     /// The bottom painted over the water: among the glass.
     pub fn glass(&self, f: &mut Frame, sight: &Sight, bed: ResourceId) -> Result<(), VyError> {
-        for (layer, (id, _), (mid, r)) in &self.coats {
-            if *layer != SHALLOWS || !sight.sees(*mid, *r) {
+        let parts = self.seen.from(sight.eye());
+        for (k, (layer, (id, _), (mid, r))) in self.coats.iter().enumerate() {
+            let seen = sight.sees(*mid, *r) && among(parts, self.before + k);
+            if *layer != SHALLOWS || !seen {
                 continue;
             }
             let mut glass = Glass::new(place([0.0; 3], 0.0), 0.85);

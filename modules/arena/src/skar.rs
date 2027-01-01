@@ -16,10 +16,11 @@ use vy_sdk::sight::Sight;
 /// has been dropped in it floats: a hand's depth, in which the rules wade.
 pub const WATER: f32 = 0.08;
 const AFLOAT: f32 = WATER + 0.015;
-/// What a frame costs besides the place, the meshes and their triangles: the
-/// page's own work and what stands on the screen, over what the place itself
-/// reckons with.
-const PAGE: f32 = 500_000.0;
+/// What a frame costs besides the place, the meshes and their triangles, over
+/// what the place itself reckons with: the page's own work and what stands on
+/// the screen; and a million more, kept for the smoke, the shots and the
+/// figures that may come into view in the next frame.
+const PAGE: f32 = 1_500_000.0;
 /// What a mesh costs, and a triangle of it.
 const MESH: f32 = 560.0;
 const TRIANGLE: f32 = 8.0;

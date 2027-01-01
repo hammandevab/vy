@@ -29,7 +29,7 @@ use core::cell::Cell;
 use vy_rules::place::Ground;
 use vy_rules::walk::V2;
 
-use super::built::Built;
+use super::built::{about, among, Built};
 use super::sky::{Light, Sky, SkyImages};
 use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
@@ -144,6 +144,8 @@ pub struct Place {
     things: Vec<Thing>,
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
     streams: Vec<(V3, [[f32; 4]; 4])>,
+    /// How much of [`COARSE`] holds here: less where no crown comes near.
+    close: f32,
     /// What grows, what all that is green may cost, and what the ground did.
     meadow: Meadow,
     built: Built,
@@ -201,7 +203,10 @@ impl Place {
                 true
             }
             8 => self.grows()?,
-            9 => self.built.builds(PORTION)?,
+            9 => {
+                self.built.before = self.coats.len();
+                self.built.builds(PORTION)?
+            }
             _ => return Ok(true),
         };
         self.step += usize::from(done);
@@ -240,6 +245,8 @@ impl Place {
         const EACH: usize = 16;
         let bytes = res::read(self.id(GROUND_FILE))?;
         self.ground = Ground::read(&bytes).ok_or(VyError::Resource)?;
+        let close = number(&bytes, 4 * 11);
+        self.close = if close > 0.0 { close } else { 1.0 };
         // How far on from its own files those of what is built begin, or 0.
         let built = number(&bytes, 4 * 9) as u16;
         if built > 0 {
@@ -380,14 +387,17 @@ impl Place {
 
     /// The sky and the ground: right after the scene.
     pub fn meshes(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
+        vy_sdk::span!("place: ground");
         self.sky.meshes(f, &self.heaven())?;
         let mut laid = 0.0;
-        for (coat, (id, fuel), (mid, r)) in &self.coats {
+        let parts = self.built.seen.from(sight.eye());
+        for (k, (coat, (id, fuel), (mid, r))) in self.coats.iter().enumerate() {
             let Some(&(image, tint, gloss)) = COATS.get(*coat) else {
                 continue;
             };
             let shades = BODIES.contains(coat);
-            if !(sight.sees(*mid, *r) || shades && sight.sees_shadow(*mid, *r)) {
+            let shade = || sight.sees_shadow(*mid, *r) || parts.is_some() && about(sight, *mid, *r);
+            if !(among(parts, k) && (sight.sees(*mid, *r) || shades && shade())) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
@@ -507,8 +517,11 @@ impl Place {
         left.begins(self.dt, REST + self.laid.get() + self.figures);
         let ease = left.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
-        for t in &self.things {
-            if t.hides.is_some_and(|k| self.veil.left(k) < 0.5) {
+        let parts = self.built.seen.from(eye);
+        for (k, t) in self.things.iter().enumerate() {
+            if t.hides.is_some_and(|k| self.veil.left(k) < 0.5)
+                || !among(parts, self.built.parts() + k)
+            {
                 continue;
             }
             let (mid, r) = t.ball;
@@ -533,7 +546,7 @@ impl Place {
                         tint: t.tint,
                     }],
                 };
-                forms.each(off + SOONER * ease, COARSE, &mut |(id, fuel)| {
+                forms.each(off / self.close + SOONER * ease, COARSE, &mut |(id, fuel)| {
                     left.spends(THING + INSTANCE + fuel);
                     f.many(id, &many)
                 })?;
