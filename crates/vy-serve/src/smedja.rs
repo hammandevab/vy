@@ -38,6 +38,9 @@ const MAX_PICTURE: usize = 3 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(1000);
 /// How long the guide is kept before it is fetched again.
 const GUIDE_KEPT: Duration = Duration::from_secs(600);
+/// How long it is before one that did not come is asked for again: until then
+/// nobody waits for a smithy that does not answer.
+const GUIDE_AGAIN: Duration = Duration::from_secs(20);
 
 /// The smithy's key: never written out, not even by `{:?}`.
 #[derive(Clone, PartialEq, Eq)]
@@ -137,8 +140,9 @@ impl Inner {
     }
 }
 
-/// The smithy's guide as it was last fetched, and when.
-type Guide = Option<(Instant, Arc<Value>)>;
+/// When the smithy's guide is to be fetched again, and as it was last, or why
+/// there is none.
+type Guide = Option<(Instant, Result<Arc<Value>, String>)>;
 
 struct Shared {
     url: String,
@@ -256,9 +260,9 @@ impl Smedja {
     pub(crate) fn guide(&self) -> Result<Arc<Value>, String> {
         let s = self.shared.get().ok_or(OFF)?;
         let mut kept = s.guide.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((when, g)) = &*kept {
-            if when.elapsed() < GUIDE_KEPT {
-                return Ok(Arc::clone(g));
+        if let Some((until, g)) = &*kept {
+            if Instant::now() < *until {
+                return g.clone();
             }
         }
         let got = s
@@ -267,14 +271,16 @@ impl Smedja {
                 200 if v["delar"].is_array() && v["recept"].is_array() => Ok(Arc::new(v)),
                 _ => Err(format!("it answered {status}")),
             });
-        match (got, &*kept) {
-            (Ok(g), _) => {
-                *kept = Some((Instant::now(), Arc::clone(&g)));
-                Ok(g)
-            }
-            (Err(_), Some((_, old))) => Ok(Arc::clone(old)),
-            (Err(why), None) => Err(format!("the smithy does not answer: {why}")),
-        }
+        let (after, g) = match (got, kept.take()) {
+            (Ok(g), _) => (GUIDE_KEPT, Ok(g)),
+            (Err(_), Some((_, Ok(old)))) => (GUIDE_AGAIN, Ok(old)),
+            (Err(why), _) => (
+                GUIDE_AGAIN,
+                Err(format!("the smithy does not answer: {why}")),
+            ),
+        };
+        *kept = Some((Instant::now() + after, g.clone()));
+        g
     }
 
     /// Queue `order` for `who` at `now`: the job. One at a time per account,
@@ -383,7 +389,11 @@ fn dispatch(s: &Shared) {
                 inner = s.wake.wait(inner).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let outcome = forge(s, owner, &order);
+        // What the smithy answers is another program's word: if it trips the
+        // site over, this forging has failed, and the next one is begun.
+        let forged = std::panic::AssertUnwindSafe(|| forge(s, owner, &order));
+        let outcome = std::panic::catch_unwind(forged)
+            .unwrap_or_else(|_| Outcome::Failed("the smithy's answer does not hold".into()));
         let mut inner = s.inner();
         if let Some(job) = inner.jobs.get_mut(&id) {
             job.outcome = Some(Arc::new(outcome));
@@ -539,6 +549,23 @@ mod tests {
             j.finished = Some(now);
             j.outcome = Some(Arc::new(Outcome::Failed("prov".into())));
         }
+    }
+
+    /// A smithy that does not answer is asked for its guide once in a while,
+    /// and not by everybody who wants it: nobody else waits.
+    #[test]
+    fn a_silent_smithy_is_not_asked_by_everybody() {
+        let (s, _b) = quiet();
+        let why = s.guide().unwrap_err();
+        assert!(why.contains("does not answer"), "{why}");
+        let begun = Instant::now();
+        assert_eq!(s.guide().unwrap_err(), why);
+        assert!(begun.elapsed() < Duration::from_millis(50));
+        let guide = &s.shared.get().unwrap().guide;
+        // One that has been fetched before is better than none.
+        let old = Arc::new(json!({"delar": [], "recept": []}));
+        *guide.lock().unwrap() = Some((Instant::now(), Ok(Arc::clone(&old))));
+        assert_eq!(s.guide().unwrap(), old);
     }
 
     /// The threat analysis, test 2: one at a time per account, as many an hour
