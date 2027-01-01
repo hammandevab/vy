@@ -9,8 +9,8 @@
 //! made of it. Nothing here is of the rules.
 
 use crate::math::{
-    add, at, cos, cross, dot, joint, len, mul, scale, shift, sin, sub, turn_x, turn_y, turned,
-    unit, M34, V3,
+    add, at, cos, cross, dot, joint, len, mul, scale, shift, sin, sub, turn_x, turned, unit, M34,
+    V3,
 };
 use crate::rig::{self, Hold, Stance};
 use crate::three::image;
@@ -313,7 +313,11 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance) -> Vec<M34> {
         let (a, b) = (rest.long(thigh, shin), rest.long(shin, foot));
         let far = len(sub(ankle, hip));
         let more = (far / (0.997 * (a + b))).max(1.0);
-        let fore = front(rig_thigh);
+        // (In a duck the rig's knees are far apart: here they are more ahead,
+        // over the feet.)
+        let ahead = turned(part(0), [side * 0.45, 0.1, 1.0]);
+        let tucked = if riding { 0.0 } else { s.low * 0.8 };
+        let fore = add(scale(front(rig_thigh), 1.0 - tucked), scale(ahead, tucked));
         let knee = joint(hip, ankle, a * more, b * more, fore);
         let made = [0.0, 0.0, 1.0];
         let was = ways(sub(rest.at[shin], rest.at[thigh]), made);
@@ -623,8 +627,213 @@ impl Teams {
     }
 }
 
-/// The weapon's and the figure's frame for a picture of one alone.
-#[allow(dead_code)]
-pub fn turned_to(yaw: f32, at: V3) -> M34 {
-    mul(&shift(at), &turn_y(yaw))
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::math::len;
+    use std::format;
+    use std::string::String;
+
+    /// The shapes as they are in the repository, `team`'s from near to far.
+    fn bytes(team: usize) -> [&'static [u8]; 3] {
+        [
+            [
+                &include_bytes!("../res/lag/kustjagare.vyt")[..],
+                include_bytes!("../res/lag/kustjagare-mellan.vyt"),
+                include_bytes!("../res/lag/kustjagare-langt.vyt"),
+            ],
+            [
+                &include_bytes!("../res/lag/skogskarl.vyt")[..],
+                include_bytes!("../res/lag/skogskarl-mellan.vyt"),
+                include_bytes!("../res/lag/skogskarl-langt.vyt"),
+            ],
+        ][team]
+    }
+
+    fn stance() -> Stance {
+        Stance {
+            speed: 0.0,
+            heading: 0.0,
+            stride: 0.0,
+            low: 0.0,
+            air: 0.0,
+            rise: 0.0,
+            landed: 10_000.0,
+            pitch: 0.0,
+            hold: Hold::Long,
+            fired: 10_000.0,
+            hurt: 10_000.0,
+            reloading: false,
+            out: -1.0,
+            t: 0.3,
+            sprint: 0.0,
+            slide: 0.0,
+        }
+    }
+
+    /// What a figure does in a round, one moment of each, and its name.
+    pub(crate) fn moments() -> Vec<(String, Stance)> {
+        let s = stance();
+        let mut all: Vec<(String, Stance)> = Vec::new();
+        for (name, hold) in [
+            ("long", Hold::Long),
+            ("short", Hold::Short),
+            ("blade", Hold::Blade),
+        ] {
+            let s = Stance { hold, ..s };
+            all.push((format!("stand {name}"), s));
+            all.push((format!("duck {name}"), Stance { low: 1.0, ..s }));
+            all.push((format!("up {name}"), Stance { pitch: 1.0, ..s }));
+            all.push((format!("down {name}"), Stance { pitch: -1.0, ..s }));
+            all.push((
+                format!("load {name}"),
+                Stance {
+                    reloading: hold != Hold::Blade,
+                    ..s
+                },
+            ));
+        }
+        for k in 0..8 {
+            let stride = k as f32 * core::f32::consts::TAU / 8.0;
+            all.push((
+                format!("walk {k}"),
+                Stance {
+                    speed: 2.0,
+                    stride,
+                    ..s
+                },
+            ));
+            all.push((
+                format!("run {k}"),
+                Stance {
+                    speed: 4.6,
+                    stride,
+                    ..s
+                },
+            ));
+        }
+        for k in 0..4 {
+            let stride = k as f32 * core::f32::consts::TAU / 4.0;
+            let run = Stance {
+                speed: 4.6,
+                stride,
+                ..s
+            };
+            all.push((
+                format!("side {k}"),
+                Stance {
+                    heading: 1.57,
+                    ..run
+                },
+            ));
+            all.push((
+                format!("back {k}"),
+                Stance {
+                    heading: 3.14,
+                    ..run
+                },
+            ));
+            let crept = Stance {
+                speed: 1.6,
+                low: 1.0,
+                ..run
+            };
+            all.push((format!("creep {k}"), crept));
+            let fast = Stance {
+                speed: 6.2,
+                sprint: 1.0,
+                ..run
+            };
+            all.push((format!("sprint {k}"), fast));
+        }
+        all.push((
+            "rise".into(),
+            Stance {
+                air: 1.0,
+                rise: 4.0,
+                speed: 3.0,
+                ..s
+            },
+        ));
+        all.push((
+            "drop".into(),
+            Stance {
+                air: 1.0,
+                rise: -4.0,
+                speed: 3.0,
+                ..s
+            },
+        ));
+        all.push(("land".into(), Stance { landed: 20.0, ..s }));
+        all.push((
+            "slide".into(),
+            Stance {
+                slide: 1.0,
+                speed: 5.0,
+                ..s
+            },
+        ));
+        all.push(("shot".into(), Stance { fired: 10.0, ..s }));
+        all.push(("hurt".into(), Stance { hurt: 10.0, ..s }));
+        for out in [100.0, 250.0, 420.0, 1_000.0] {
+            all.push((format!("out {out}"), Stance { out, ..s }));
+        }
+        all.push((
+            "bike".into(),
+            Stance {
+                hold: Hold::Bike,
+                speed: 6.0,
+                ..s
+            },
+        ));
+        all.push((
+            "skis".into(),
+            Stance {
+                hold: Hold::Skis,
+                speed: 6.0,
+                ..s
+            },
+        ));
+        all
+    }
+
+    /// Writes every moment's body as it is drawn, for a look at them and a
+    /// measure of their outlines: `LAG_OUT` names the folder.
+    #[test]
+    #[ignore = "writes files, for the eye"]
+    fn write_the_moments() {
+        let Ok(out) = std::env::var("LAG_OUT") else {
+            return;
+        };
+        for team in 0..2 {
+            let asset = Asset::parse(bytes(team)[0]).unwrap();
+            let rest = Rest::of(&asset).unwrap();
+            let mut b: Vec<u8> = Vec::new();
+            let all = moments();
+            b.extend((all.len() as u32).to_le_bytes());
+            for (name, s) in &all {
+                let pose = rig::pose(s);
+                let world = placed(&rest, &pose, s);
+                b.extend((name.len() as u32).to_le_bytes());
+                b.extend(name.as_bytes());
+                b.extend((world.len() as u32).to_le_bytes());
+                for m in world.iter().chain([&pose.weapon]) {
+                    m.iter().for_each(|v| b.extend(v.to_le_bytes()));
+                }
+                // The old body in the same pose, its corners in threes.
+                let mut old: Vec<V3> = Vec::new();
+                for (p, m) in &pose.parts {
+                    let shape = crate::figures::figure(team * 3, *p);
+                    for i in &shape.indices {
+                        let v = shape.positions[*i as usize];
+                        old.push(at(m, v));
+                    }
+                }
+                b.extend((old.len() as u32).to_le_bytes());
+                old.iter().flatten().for_each(|v| b.extend(v.to_le_bytes()));
+            }
+            std::fs::write(format!("{out}/lage-{team}.bin"), b).unwrap();
+        }
+        assert!(len([0.0, 1.0, 0.0]) > 0.0);
+    }
 }
