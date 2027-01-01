@@ -15,11 +15,11 @@
       "address": "vy://aruvana-production.up.railway.app/aruvana"
     },
     {
-      "name": "Vinterbyn",
-      "line": "En by vid en frusen sjö, sent en vinternatt. Norrsken över taken, ljus i fönstren. Gå in i stugan och värm dig.",
-      "image": "vinterbyn",
-      "browser": "https://www.vyber.se/webb/vinterbyn",
-      "address": "vy://www.vyber.se/vinterbyn"
+      "name": "Protagonial",
+      "line": "Skräck, fem mot fem i samma hus. En i varje lag jagas i sin egen skräckfilm, och de andra fyra är monstren. Plötsliga ljud och blinkande ljus.",
+      "image": "protagonial",
+      "browser": "https://protagonial-production.up.railway.app/webb/protagonial",
+      "address": "vy://protagonial-production.up.railway.app/protagonial"
     },
     {
       "name": "Arena",
@@ -29,18 +29,18 @@
       "address": "vy://www.vyber.se/arena"
     },
     {
+      "name": "Vinterbyn",
+      "line": "En by vid en frusen sjö, sent en vinternatt. Norrsken över taken, ljus i fönstren. Gå in i stugan och värm dig.",
+      "image": "vinterbyn",
+      "browser": "https://www.vyber.se/webb/vinterbyn",
+      "address": "vy://www.vyber.se/vinterbyn"
+    },
+    {
       "name": "Kullen",
       "line": "Fyren på toppen har slocknat, och den vaktas. Ta dig upp över en ö i kvällsljus, ensam eller med tre vänner.",
       "image": "kullen",
       "browser": "https://www.vyber.se/webb/kullen",
       "address": "vy://www.vyber.se/kullen"
-    },
-    {
-      "name": "Gläntan",
-      "line": "En skogsglänta i morgondimma, med en bäck och en hjort som lyssnar när du kommer. Gå stilla.",
-      "image": "glantan",
-      "browser": "https://www.vyber.se/webb/glantan",
-      "address": "vy://www.vyber.se/glantan"
     }
   ],
   "pages": [
