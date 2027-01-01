@@ -1118,9 +1118,9 @@ radion), vars ljudlistor står i `conformance/sound/ljud-hus.txt`.
 ## Gläntan (`glantan`)
 
 En skogsglänta med en bäck, strax efter soluppgången, att gå omkring i med Kullens vandrare. Sidan är en fil på 440 rader: gubben, ögat bakom
-honom och tangenterna. Själva platsen är inte skriven i den, utan gjord av ett recept på en sida (`recept/glantan.toml` i vy2) och ritad av
+honom och tangenterna. Själva platsen är inte skriven i den, utan gjord av ett recept på en sida (`recept/glantan.toml` i smedjan) och ritad av
 `crates/vy-place`: `Place::new`, `builds`, `ground` att gå på, `frames`, `meshes`, `matters`, `many` och `waters`. Kopiera den för en egen plats;
-handboken heter `docs/PLATS.md` i vy2.
+handboken heter `docs/PLATS.md` i smedjan.
 
 Skogen är 165 träd och 317 stenar. När de som syns blir för dyra ritas de enklare på håll, så att en bildruta kostar högst omkring 5,4
 miljoner (`vy_sdk::thrift`). Fallet: `glantan-1280x800@1`.

@@ -921,6 +921,44 @@ resource_metadata=…`. Svarar den 404 är steg 2 inte på.
 6. `vy://www.vyber.se/publicera` visar assistenten under **Assistenter**, och tar bort den.
 
 
+## Smedjan: figurer och platser ur ett recept
+
+Den som bygger genom en assistent har ingen dator med filer och ingen bildtjänst, så en egen figur har
+varit det som saknats. **Smedjan** ger den: assistenten skriver ett recept, en text på en sida, och får
+en figur med kläder, ansikte och rörelser, eller en plats med mark, träd, gräs, vatten och ljus,
+färdig i sidans utkast. Assistenten ser aldrig filerna och aldrig koden som gör dem.
+
+```text
+assistenten  --recept-->  vy-serve  --recept, nyckel-->  smedjan (privat nät)
+assistenten  <--bild, utkastets id--  vy-serve  <--filer, bild--  smedjan
+assistenten  --from: utkastet-->  vy_build  -->  vy-bygg
+```
+
+| Verktyg | Gör | Bara läser |
+| --- | --- | --- |
+| `vy_recipe_guide` | hur ett recept skrivs: början med listan, handboken för figurer, den för platser, och hur en sida använder det smidda (`crates/vy-serve/src/mcp/smedja.md`); `recipe` ger ett färdigt recept att ändra | ja |
+| `vy_smith` | smider receptet. `sketch: true` ger bara en bild i lera, på sekunder. Annars läggs filerna i ett utkast: en ny sida (`page`) eller en man har (`from`). Är receptet fel: raden, och vad man kan skriva i stället | nej |
+
+**Utkastet** är ett jobb som ingen har byggt: `vy_build` börjar från det, `vy_preview` läser dess källkod,
+och `vy_publish` vägrar det. I det ligger filerna under `res/`, deras rader i `manifest.json`, `src/forged.rs`
+som säger vad varje nummer är, och `res/forged.json` som gör att nästa sak kan läggas till. En ny sida
+börjar som `crates/vy-place/examples/stage`: figurerna går omkring på platsen, den första styrs, och de
+andra vänder sig och hälsar när den kommer.
+
+**Gränserna:** ett recept åt gången per konto, 20 i timmen och 100 om dygnet, räknade för sig och med
+proven medräknade; högst åtta väntar; högst 32 KiB; högst fyra utkast per konto, i en halvtimme. Smedjan
+gör en sak åt gången, och samma recept en gång till svaras ur dess lager.
+
+**Vad det tar**, mätt den 1 januari 2027 på en delad maskin med två kärnor: ett prov av en figur 15 till 40
+sekunder, av en plats 2; en figur 3,5 till 4,5 minuter, en liten plats 1 till 2,5; högst 450 MB minne. En figur
+väger 1,7 till 2 MB och en liten plats omkring 4, av de 8 som en sida får ha.
+
+**Det är av** tills sajten har både `VY_SMEDJA_URL` (`http://<värd>:<port>` på det privata nätet) och
+`VY_SMEDJA_KEY` (minst 32 tecken, samma som tjänsten har), och byggen är på. Då finns verktygen inte i
+listan. Byggtjänstens sandlåda har `vy-place` med, och en sida som nämner den får den som beroende.
+
+Hotanalysen: `docs/reviews/hotanalys-smedjan.md`.
+
 ## Öppna frågor
 
 1. Egen domän för användares sidor i stället för `sidor.vyber.se` (avsnittet om origin).

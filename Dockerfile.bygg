@@ -23,12 +23,12 @@ ENV CARGO_NET_RETRY=10 CARGO_BUILD_JOBS=4
 # Railway ger den som byggargument.
 ARG RAILWAY_GIT_COMMIT_SHA=
 RUN VY_BUILD_COMMIT="$RAILWAY_GIT_COMMIT_SHA" cargo build --release --locked -p vy-bygg
-# SDK:t som byggen ser det: arbetsytans Cargo.toml, vy-abi, vy-rules och vy-sdk, inget annat. Ingen av
+# SDK:t som byggen ser det: arbetsytans Cargo.toml, vy-abi, vy-rules, vy-sdk och platserna (vy-place), inget annat. Ingen av
 # dem har byggskript, proc-makron eller andra beroenden (vy-bygg:s test
 # `the_image_has_the_sdk_alone_and_no_secret`).
 RUN mkdir -p /opt/vy/sdk/crates \
     && cp Cargo.toml /opt/vy/sdk/ \
-    && cp -r crates/vy-abi crates/vy-rules crates/vy-sdk /opt/vy/sdk/crates/ \
+    && cp -r crates/vy-abi crates/vy-place crates/vy-rules crates/vy-sdk /opt/vy/sdk/crates/ \
     && rm -rf /opt/vy/sdk/crates/vy-sdk/tests
 
 FROM rust:1.97-slim-bookworm
@@ -46,10 +46,13 @@ COPY --from=build /opt/vy/sdk /opt/vy/sdk
 RUN set -eu; \
     t=$(mktemp -d); \
     VY_BYGG_SDK=/opt/vy/sdk vy-bygg hello "$t/page"; \
-    cd "$t/page"; \
-    CARGO_HOME="$t/home" CARGO_TARGET_DIR="$t/target" \
-      cargo build --release --offline --frozen --target wasm32-unknown-unknown; \
-    test -s "$t/target/wasm32-unknown-unknown/release/page.wasm"; \
+    VY_BYGG_SDK=/opt/vy/sdk vy-bygg hello "$t/place" place; \
+    for d in page place; do \
+      cd "$t/$d"; \
+      CARGO_HOME="$t/home" CARGO_TARGET_DIR="$t/target-$d" \
+        cargo build --release --offline --frozen --target wasm32-unknown-unknown; \
+      test -s "$t/target-$d/wasm32-unknown-unknown/release/page.wasm"; \
+    done; \
     cd /; rm -rf "$t"; \
     mkdir -m 0755 /work
 ENV VY_BYGG_SDK=/opt/vy/sdk VY_BYGG_WORK=/work VY_BYGG_UID=61000 PORT=8080 RUSTUP_TOOLCHAIN=1.97.0

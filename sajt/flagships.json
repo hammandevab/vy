@@ -15,5 +15,5 @@
       "address": "vy://aruvana-production.up.railway.app/aruvana"
     }
   ],
-  "pages": ["brev"]
+  "pages": ["kullen", "glantan", "brev"]
 }
