@@ -6,10 +6,14 @@
 # (Windows först, M3). `bench` körs informativt (SPEC-12.2.3 blir grind med tal från
 # referensmaskinen).
 name: ci
+# Det som bara rör första sidans lista och bilder (`sajt/`) prövas av sajt.yml på några
+# minuter i stället (ägaren 1 januari 2027).
 on:
   push:
     branches: [main]
+    paths-ignore: ['sajt/**']
   pull_request:
+    paths-ignore: ['sajt/**']
 
 env:
   CARGO_TERM_COLOR: always

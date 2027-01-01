@@ -42,6 +42,7 @@ use people::People;
 use rules::{hill, Ask, Game, What, SEATS, SWORD as ARMS};
 use sounds::Sounds;
 use vy_place::sky::SkyImages;
+use vy_place::{Around, Foot, Heard};
 use vy_sdk::acts::{key, trigger, Act, Acts, Kept};
 use vy_sdk::aim::{Aim, Mark};
 use vy_sdk::beat;
@@ -132,6 +133,8 @@ pub(crate) const HERO_WEAVE: ResourceId = ResourceId(53);
 pub(crate) const GUARD_WEAVE: ResourceId = ResourceId(54);
 /// The hero in a simpler form, for the others who play when they are far away.
 pub(crate) const HERO_FAR: ResourceId = ResourceId(55);
+/// What is heard on the hill (`kullens` in the smithy's `platsljud.py`): two files.
+pub(crate) const HEARD: ResourceId = ResourceId(56);
 
 /// The bodies, and which places need them. This game has one place.
 static WARES: [Ware; 7] = [
@@ -224,6 +227,10 @@ pub(crate) struct Page {
     world: World,
     people: Option<People>,
     sounds: Sounds,
+    /// What is heard of the hill itself, and the feet that came down in this
+    /// frame.
+    heard: Heard,
+    feet: Vec<Foot>,
     whole: bool,
     fx: Fx,
     cam: Follow,
@@ -399,10 +406,10 @@ impl Page {
         people.pose(&rules, me, dt)?;
         vy_sdk::span!("sparks and steps");
         self.fx.frame(&rules, people, self.now);
-        for foot in people.fell() {
-            self.sounds
-                .step(foot.at, if foot.who == me { 0.5 } else { 0.35 });
-        }
+        self.feet.extend(people.fell().iter().map(|foot| Foot {
+            at: foot.at,
+            hard: if foot.who == me { 0.6 } else { 0.4 },
+        }));
         Ok(())
     }
 
@@ -688,6 +695,8 @@ impl App for Page {
             world: World::default(),
             people: None,
             sounds: Sounds::new(),
+            heard: Heard::new(HEARD),
+            feet: Vec::new(),
             whole: false,
             fx: Fx::default(),
             cam: Follow::new(0.0),
@@ -758,6 +767,15 @@ impl App for Page {
         let rules = self.table.world();
         let burns = if rules.lit > 0 { 0.9 } else { 0.0 };
         self.sounds.frame((self.eye.at, way), burns);
+        // The sea, the wind and the birds, and steps that sound of what is
+        // under them.
+        let around = Around {
+            roof: false,
+            wind: 0.8,
+        };
+        let (desk, feet) = (&mut self.sounds.desk, core::mem::take(&mut self.feet));
+        self.heard
+            .plays(desk, now_ms(), (self.eye.at, way), around, &feet);
         self.picture(f, dt)?;
         vy_sdk::span!("on the screen");
         self.sounds.send();

@@ -258,6 +258,11 @@ impl Place {
         self.ground.open(p) && self.weather.ceiling(who).is_none_or(|y| p[1] < y - 0.25)
     }
 
+    /// How high the ceiling is over who is at `p`, in a house.
+    pub fn ceiling(&self, p: V3) -> Option<f32> {
+        self.weather.ceiling(p)
+    }
+
     /// The light it lies in, for the scene and the look.
     pub fn light(&self) -> &Light {
         self.sky.light()
