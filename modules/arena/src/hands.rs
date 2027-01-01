@@ -341,6 +341,37 @@ mod tests {
         Asset::parse(FILES[0].1).expect("the arms")
     }
 
+    /// The files lie in the page's list where the code says, after every
+    /// other: the list is made by `tools/arena_cases.py`.
+    #[test]
+    fn the_files_are_where_the_code_says() {
+        let list = include_str!("../../../conformance/manifests/arena.json");
+        let paths: Vec<_> = list
+            .split("\"path\": \"")
+            .skip(1)
+            .filter_map(|l| l.split('"').next())
+            .collect();
+        let is = |id: ResourceId, name: &str| {
+            let path = paths[usize::from(id.0) - 1];
+            assert!(
+                path.ends_with(&format!("/hand/{name}")),
+                "{} is {path}",
+                id.0
+            );
+        };
+        is(ARMS, "hander.vyt");
+        is(GLOVES[0], "hander.webp");
+        is(GLOVES[1], "hander-yta.webp");
+        is(SLEEVES[0], "hander-tyg.webp");
+        is(SLEEVES[1], "hander-tyg-yta.webp");
+        for m in &MADE {
+            let name = m.name.to_ascii_lowercase();
+            is(m.shape, &format!("{name}.vyt"));
+            is(m.image[0], &format!("{name}.webp"));
+            is(m.image[1], &format!("{name}-yta.webp"));
+        }
+    }
+
     /// A weapon is drawn in the arms' pose: it has the same joints.
     #[test]
     fn the_weapons_have_the_joints_of_the_arms() {
