@@ -1081,10 +1081,12 @@ impl Three {
         }
     }
 
-    /// Whether every model is built, the map `first`'s first.
+    /// Whether every model is built, but those of other maps than `only`.
     #[cfg(test)]
-    pub fn all_built(&self, first: usize) -> bool {
-        jobs(first).all(|j| self.done(j))
+    pub fn all_built(&self, only: usize) -> bool {
+        jobs(only)
+            .filter(|j| j.map().is_none_or(|k| k == only))
+            .all(|j| self.done(j))
     }
 
     /// A point light this frame at `at`, of `color`, reaching `reach`
@@ -1155,6 +1157,7 @@ impl Three {
         // and what bends after them.
         self.hands.reliefs(f)?;
         let held = self.hands.images();
+        self.teams.settle();
         self.teams.reliefs(f, &held)?;
         let mut own = self.hands.matters();
         own.extend(self.teams.matters(&held));
@@ -1198,12 +1201,6 @@ impl Three {
         let all = Shares::of(eye, scale);
         [all.smoke, all.puffs, all.blasts]
     }
-
-    /// How many models there are to build.
-    pub fn total() -> usize {
-        jobs(0).count()
-    }
-
     fn slot(&mut self, job: Job) -> &mut Up {
         match job {
             Job::Floor(k) => &mut self.floors[k],
@@ -1374,6 +1371,12 @@ impl Three {
 
     pub fn nades_ready(&self) -> bool {
         self.nades.iter().all(|u| u.done()) && self.flame.done() && self.scorch.done()
+    }
+
+    /// How much of what the map `k` is drawn with is uploaded, of 1.
+    pub fn share(&self, k: usize) -> f32 {
+        let needs = || jobs(k).take(OWN_JOBS + SHARED_JOBS);
+        needs().filter(|j| self.done(*j)).count() as f32 / needs().count().max(1) as f32
     }
 
     /// Whether everything the map `k` is drawn with is uploaded.

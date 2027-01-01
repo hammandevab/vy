@@ -9,7 +9,7 @@
 //! made of it. Nothing here is of the rules.
 
 use crate::math::{
-    add, at, cos, cross, dot, joint, len, mul, scale, shift, sin, sub, turn_x, turned, unit, M34,
+    add, at, cos, cross, dot, joint, len, mul, scale, sin, sub, turn_x, turned, unit, M34,
     V3,
 };
 use crate::rig::{self, Hold, Stance};
@@ -18,7 +18,7 @@ use alloc::vec::Vec;
 use arena_rules::{faction, weapons};
 use core::cell::RefCell;
 use vy_sdk::asset::Asset;
-use vy_sdk::figure::Body;
+use vy_sdk::figure::{Body, Things};
 use vy_sdk::load::ALL;
 use vy_sdk::m3::{Matter, Relief};
 use vy_sdk::prelude::*;
@@ -26,12 +26,16 @@ use vy_sdk::store::{Store, Ware};
 
 /// Body `k`'s file `n`: its image, its map, and its shapes from near to far.
 const fn file(team: usize, n: u16) -> ResourceId {
-    ResourceId(image::TEAMS + 6 * team as u16 + n)
+    ResourceId(image::TEAMS + 7 * team as u16 + n)
 }
 
 /// What shows that one has a helmet, which is bought: the blue's goggles and
 /// ear cups, and a helmet over the red's cap.
 const HELMETS: [&str; 2] = ["blue helmet", "red helmet"];
+
+/// Their scarves: one stiff thing each, as a helmet is and a weapon, about
+/// the joint it goes with, so that all of a kind are drawn at once.
+const SCARVES: [&str; 2] = ["blue scarf", "red scarf"];
 
 /// The weapons made for the hands (`crate::hands`), simpler, as they are seen
 /// in another's: which, and its name here.
@@ -53,6 +57,10 @@ const SHAPES: [[&str; 3]; 2] = [
 
 /// How deep the images are.
 const DEPTH: f32 = 0.016;
+
+/// How many of the nearest are drawn in their nearest shape: a whole team
+/// close about the eye is more than a frame has room for.
+const MOST_NEAR: usize = 3;
 
 /// From how far off, in metres, the second shape is drawn and the third.
 const NEAR: f32 = 8.0;
@@ -212,6 +220,22 @@ fn between(a: &M34, b: &M34, k: f32) -> M34 {
     })
 }
 
+/// `m` with its origin moved to `p`, as it has it: what goes on from there.
+fn from(m: &M34, p: V3) -> M34 {
+    let mut out = *m;
+    [out[3], out[7], out[11]] = at(m, p);
+    out
+}
+
+/// `m` moved by `d`.
+fn moved(m: &M34, d: V3) -> M34 {
+    let mut out = *m;
+    for k in 0..3 {
+        out[4 * k + 3] += d[k];
+    }
+    out
+}
+
 /// How a hand is made: the way the back of it looks, the way from the wrist
 /// to the knuckles, and the way of the thumb, the right hand's; and where in
 /// it what it holds lies, along those.
@@ -277,9 +301,9 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance, weapon: u8) -> Vec<M34> {
     // What takes the body as it was made to where it is, joint by joint.
     let mut go = [vy_sdk::asset::IDENTITY; COUNT];
     // The rig's hips, waist and neck as it stands.
-    let hips = mul(part(0), &shift([0.0, -0.95, 0.0]));
-    let chest = mul(part(1), &shift([0.0, -1.09, 0.0]));
-    let head = mul(part(2), &shift([0.0, -1.55, 0.0]));
+    let hips = from(part(0), [0.0, -0.95, 0.0]);
+    let chest = from(part(1), [0.0, -1.09, 0.0]);
+    let head = from(part(2), [0.0, -1.55, 0.0]);
     go[HIPS] = hips;
     go[WAIST] = between(&hips, &chest, 0.45);
     go[WAIST + 1] = between(&hips, &chest, 0.85);
@@ -322,16 +346,11 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance, weapon: u8) -> Vec<M34> {
         ankle[1] += up + rest.at[foot][1] - rig::ANKLE;
         let mut rolled = mul(&boot, &turn_x(roll));
         (rolled[3], rolled[7], rolled[11]) = (ankle[0], ankle[1], ankle[2]);
-        go[foot] = mul(&rolled, &shift(scale(rest.at[foot], -1.0)));
+        go[foot] = from(&rolled, scale(rest.at[foot], -1.0));
         // The toes stay on the ground while the heel rises.
-        let bend = mul(
-            &shift(rest.at[toes]),
-            &mul(
-                &turn_x(-0.85 * roll.max(0.0)),
-                &shift(scale(rest.at[toes], -1.0)),
-            ),
-        );
-        go[toes] = mul(&go[foot], &bend);
+        let bend = turn_x(-0.85 * roll.max(0.0));
+        let toe = from(&go[foot], rest.at[toes]);
+        go[toes] = from(&mul(&toe, &bend), scale(rest.at[toes], -1.0));
         // The leg between, as long as it is.
         let hip = at(&hips, rest.at[thigh]);
         let (a, b) = (rest.long(thigh, shin), rest.long(shin, foot));
@@ -386,7 +405,7 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance, weapon: u8) -> Vec<M34> {
                 };
                 let (m, _) = hand(&on, side, rest.at[wrist]);
                 let p = at(&m, rest.at[wrist]);
-                (mul(&shift(sub(end, p)), &m), end)
+                (moved(&m, sub(end, p)), end)
             }
         };
         // The shoulder goes a little after the hand.
@@ -400,7 +419,7 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance, weapon: u8) -> Vec<M34> {
         // (Not down: an arm that hangs does not pull its shoulder with it.)
         let give = sub(give, scale(down, dot(give, down).min(0.0)));
         let root = add(base, give);
-        go[shoulder] = mul(&shift(scale(give, 0.5)), &chest);
+        go[shoulder] = moved(&chest, scale(give, 0.5));
         let (a, b) = (rest.long(arm, elbow), rest.long(elbow, wrist));
         let far = len(sub(end, root));
         let more = (far / (0.995 * (a + b))).max(1.0);
@@ -426,10 +445,7 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance, weapon: u8) -> Vec<M34> {
         );
         go[wrist] = there;
     }
-    rest.under
-        .iter()
-        .map(|&(k, p)| mul(&go[k], &shift(p)))
-        .collect()
+    rest.under.iter().map(|&(k, p)| from(&go[k], p)).collect()
 }
 
 /// What the hand on `side` holds in the rig's `pose`, if it holds anything.
@@ -518,12 +534,22 @@ fn holds(pose: &rig::Pose, s: &Stance, weapon: u8, side: f32) -> Option<On> {
     }
 }
 
+/// Those of a team differ a little, as washed cloth does.
+fn worn(who: &Who) -> f32 {
+    0.92 + 0.045 * (who.place / 2 % 5) as f32
+}
+
 /// A figure drawn this frame.
 struct Stands {
     at: M34,
     who: Who,
+    /// How far off it is seen, and the shape that is drawn of it.
+    off: f32,
     shape: usize,
     world: Vec<M34>,
+    /// Where its neck is and its head, in the world.
+    neck: M34,
+    head: M34,
     /// Which of `ARMS` it holds, and where.
     weapon: Option<(usize, M34)>,
 }
@@ -546,9 +572,10 @@ impl Teams {
         }
         for (team, name) in HELMETS.into_iter().enumerate() {
             wares.push(Ware::file(name, file(team, 5), file(team, 0), ALL));
+            wares.push(Ware::file(SCARVES[team], file(team, 6), file(team, 0), ALL));
         }
         for (k, (wid, name)) in ARMS.into_iter().enumerate() {
-            let shape = ResourceId(image::TEAMS + 12 + k as u16);
+            let shape = ResourceId(image::TEAMS + 14 + k as u16);
             let painted = crate::hands::painted(wid).map_or(shape, |i| i[0]);
             wares.push(Ware::file(name, shape, painted, ALL));
         }
@@ -589,25 +616,10 @@ impl Teams {
     /// Someone stands at `at` in the rig's `pose`, doing what `s` says, and
     /// is seen as from `off` metres; whether there is a body to draw.
     pub fn stand(&self, at: &M34, pose: &rig::Pose, s: &Stance, who: Who, off: f32) -> bool {
-        let want = if off < NEAR {
-            2
-        } else if off < FAR {
-            1
-        } else {
-            0
-        };
-        let names = &SHAPES[who.team.min(1)];
-        // What there is, the simpler first.
-        let Some(shape) = (0..=want)
-            .rev()
-            .chain(want + 1..3)
-            .find(|&k| self.body(names[k]).is_some())
-        else {
-            return false;
-        };
         let mut rest = self.rest.borrow_mut();
         if rest.is_none() {
-            *rest = self.body(names[shape]).and_then(|b| Rest::of(b.asset()));
+            let any = self.body(SHAPES[who.team.min(1)][0]);
+            *rest = any.and_then(|b| Rest::of(b.asset()));
         }
         let Some(rest) = &*rest else {
             return false;
@@ -615,17 +627,41 @@ impl Teams {
         let world = placed(rest, pose, s, who.weapon);
         let weapon = ARMS
             .iter()
-            .position(|(wid, name)| who.made && who.weapon == *wid && self.body(name).is_some())
-            .filter(|_| pose.armed && off < ARMS_SEEN)
+            .position(|(wid, _)| who.made && who.weapon == *wid)
+            .filter(|&k| pose.armed && off < ARMS_SEEN && self.body(ARMS[k].1).is_some())
             .map(|k| (k, mul(at, &pose.weapon)));
         self.drawn.borrow_mut().push(Stands {
             at: *at,
             who,
-            shape,
+            off,
+            shape: 0,
+            neck: mul(at, &world[rest.node[NECK]]),
+            head: mul(at, &world[rest.node[HEAD]]),
             world,
             weapon,
         });
         true
+    }
+
+    /// Everyone stands: which shape each is drawn in, the nearest in the
+    /// nearest, of those that are there.
+    pub fn settle(&self) {
+        let there = SHAPES.map(|names| names.map(|n| self.body(n).is_some()));
+        let mut drawn = self.drawn.borrow_mut();
+        let mut near: Vec<f32> = drawn.iter().map(|s| s.off).collect();
+        near.sort_by(f32::total_cmp);
+        let last = near.get(MOST_NEAR).copied().unwrap_or(f32::MAX);
+        for s in drawn.iter_mut() {
+            let want = match s.off {
+                o if o < NEAR && o < last => 2,
+                o if o < FAR => 1,
+                _ => 0,
+            };
+            let there = &there[s.who.team.min(1)];
+            // (The simpler first, where the one that is wanted is not there.)
+            let any = (0..=want).rev().chain(want + 1..3).find(|&k| there[k]);
+            s.shape = any.unwrap_or(0);
+        }
     }
 
     /// Whether weapon `wid` is drawn by the one who was last said to stand.
@@ -691,46 +727,72 @@ impl Teams {
         self.seen().map(one).chain(arms).collect()
     }
 
-    /// The figures, bent.
+    /// The figures, bent, and then what is stiff about them: every scarf of a
+    /// team at once, every helmet, and every weapon of a kind.
     pub fn bends(&self, f: &mut Frame) -> Result<(), VyError> {
-        for s in self.drawn.borrow().iter() {
-            let team = s.who.team.min(1);
-            let Some(body) = self.body(SHAPES[team][s.shape]) else {
-                continue;
-            };
-            let body = body.painted(&[file(team, 0), file(team, 0)]);
-            // Those of a team differ a little, as washed cloth does.
-            let worn = 0.92 + 0.045 * (s.who.place / 2 % 5) as f32;
-            let scarf = scarf(s.who.faction);
-            body.bends_at(f, &s.at, &s.world, |part, m| {
-                m.tint = if part == 1 { scarf } else { [worn; 3] };
-                m.gloss = 0.1;
-            })?;
-            if let Some(helmet) = self.body(HELMETS[team]).filter(|_| s.who.helmet) {
-                helmet.bends_at(f, &s.at, &s.world, |_, m| m.tint = [worn; 3])?;
-            }
-            if let Some((k, at)) = &s.weapon {
-                if let Some(arm) = self.body(ARMS[*k].1) {
-                    let asset = arm.asset();
-                    arm.bends_at(f, at, &asset.world(&asset.rest()), |_, _| ())?;
+        let drawn = self.drawn.borrow();
+        for (team, names) in SHAPES.iter().enumerate() {
+            for (shape, name) in names.iter().enumerate() {
+                let mut mine = drawn
+                    .iter()
+                    .filter(|s| (s.who.team.min(1), s.shape) == (team, shape))
+                    .peekable();
+                if mine.peek().is_none() {
+                    continue;
                 }
+                let Some(body) = self.body(name) else {
+                    continue;
+                };
+                for s in mine {
+                    body.bends_at(f, &s.at, &s.world, |_, m| {
+                        m.tint = [worn(&s.who); 3];
+                        m.gloss = 0.1;
+                    })?;
+                }
+            }
+        }
+        for (name, all) in self.stiff(&drawn) {
+            if let Some(body) = self.body(name) {
+                Things::of(body, all).draw(f)?;
             }
         }
         Ok(())
     }
 
+    /// What is stiff about those who stand: each kind's name, and where each
+    /// of it is with its tint.
+    fn stiff(&self, drawn: &[Stands]) -> Vec<(&'static str, Vec<(M34, V3)>)> {
+        let mut out: Vec<(&'static str, Vec<(M34, V3)>)> = Vec::new();
+        let mut put = |name, m: &M34, tint| match out.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, all)) => all.push((*m, tint)),
+            None => out.push((name, [(*m, tint)].into())),
+        };
+        for s in drawn {
+            let team = s.who.team.min(1);
+            put(SCARVES[team], &s.neck, scarf(s.who.faction));
+            if s.who.helmet {
+                put(HELMETS[team], &s.head, [worn(&s.who); 3]);
+            }
+            if let Some((k, at)) = &s.weapon {
+                put(ARMS[*k].1, at, [1.0; 3]);
+            }
+        }
+        out
+    }
+
     /// About what they cost to draw this frame.
     pub fn fuel(&self) -> f32 {
         let drawn = self.drawn.borrow();
-        let one = |s: &Stands| {
-            let team = s.who.team.min(1);
-            let helmet = s.who.helmet.then_some(HELMETS[team]);
-            let arm = s.weapon.map(|(k, _)| ARMS[k].1);
-            let all = [Some(SHAPES[team][s.shape]), helmet, arm];
-            let cost = |name: &str| self.body(name).map_or(0.0, |b| b.fuel());
-            all.into_iter().flatten().map(cost).sum::<f32>()
-        };
-        drawn.iter().map(one).sum()
+        let cost = |name: &str| self.body(name).map_or(0.0, |b| b.fuel());
+        let bodies = drawn
+            .iter()
+            .map(|s| cost(SHAPES[s.who.team.min(1)][s.shape]));
+        let stiff = self.stiff(&drawn);
+        bodies.sum::<f32>()
+            + stiff
+                .iter()
+                .map(|(name, all)| cost(name) * all.len() as f32)
+                .sum::<f32>()
     }
 }
 
@@ -1012,6 +1074,7 @@ pub(crate) mod tests {
                 "-mellan.vyt",
                 "-langt.vyt",
                 "-hjalm.vyt",
+                "-halsduk.vyt",
             ]
             .iter()
             .enumerate()
@@ -1021,7 +1084,7 @@ pub(crate) mod tests {
         }
         for (k, name) in ["pistol", "karbin", "kniv"].iter().enumerate() {
             named(
-                ResourceId(image::TEAMS + 12 + k as u16),
+                ResourceId(image::TEAMS + 14 + k as u16),
                 &format!("hand/{name}-mellan.vyt"),
             );
         }
@@ -1039,9 +1102,9 @@ pub(crate) mod tests {
         .into_iter()
         .enumerate()
         {
+            // (Its corners are about the joint of the head.)
             let asset = Asset::parse(bytes).unwrap();
-            let head = Rest::of(&asset).unwrap().at[HEAD];
-            let eyes = head[1] + 0.116;
+            let eyes = 0.116;
             for part in &asset.parts {
                 let n = u32::from_le_bytes(part.model[..4].try_into().unwrap()) as usize;
                 let f = |at: usize| f32::from_le_bytes(part.model[at..at + 4].try_into().unwrap());
@@ -1049,7 +1112,7 @@ pub(crate) mod tests {
                     let p: V3 = core::array::from_fn(|k| f(8 + 36 * i + 4 * k));
                     // Between the outer corners of the eyes, over the mouth:
                     // the strap under the chin is no rim.
-                    let before = p[2] > 0.085 && p[0].abs() < 0.05 && p[1] > head[1] + 0.06;
+                    let before = p[2] > 0.085 && p[0].abs() < 0.05 && p[1] > 0.06;
                     assert!(
                         !before || p[1] > eyes,
                         "team {team}: {p:?}, the eyes at {eyes}"

@@ -1129,5 +1129,6 @@ fn review_0089_the_music_is_made_nine_frames_later() {
     // (509 since Arena 20: seven more sounds, fourteen takes; 537 since
     // Arena 22: five more, twelve takes; 562 since Arena 23 and the ears
     // ringing: five more, nine takes.)
-    assert!((465..=600).contains(&frames), "{frames} frames");
+    // (638 since Arena 37: what lies behind the menu is made before them.)
+    assert!((465..=680).contains(&frames), "{frames} frames");
 }
