@@ -98,6 +98,7 @@ mod mcp;
 mod registret;
 mod rooms;
 mod sidor;
+mod smedja;
 mod webb;
 pub use brev::BREV_PREFIX;
 pub use bygg::{
@@ -128,6 +129,7 @@ pub use sidor::{
     UPLOADS_PER_HOUR as SIDOR_UPLOADS_PER_HOUR, UPLOAD_HEAD as SIDOR_UPLOAD_HEAD,
     UPLOAD_PREFIX as SIDOR_UPLOAD_PREFIX, VERSION as SIDOR_VERSION,
 };
+pub use smedja::SmedjaKey;
 pub use webb::{
     fit as webb_fit, fit_here as webb_fit_here, own_origin, Fit, CSP_WEBB, WEBB_DIR, WEBB_FILES,
     WEBB_PREFIX,
@@ -186,6 +188,12 @@ pub struct Config {
     /// on the site under `/_vy/bygg/` (`docs/bygg/README.md`, steg 2). Off
     /// without it: 404 there.
     pub bygg_url: Option<String>,
+    /// The smithy (`http://<host>[:<port>]` on a private network) and its
+    /// key: with them, and with builds, an assistant forges figures and
+    /// places from recipes (`docs/bygg/README.md`, smedjan). `vy-serve`
+    /// takes them from `VY_SMEDJA_URL` and `VY_SMEDJA_KEY`; without both
+    /// there is none, and its tools are not listed.
+    pub smedja: Option<(String, SmedjaKey)>,
     /// The key of the web issuer, for a site that is an ID service: with
     /// it the site pairs browsers from VyberWeb and gives them web
     /// certificates (docs/webb/W4.md, step C; SPEC-7.2.7). `vy-serve`
@@ -285,6 +293,7 @@ impl Config {
             sidor_owners: Vec::new(),
             sidor_max_bytes: None,
             bygg_url: None,
+            smedja: None,
             webb_issuer_key: None,
             id_trust: None,
             id_fleeting: false,
@@ -542,6 +551,8 @@ pub struct Site {
     sidor: sidor::Sidor,
     /// Builds on the site, when it has a build service and users' pages.
     bygg: bygg::Bygg,
+    /// The smithy, when the site has one.
+    smedja: smedja::Smedja,
     /// The connector for assistants, when the site builds users' pages.
     mcp: mcp::Mcp,
 }
@@ -640,6 +651,7 @@ impl Site {
             viewer,
             sidor: sidor::Sidor::new(),
             bygg: bygg::Bygg::new(),
+            smedja: smedja::Smedja::new(),
             mcp: mcp::Mcp::new(),
         };
         site.scan(&config.dir.clone(), "")?;
@@ -725,6 +737,16 @@ impl Site {
             ));
         }
         self.bygg.open(url).map_err(Error::Io)
+    }
+
+    /// Let assistants forge figures and places with the smithy at `url` and
+    /// its `key` (`docs/bygg/README.md`, smedjan). Refused for a site
+    /// without builds: what is forged is put in a draft, to build from.
+    pub fn open_smedja(&self, url: &str, key: SmedjaKey) -> Result<(), Error> {
+        let Some(drafts) = self.bygg.drafts() else {
+            return Err(Error::Io("the smithy needs builds (VY_BYGG_URL)".into()));
+        };
+        self.smedja.open(url, key, drafts).map_err(Error::Io)
     }
 
     /// Answer `/_vy/bygg/<rest>` (`bygg.rs`): `authorization` is the
@@ -2010,6 +2032,16 @@ pub fn start(config: Config, log: bool) -> Result<Handle, Error> {
             }
             Ok(()) => {}
             Err(e) => eprintln!("bygg: NO builds on the site: {e}"),
+        }
+        // Neither the address nor the key is said.
+        if let Some((url, key)) = &config.smedja {
+            match site.open_smedja(url, key.clone()) {
+                Ok(()) if log => {
+                    eprintln!("smedja: assistants forge figures and places from recipes")
+                }
+                Ok(()) => {}
+                Err(e) => eprintln!("smedja: NO smithy: {e}"),
+            }
         }
         // The connector for assistants is on with builds (steg 3).
         if site.bygg.on() {

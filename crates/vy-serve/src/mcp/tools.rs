@@ -10,17 +10,22 @@
 //! | `vy_publish` | publishes a built job as a page of the account | no |
 //! | `vy_pages` | the account's host and pages | yes |
 //! | `vy_unpublish` | removes a page | no |
+//! | `vy_recipe_guide` | how a recipe for a figure or a place is written ([`crate::smedja`]) | yes |
+//! | `vy_smith` | forges a recipe, and puts it in a draft to build from | no |
+//!
+//! The last two are there only when the site has a smithy.
 //!
 //! An answer is at most [`MAX_RESULT_CHARS`] of text, claude.ai's limit for
 //! one, and a build's picture besides as an image.
 
 use crate::sidor::{SigningKind, Who};
+use crate::smedja::{Forged, Order, Outcome, Stage};
 use crate::Site;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use vy_bygg::template::today;
-use vy_bygg::wire::Request;
+use vy_bygg::wire::{Preview, Request};
 
 /// The handbook, as `vy-dev handbook` makes it.
 const HANDBOOK: &str = include_str!("../../../../docs/BYGGHANDBOK.md");
@@ -33,6 +38,24 @@ pub const WAIT_S: u64 = 200;
 
 /// What the connector tells an assistant when it connects.
 pub const INSTRUCTIONS: &str = "vyber.se builds and publishes Vy pages: WebAssembly modules written in Rust against vy-sdk, which draw themselves through a small host API, with no HTML, CSS or JavaScript, and open in an ordinary browser and in the VyberWeb client. Begin with vy_handbook (part 0 lists the parts; read parts 1 and 2 before you write code). vy_new_page gives a new page's files, or with game a whole small 3D game to change: a hill, a figure that runs, leaps, rolls, parries and strikes, and guards who warn before they do. Change the files, then vy_build them; after the first build send only the files you change, with from set to the job before: the answer has the compiler's errors, the ABI check, the frame budget and a picture of the page. Look at the picture, and fix what is wrong, before you vy_publish the job: the answer has the address to give the person, and anybody can open it. vy_pages lists the account's pages, and vy_unpublish removes one. For a game with rooms for several players, or one larger than 8 MB, the person needs a repository and a host of their own: https://github.com/hammandevab/vy/tree/main/mall-spel is the same game as a project, and its CLAUDE.md says how. Figures of one's own can come from an image service the person has, such as Higgsfield, but they need a computer with files, as Claude Code has: handbook part 13 says how, and vy-dev import --moves gives them every movement the game's hero has. In a chat alone the game has the template's two figures and what is made in code. You work on the account's own pages only, and nothing else of the person's.";
+
+/// The same, for a site with a smithy: of figures it says this instead.
+const SMITHY: &str = "Figures and places of one's own are forged on the site, from a recipe in words: read vy_recipe_guide (part 0, and then the part for what you are making), write the recipe, look at it with vy_smith and sketch: true, and then forge it: the answer has a draft with all the files in, and vy_build builds from it a page where the figure walks about in the place.";
+
+/// [`INSTRUCTIONS`], and with a `smithy` what it can do.
+pub fn instructions(smithy: bool) -> String {
+    let (a, b) = ("Figures of one's own can", " You work on");
+    match (INSTRUCTIONS.find(a), INSTRUCTIONS.rfind(b)) {
+        (Some(from), Some(to)) if smithy && from < to => {
+            format!("{}{SMITHY}{}", &INSTRUCTIONS[..from], &INSTRUCTIONS[to..])
+        }
+        _ => INSTRUCTIONS.into(),
+    }
+}
+
+/// How a page uses what was forged: the last part of the recipe guide, which
+/// is about Vy and not about recipes.
+const FORGED_PAGE: &str = include_str!("smedja.md");
 
 /// The handbook in parts: part 0 is what comes before the first part (how
 /// to use it, how to work, and the list of the parts), and part `n` is
@@ -60,13 +83,58 @@ pub fn handbook_parts() -> Vec<(String, &'static str)> {
 fn schema_preview() -> Value {
     json!({
         "size": {"type": "string", "pattern": "^[0-9]+x[0-9]+$", "description": "the picture's logical size, <width>x<height>, 16x16 to 1920x1200; 800x600 when not given"},
-        "frames": {"type": "integer", "minimum": 1, "maximum": 120, "description": "frames run before the picture is taken; 30 when not given"},
+        "frames": {"type": "integer", "minimum": 1, "maximum": Preview::MAX_FRAMES, "description": "frames run before the picture is taken; 30 when not given"},
         "grant": {"type": "array", "items": {"type": "string"}, "maxItems": 8, "description": "capabilities granted while it is drawn, by name; [\"ime\"] when not given"},
     })
 }
 
-/// The tools, in the order they are listed.
-pub fn list() -> Value {
+/// The tools, in the order they are listed: with a `smithy`, its two last.
+pub fn list(smithy: bool) -> Value {
+    let mut all = own();
+    if let (true, Some(all), Value::Array(two)) = (smithy, all.as_array_mut(), smiths()) {
+        all.extend(two);
+    }
+    all
+}
+
+/// The smithy's tools.
+fn smiths() -> Value {
+    json!([
+        {
+            "name": "vy_recipe_guide",
+            "title": "Read how a recipe is written",
+            "description": "How to write a recipe for a figure (a person with a face, clothes, something in the hand and movements, or a deer) or a place (ground, water, a path, trees, stones, light), which vy_smith forges: no image service and no 3D program is needed. Part 0 (the default) says how to go about it and lists the parts and the finished recipes; the other parts are the handbook for figures, the one for places, and how a page uses what was forged. recipe gives the text of a finished recipe, to change into yours. Read part 0 and the part for what you are making before you write one.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "part": {"type": "integer", "minimum": 0, "description": "the part, 0 for the beginning and the lists"},
+                    "recipe": {"type": "string", "maxLength": 40, "description": "the name of a finished recipe, instead of a part"},
+                },
+                "additionalProperties": false,
+            },
+            "annotations": {"title": "Read how a recipe is written", "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "vy_smith",
+            "title": "Forge a figure or a place from a recipe",
+            "description": "Forge the recipe: a figure with its pictures, shape and movements, or a place with ground, trees, grass, water and light. With sketch: true only a picture of it in clay comes back, in seconds: do that until it is what it should be. Without it the thing is forged whole, which takes minutes, and put in a page's draft: the answer has the draft's id, to give vy_build as from, and a picture. from adds it to a page you have (a figure to a place's draft, or a figure forged again in its own stead); without from a new page is begun, where the figure walks about in the place. Where the recipe is wrong the answer says which line, and what to write instead. Waits at most 200 s; for one that is not done, call again with only forging. One at a time per account, 20 an hour, sketches counted.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recipe": {"type": "string", "maxLength": crate::smedja::MAX_RECIPE, "description": "the whole recipe, as vy_recipe_guide says it is written"},
+                    "sketch": {"type": "boolean", "description": "a picture only, in seconds, and no files"},
+                    "from": {"type": "string", "pattern": "^([0-9a-f]{32}|game:[a-z][a-z0-9_-]{0,63})$", "description": "the page to put it in: a draft of vy_smith or a job of vy_build of the last half hour, or game:<name>"},
+                    "page": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$", "description": "without from: the new page's name"},
+                    "forging": {"type": "string", "pattern": "^[0-9a-f]{32}$", "description": "alone: a forging that was not done in time, to wait for again"},
+                },
+                "additionalProperties": false,
+            },
+            "annotations": {"title": "Forge a figure or a place from a recipe", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false},
+        },
+    ])
+}
+
+fn own() -> Value {
     let preview = schema_preview();
     json!([
         {
@@ -269,6 +337,62 @@ fn said(text: &str, error: bool) -> Value {
 
 fn failed(text: &str) -> Value {
     said(text, true)
+}
+
+/// `result` with the PNG `png` after its text.
+fn pictured(mut result: Value, png: &[u8]) -> Value {
+    if let Some(content) = result["content"].as_array_mut() {
+        content.push(json!({
+            "type": "image",
+            "data": vy_bygg::wire::base64(png),
+            "mimeType": "image/png",
+        }));
+    }
+    result
+}
+
+/// What `vy_smith` says of what was forged.
+fn forged_text(f: &Forged) -> String {
+    let kind = if f.figure { "figure" } else { "place" };
+    let mut out = String::new();
+    match &f.draft {
+        None => out.push_str(&format!(
+            "sketch of the {kind} {}, in {:.0} s: the picture below, in clay. Look at it. Change the recipe until it is right, and then forge it without sketch.\n",
+            f.name, f.seconds
+        )),
+        Some(d) => {
+            let mb = |b: usize| b as f64 / 1_048_576.0;
+            out.push_str(&format!(
+                "draft: {}\nThe {kind} {} is forged, in {:.0} s, and is in the draft: {:.1} MB, and the page's files under res/ are {:.1} of at most 8 MB.\n",
+                d.job, f.name, f.seconds, mb(d.bytes.0), mb(d.bytes.1)
+            ));
+            out.push_str(&format!(
+                "Next: vy_build with from: \"{}\", files: {{}} and preview: {{\"size\": \"960x600\", \"frames\": 120}} builds the page as it is, or vy_smith with the same from puts one more thing in it. The draft is kept for half an hour. Its sources are read with vy_preview, job: the draft and read: [\"src/lib.rs\", \"src/forged.rs\"]; vy_smith writes src/forged.rs itself, so change nothing there. How a page uses it: the last part of vy_recipe_guide. Keep the recipe's text: it is what the thing can be made again from.\n",
+                d.job
+            ));
+            for (path, a, b) in &d.moved {
+                out.push_str(&format!(
+                    "{path} was ResourceId({a}) and is ResourceId({b}) now: change it where the page names it.\n"
+                ));
+            }
+        }
+    }
+    if !f.moves.is_empty() {
+        out.push_str("Its movements, with seconds and metres a round:");
+        for (name, long, way) in &f.moves {
+            out.push_str(&format!(" {name} {long:.2} s"));
+            if *way > 0.0 {
+                out.push_str(&format!(" {way:.2} m"));
+            }
+            out.push(',');
+        }
+        out.pop();
+        out.push('\n');
+    }
+    for n in &f.notes {
+        out.push_str(&format!("Note: {n}\n"));
+    }
+    out
 }
 
 /// The text of a refusal of the site's.
@@ -483,8 +607,167 @@ impl Site {
                     failed(&format!("not removed ({}): {}", r.status, reply_text(&r)))
                 }
             }
+            "vy_recipe_guide" if self.smedja.on() => {
+                self.recipe_guide(args.get("part"), args.get("recipe"))
+            }
+            "vy_smith" if self.smedja.on() => self.smith(who, args, now),
             _ => return None,
         })
+    }
+
+    /// `vy_recipe_guide`: a part of the smithy's guide, or a finished recipe.
+    fn recipe_guide(&self, part: Option<&Value>, recipe: Option<&Value>) -> Value {
+        let guide = match self.smedja.guide() {
+            Ok(g) => g,
+            Err(why) => return failed(&why),
+        };
+        let text = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+        let none = Vec::new();
+        let recipes = guide["recept"].as_array().unwrap_or(&none);
+        if let Some(name) = recipe.filter(|r| !r.is_null()) {
+            let found = recipes.iter().find(|r| r["namn"] == *name);
+            return match found {
+                Some(r) => said(&text(r, "text"), false),
+                None => {
+                    let names: Vec<String> = recipes.iter().map(|r| text(r, "namn")).collect();
+                    failed(&format!("the finished recipes are {}", names.join(", ")))
+                }
+            };
+        }
+        let mut parts: Vec<(String, String)> = guide["delar"]
+            .as_array()
+            .unwrap_or(&none)
+            .iter()
+            .map(|d| (text(d, "titel"), text(d, "text")))
+            .collect();
+        let title = FORGED_PAGE.lines().next().unwrap_or_default();
+        parts.push((title.trim_start_matches("# ").into(), FORGED_PAGE.into()));
+        let last = parts.len() - 1;
+        let k = match part {
+            None | Some(Value::Null) => 0,
+            Some(v) => match v.as_u64() {
+                Some(n) if n as usize <= last => n as usize,
+                _ => return failed(&format!("part is a number, 0 to {last}")),
+            },
+        };
+        let mut out = parts[k].1.trim().to_string();
+        if k == 0 {
+            out.push_str(&format!("\n\n---\nvy_recipe_guide, part 1 to {last}:\n"));
+            for (k, (title, t)) in parts.iter().enumerate().skip(1) {
+                out.push_str(&format!(
+                    "- {k}: {title} ({} characters)\n",
+                    t.chars().count()
+                ));
+            }
+            out.push_str("\nThe finished recipes (vy_recipe_guide with recipe):\n");
+            for r in recipes {
+                let (name, about) = (text(r, "namn"), text(r, "om"));
+                out.push_str(&format!("- {name} ({}): {about}\n", text(r, "slag")));
+            }
+        }
+        said(&out, false)
+    }
+
+    /// `vy_smith`: a recipe queued and waited for, or one waited for again.
+    fn smith(&self, who: &Who, args: &Value, now: u64) -> Value {
+        let given = |k: &str| args.get(k).filter(|v| !v.is_null());
+        if let Some(f) = given("forging") {
+            let alone = ["recipe", "sketch", "from", "page"];
+            return match f.as_str() {
+                Some(id) if alone.iter().all(|k| given(k).is_none()) => self.forging(who, id, now),
+                Some(_) => failed("forging comes alone: it waits for one that is begun"),
+                None => failed("forging is the id vy_smith gave"),
+            };
+        }
+        let Some(recipe) = given("recipe").and_then(Value::as_str) else {
+            return failed("recipe is needed: its whole text (vy_recipe_guide says how)");
+        };
+        let sketch = match given("sketch") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return failed("sketch is true or false"),
+        };
+        let text = |k: &str| match given(k) {
+            None => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.as_str())),
+            Some(_) => Err(failed(&format!("{k} is text"))),
+        };
+        let (from, page) = match (text("from"), text("page")) {
+            (Ok(f), Ok(p)) => (f, p),
+            (Err(no), _) | (_, Err(no)) => return no,
+        };
+        if from.is_some() && page.is_some() {
+            return failed("page names a new page: with from there is one already");
+        }
+        let page = match page.unwrap_or("plats") {
+            p if is_name(p) => p,
+            _ => return failed("page is a-z, 0-9, - and _, at most 64, starting with a letter"),
+        };
+        // A sketch goes into no page: what it is from is not looked for.
+        let page = match (sketch, from) {
+            (true, _) => None,
+            (false, None) => {
+                let files = super::forged::stage(page, &today());
+                match Request::over(files, &serde_json::Map::new(), None) {
+                    Ok(r) => Some(Arc::new(r)),
+                    Err(why) => return failed(&why),
+                }
+            }
+            (false, from) => match self.base(who, from, now) {
+                Ok(Base::Job(r)) => Some(r),
+                Ok(other) => match Request::over(other.files(), &serde_json::Map::new(), None) {
+                    Ok(r) => Some(Arc::new(r)),
+                    Err(why) => return failed(&why),
+                },
+                Err(why) => return failed(&why),
+            },
+        };
+        let recipe = recipe.to_string();
+        match self.smedja.order(who, Order { recipe, page }, now) {
+            Ok(id) => self.forging(who, &id, now),
+            Err(why) => failed(&format!("not forged: {why}")),
+        }
+    }
+
+    /// Wait for the forging `id` of `who`, at most [`WAIT_S`], and say what
+    /// came of it.
+    fn forging(&self, who: &Who, id: &str, now: u64) -> Value {
+        let wait = Duration::from_secs(WAIT_S);
+        let stage = match self.smedja.wait(who, id, wait, now) {
+            Ok(s) => s,
+            Err(why) => return failed(&why),
+        };
+        let again = format!("Not done after {WAIT_S} s: call vy_smith with only forging, \"{id}\", to wait for it again. A whole figure takes about five minutes.");
+        let done = match stage {
+            Stage::Waiting(k) => {
+                return said(
+                    &format!("forging: {id}\nstate: waiting ({k} before it)\n{again}"),
+                    false,
+                )
+            }
+            Stage::Forging => {
+                return said(&format!("forging: {id}\nstate: forging\n{again}"), false)
+            }
+            Stage::Done(o) => o,
+        };
+        match &*done {
+            Outcome::Failed(why) => failed(&format!("not forged: {why}")),
+            Outcome::Refused(faults) => {
+                let mut out = String::from("The recipe does not hold:\n");
+                for (line, what, instead) in faults {
+                    match line {
+                        Some(n) => out.push_str(&format!("- line {n}: {what}\n")),
+                        None => out.push_str(&format!("- {what}\n")),
+                    }
+                    if !instead.is_empty() {
+                        out.push_str(&format!("  instead: {instead}\n"));
+                    }
+                }
+                out.push_str("Change it and call vy_smith again.");
+                failed(&out)
+            }
+            Outcome::Forged(f) => pictured(said(&forged_text(f), false), &f.picture),
+        }
     }
 
     /// What a build begins from: a job of the account's own, or
@@ -553,6 +836,12 @@ impl Site {
             Ok(l) => l,
             Err(no) => return failed(&reply_text(&no)),
         };
+        if look.state == "draft" {
+            return said(
+                &format!("job: {job}\nstate: draft\nNobody has built it: vy_build with from: \"{job}\" does, and vy_preview with read gives the text of its sources."),
+                false,
+            );
+        }
         let Some(b) = look.built.filter(|_| done) else {
             return said(
                 &format!(
@@ -617,17 +906,11 @@ impl Site {
             )),
             None => out.push_str("\nNo picture: the page could not be drawn.\n"),
         }
-        let mut result = said(&out, !b.ok);
-        if let Some(png) = &b.preview {
-            if let Some(content) = result["content"].as_array_mut() {
-                content.push(json!({
-                    "type": "image",
-                    "data": vy_bygg::wire::base64(png),
-                    "mimeType": "image/png",
-                }));
-            }
+        let result = said(&out, !b.ok);
+        match &b.preview {
+            Some(png) => pictured(result, png),
+            None => result,
         }
-        result
     }
 }
 
@@ -660,13 +943,16 @@ mod tests {
     /// the plan gives it: the ones that change nothing say so.
     #[test]
     fn the_tools_and_their_hints() {
-        let tools = list();
-        let names: Vec<&str> = tools
+        let tools = list(true);
+        let mut names: Vec<&str> = tools
             .as_array()
             .unwrap()
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
+        // The smithy's come last, and only with a smithy.
+        assert_eq!(names.split_off(7), ["vy_recipe_guide", "vy_smith"]);
+        assert_eq!(list(false).as_array().unwrap().len(), 7);
         assert_eq!(
             names,
             [
@@ -683,10 +969,14 @@ mod tests {
             assert_eq!(t["inputSchema"]["type"], "object");
             let read_only = matches!(
                 t["name"].as_str().unwrap(),
-                "vy_handbook" | "vy_new_page" | "vy_preview" | "vy_pages"
+                "vy_handbook" | "vy_new_page" | "vy_preview" | "vy_pages" | "vy_recipe_guide"
             );
             assert_eq!(t["annotations"]["readOnlyHint"], read_only, "{}", t["name"]);
         }
         assert!(INSTRUCTIONS.len() < 2000);
+        assert_eq!(instructions(false), INSTRUCTIONS);
+        let with = instructions(true);
+        assert!(with.len() < 2000 && with.contains("vy_smith") && !with.contains("Higgsfield"));
+        assert!(with.ends_with("nothing else of the person's."));
     }
 }

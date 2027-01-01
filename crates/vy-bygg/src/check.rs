@@ -10,6 +10,7 @@
 
 use std::path::Path;
 use std::process::ExitCode;
+use vy_bygg::wire::MAX_PREVIEW_BYTES;
 use vy_manifest::{Draft, SigningKey};
 
 /// A key everyone may know: the package made here is a check and is never
@@ -128,7 +129,7 @@ pub fn main(args: &[String]) -> ExitCode {
     };
     // 3. The picture, as `vy-cli render`, when the module holds the ABI.
     if verdict["abi_ok"] == true {
-        let drawn = (|| -> Result<(), String> {
+        let drawn = (|| -> Result<Vec<String>, String> {
             let (capabilities, identity, messaging) = vy_cli::grants(&grant)
                 .map_err(|n| format!("--grant: unknown capability {n:?} (SPEC-8.2.1)"))?;
             let resources = draft
@@ -151,14 +152,127 @@ pub fn main(args: &[String]) -> ExitCode {
                 resources,
                 dump_semantic: None,
             };
-            vy_cli::render_to_files(module_path, &Path::new(out).join("preview.png"), &settings)
-                .map(|_| ())
-                .map_err(|e| format!("{e:#}"))
+            let path = Path::new(out).join("preview.png");
+            let drawn = vy_cli::render_to_files(module_path, &path, &settings)
+                .map_err(|e| format!("{e:#}"))?;
+            let costs: Vec<u64> = drawn.frame_stats.iter().map(|f| f.fuel).collect();
+            let mut said: Vec<String> = costs_said(&costs).into_iter().collect();
+            let mut image = drawn.image;
+            let whole = (image.width, image.height);
+            // Grass and leaves hardly pack: a picture that is too large to
+            // send is sent in fewer colours, and if that is not enough
+            // smaller, and not left out.
+            let mut coarse = false;
+            loop {
+                let long = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
+                if long <= MAX_PREVIEW_BYTES as u64 {
+                    break;
+                }
+                if coarse {
+                    let by = (0.9 * MAX_PREVIEW_BYTES as f64 / long as f64).sqrt();
+                    let small = |v: u32| ((f64::from(v) * by) as u32).max(1);
+                    let (w, h) = (small(image.width), small(image.height));
+                    let was = (image.width as usize, image.height as usize);
+                    image.data = smaller(&image.data, was, (w as usize, h as usize));
+                    (image.width, image.height) = (w, h);
+                } else {
+                    image
+                        .data
+                        .iter_mut()
+                        .for_each(|v| *v = (*v & !3) | (*v >> 6));
+                    coarse = true;
+                }
+                let png = image.encode_png().map_err(|e| e.to_string())?;
+                std::fs::write(&path, png).map_err(|e| e.to_string())?;
+            }
+            if (image.width, image.height) != whole {
+                said.push(format!(
+                    "picture: too large to send whole, and shown at {}x{}",
+                    image.width, image.height
+                ));
+            }
+            Ok(said)
         })();
-        if let Err(e) = drawn {
-            frames_said.push_str(&format!("\npicture: {e}"));
+        for line in drawn.unwrap_or_else(|e| vec![format!("picture: {e}")]) {
+            frames_said.push('\n');
+            frames_said.push_str(&line);
         }
     }
     verdict["frames"] = frames_said.into();
     say(&verdict)
+}
+
+/// What the frames before the picture cost, when there were any: a page that
+/// loads first and then draws costs the most long after the few frames the
+/// draft is tried with.
+fn costs_said(costs: &[u64]) -> Option<String> {
+    let (at, worst) = costs.iter().enumerate().max_by_key(|(_, c)| **c)?;
+    let (ms, budget) = (vy_runtime::FUEL_PER_MS, vy_runtime::FRAME_BUDGET_FUEL);
+    let over = costs.iter().filter(|c| **c > budget).count();
+    let all = costs.len();
+    let (at, cost) = (at + 1, *worst as f64 / ms as f64);
+    Some(match over {
+        0 => format!("picture: of its {all} frames the costliest, number {at}, used {cost:.1} ms of logical time ({worst} fuel)"),
+        _ => format!(
+            "warning: {over} of the picture's {all} frames used more than the {} ms budget, the costliest, number {at}, {cost:.1} ms ({worst} fuel): the page stutters, and is paused when two in a row do",
+            budget / ms
+        ),
+    })
+}
+
+/// Which of `from` pixels in a row pixel `k` of `to` covers, and how much of
+/// each.
+fn covers(k: usize, from: usize, to: usize) -> impl Iterator<Item = (usize, f32)> {
+    let step = from as f32 / to as f32;
+    let (a, b) = (k as f32 * step, (k + 1) as f32 * step);
+    (a as usize..from.min(b.ceil() as usize)).map(move |i| {
+        let part = b.min((i + 1) as f32) - a.max(i as f32);
+        (i, part.max(0.0) / step)
+    })
+}
+
+/// The RGBA picture `data` of `w` by `h` pixels at `to`, each pixel the mean
+/// of what it covers.
+fn smaller(data: &[u8], (w, h): (usize, usize), to: (usize, usize)) -> Vec<u8> {
+    let mut out = Vec::with_capacity(to.0 * to.1 * 4);
+    for y in 0..to.1 {
+        for x in 0..to.0 {
+            let mut sum = [0.0f32; 4];
+            for (j, tall) in covers(y, h, to.1) {
+                for (i, wide) in covers(x, w, to.0) {
+                    for (s, v) in sum.iter_mut().zip(&data[(j * w + i) * 4..]) {
+                        *s += tall * wide * f32::from(*v);
+                    }
+                }
+            }
+            out.extend(sum.map(|s| (s + 0.5) as u8));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A smaller picture has the mean of what each pixel covers, all of it.
+    #[test]
+    fn a_picture_is_made_smaller() {
+        let rgba = |v: &[u8]| -> Vec<u8> { v.iter().flat_map(|v| [*v, *v, *v, 255]).collect() };
+        let data = rgba(&[0, 100, 200, 100, 8, 8, 8, 8]);
+        assert_eq!(smaller(&data, (4, 2), (2, 1)), rgba(&[29, 79]));
+        assert_eq!(smaller(&data, (4, 2), (4, 2)), data);
+        let grey = rgba(&[77; 7 * 5]);
+        assert_eq!(smaller(&grey, (7, 5), (3, 4)), rgba(&[77; 12]));
+    }
+
+    /// The costliest frame is said, and that it is over the budget.
+    #[test]
+    fn the_costs_are_said() {
+        assert_eq!(costs_said(&[]), None);
+        let fine = costs_said(&[1_000_000, 7_100_000, 2]).unwrap();
+        assert!(fine.contains("number 2, used 7.1 ms"), "{fine}");
+        let over = costs_said(&[9_000_000, 9_500_000, 2]).unwrap();
+        assert!(over.starts_with("warning: 2 of the picture's 3"), "{over}");
+    }
 }
