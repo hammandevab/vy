@@ -8,10 +8,12 @@ orörda, och de banor som inte har någon egen dräkt ritas som förut.
 - **Banan kommer ur ett recept**, `recept/fjallet.toml` i smedjan, på reglernas klossar (`tools/banfacit`). Den har tre våningar, en tunnel och hus man
   går in i, så den görs av ett eget verktyg, `smide/fjall.py`: snön man går på, stupen med en snökant över, granväggarna, husen, linbanan, röset och
   snövallarna.
-- **Granskogen** är reglernas sex meter höga block. Väggen har en bild på sex meter med tre rader granar bakom varandra, korta grenar som sticker ut,
-  och toppar som reser sig ur taket. En topp som skulle dölja någon som reglerna visar tas bort när banan görs: 237 av 530 blev kvar.
+- **Granskogen** är reglernas sex meter höga block, klädda som rader av granar. De främsta står 1,2 meter isär, i bilden och i formen: varje gran är en
+  rundning, och emellan dem viker väggen in upp till en halv meter och är mörk. Snön ligger överst på varje våning med gröna spetsar under. Grenar
+  hänger ut högst två decimeter, och toppar reser sig ur kanten. En topp som skulle dölja någon som reglerna visar tas bort när banan görs: omkring en
+  tredjedel av kantens toppar blev kvar. Vid ett hörn viker väggen inte in, för där ser man förbi den.
 - **Sidan** har två platser i `src/skar.rs`. De delar de bilder som är lika (`vy_place::Place::listed`), och bara den bana man är på byggs.
-- **Kylan** hörs och syns inte i reglerna: snön ligger tunt där man går, högst fyra centimeter vågor, så att fötterna stämmer.
+- **Snön man går på** har vågor på högst fyra centimeter, så att fötterna stämmer. Skidorna på marken är sidans egna, som förut.
 
 ## Att det skymmer rätt
 
@@ -24,3 +26,19 @@ för runda i hörnen och grenar som nådde förbi ett hörn.
 `syn.bin` säger för varje ruta om tre meter vilka av banans delar som syns därifrån. Snön ligger på ett nät om två meter där den är platt, väggarna har
 höga rutor, och grenarna ritas till 45 meter. Platsen säger själv vad den kostar (`Place::cost`), så att vapnen laddas i det som är över.
 
+## Vad det kostar
+
+Miljoner bränsle, mätt på åtta ställen på banan. Taket är 8.
+
+| | En spelare | Tio figurer framför ögat, skott och hål |
+| --- | --- | --- |
+| Jämn gång | 2,7–4,5 | 2,9–4,4 |
+| Dyraste bilden i spel | 5,1 | 6,1 |
+| Dyraste bilden medan sidan laddar | 5,5 | 5,5 |
+
+Banans egna filer är 5,9 MB. Resten delar den med Skärgården.
+
+## Vattnet
+
+Skärgårdens sund var ljusgrå på håll i den vanliga ritaren, för vattnet speglade bara himlens medelljus. `vy_place::Place` säger nu `MIRROR` i den höjd
+vattnet har närmast ögat, när något vatten syns. Snåren, hällarna och himlen står i det. Samma sak gäller bäcken i Gläntan.

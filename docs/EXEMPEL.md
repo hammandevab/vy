@@ -14,7 +14,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Block | `block` | `storage` 512 KB | 22 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,5 MB och 115 filer om 19 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 4,8 MB och 131 filer om 21 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 608 KB, 41 bilder, 15 modeller och platsens ljud om 16 MB, och samma regelmodul på servern |
 | Gläntan | `glantan` | inga | 304 KB, 35 bilder och 12 filer om 12 MB med ljudet, de flesta Kullens |

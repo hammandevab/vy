@@ -610,6 +610,11 @@ impl Place {
             if image == BED && self.still.is_some() {
                 continue;
             }
+            // And a path trodden in snow has no holes: snow that had would be
+            // taken for a leaf.
+            if image == TRAIL && self.weather.snow > 0.0 {
+                continue;
+            }
             f.cut(&Cut {
                 image: self.id(image),
                 edge,
@@ -627,7 +632,13 @@ impl Place {
             (ROWAN, 0.85),
             (FIR, 0.20),
             (PINE, 0.28),
+            (BOTTOM, self.weather.snow),
+            (TRAIL, self.weather.snow),
         ] {
+            // (Ground that is not snow lets nothing through.)
+            if amount <= 0.0 {
+                continue;
+            }
             f.sheer(&Sheer {
                 image: self.id(image),
                 amount,

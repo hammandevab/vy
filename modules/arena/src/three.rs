@@ -895,6 +895,17 @@ impl Job {
             _ => None,
         }
     }
+
+    /// Whether the place has this in its stead on a map in its own dress
+    /// (`crate::skar`): all but its floor, which is the place, and what lies
+    /// there to ride on.
+    fn replaced(self) -> bool {
+        use props::shape::{BIKE_PAINT, POLE};
+        let ridden = |s: usize| (BIKE_PAINT..=POLE).contains(&(s % props::NEAR_SHAPES));
+        !matches!(self, Job::Floor(_))
+            && !matches!(self, Job::Prop(_, s) if ridden(s))
+            && self.map().is_some_and(crate::skar::on)
+    }
 }
 
 /// Every model the page builds, in the order it builds them.
@@ -1232,9 +1243,8 @@ impl Three {
     }
 
     fn done(&self, job: Job) -> bool {
-        // A map in its own dress is its floor alone: all of it is built as
-        // that (`crate::skar`).
-        if !matches!(job, Job::Floor(_)) && job.map().is_some_and(crate::skar::on) {
+        // A map in its own dress is built as its floor.
+        if job.replaced() {
             return true;
         }
         let up = match job {
@@ -4978,8 +4988,8 @@ pub(crate) mod tests {
             // (A shape of a prop that a map has none of is no model of
             // its own: it counts as done.)
             .filter(|j| !matches!(*j, Job::Prop(k, s) if !props::uses(&MAPS[k], s)))
-            // (And a map in its own dress is its floor alone.)
-            .filter(|j| matches!(j, Job::Floor(_)) || !j.map().is_some_and(crate::skar::on))
+            // (And a map in its own dress is its floor.)
+            .filter(|j| !j.replaced())
             .count()
     }
     use super::*;
