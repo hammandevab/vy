@@ -55,9 +55,9 @@ EOF
     printf 'form.wasm: %s bytes (ceiling %s): ok\n' "$form_size" "$form_max"
   fi
 fi
-# Arena holds its figures, sounds and music in the module: a module is at most 8 MiB
+# Arena holds its sounds and music in the module: a module is at most 8 MiB
 # (SPEC-4.1.4, crates/vy-manifest MAX_MODULE_BYTES), and a page over it is refused by every
-# client. The ceiling leaves about 1 MB under that, so that the way to room is taken before
+# client. The ceiling leaves over 2 MB under that, so that the way to room is taken before
 # it is needed.
 arena=target/wasm/arena.wasm
 arena_max=6000000
