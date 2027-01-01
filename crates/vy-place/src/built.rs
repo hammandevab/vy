@@ -238,7 +238,7 @@ impl Built {
     /// How deep its pictures are.
     pub fn reliefs(&self, f: &mut Frame) -> Result<(), VyError> {
         for (image, depth) in [
-            (THICKET, 0.10),
+            (THICKET, 0.035),
             (BOARDS, 0.012),
             (TIMBER, 0.010),
             (ROOF, 0.03),
