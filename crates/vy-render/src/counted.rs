@@ -121,7 +121,7 @@ impl Counted {
         let window = (counting.w * counting.h) as f64;
         let (mut used, parts) = most_of_each(counting, models);
         let mut parts = BinaryHeap::from(parts);
-        let mut held = Vec::new();
+        let (mut held, mut new) = (Vec::new(), Vec::new());
         let mut scratch = Default::default();
         let mut count = |all: &mut HashMap<u64, Known>, name: Option<u64>, mesh: u32, most: f64| {
             let units = counting.mesh(&layer.meshes[mesh as usize], &mut scratch);
@@ -151,15 +151,19 @@ impl Counted {
             let known = name
                 .and_then(|n| self.meshes.get(&n))
                 .filter(|k| now - k.at < long && most <= 2.0 * k.most);
-            let its = match known {
-                Some(k) => {
-                    held.push((k.at + long, mesh, most, triangles, long));
-                    k.units.saturating_sub(OP_UNITS) as f64
-                }
-                // New, or held for too long: what it may cost, while that fits.
-                None if used <= fits => continue,
-                None => count(&mut self.meshes, name, mesh, most),
+            let Some(k) = known else {
+                new.push((most, mesh, name));
+                continue;
             };
+            held.push((k.at + long, mesh, most, triangles, long));
+            used += (k.units.saturating_sub(OP_UNITS) as f64).min(most / share) - most / share;
+        }
+        // New, or held for too long: what it may cost, while that fits.
+        for (most, mesh, name) in new {
+            if used <= fits {
+                break;
+            }
+            let its = count(&mut self.meshes, name, mesh, most);
             used += its.min(most / share) - most / share;
         }
         // Of those that were held so many are counted again that none is held
