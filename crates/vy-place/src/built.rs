@@ -32,8 +32,8 @@ const SEEN: u16 = 6;
 enum Of {
     /// One of these files.
     Built(u16),
-    /// The place's own ground, and what lies under its water.
-    Ground,
+    /// The place's own rock, and what lies under its water.
+    Rock,
     Bed,
     /// Its corners' colours alone.
     Plain,
@@ -47,7 +47,7 @@ const LAYERS: [(Of, f32, f32, bool); 9] = [
     (Of::Built(BOARDS), 1.0, 0.06, true),
     (Of::Built(TIMBER), 1.0, 0.07, true),
     (Of::Built(ROOF), 1.0, 0.12, true),
-    (Of::Ground, 1.0, 0.10, true),
+    (Of::Rock, 1.15, 0.10, true),
     (Of::Plain, 1.0, 0.25, true),
     (Of::Plain, 1.0, 0.92, false),
     (Of::Bed, 1.0, 0.25, false),
@@ -281,10 +281,10 @@ impl Built {
         self.before + self.coats.len()
     }
 
-    fn image(&self, of: Of, ground: ResourceId, bed: ResourceId) -> Option<ResourceId> {
+    fn image(&self, of: Of, rock: ResourceId, bed: ResourceId) -> Option<ResourceId> {
         match of {
             Of::Built(k) => Some(self.id(k)),
-            Of::Ground => Some(ground),
+            Of::Rock => Some(rock),
             Of::Bed => Some(bed),
             Of::Plain => None,
         }
@@ -295,7 +295,7 @@ impl Built {
         &self,
         f: &mut Frame,
         sight: &Sight,
-        (ground, bed): (ResourceId, ResourceId),
+        (rock, bed): (ResourceId, ResourceId),
     ) -> Result<f32, VyError> {
         let mut laid = 0.0;
         let parts = self.seen.from(sight.eye());
@@ -309,7 +309,7 @@ impl Built {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
-            mesh.image = self.image(of, ground, bed);
+            mesh.image = self.image(of, rock, bed);
             (mesh.gloss, mesh.tint, mesh.casts) = (gloss, [tint; 3], casts);
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
@@ -373,8 +373,10 @@ impl Built {
             if *layer != SHALLOWS || !seen {
                 continue;
             }
-            let mut glass = Glass::new(place([0.0; 3], 0.0), 0.85);
-            (glass.image, glass.gloss) = (Some(bed), 0.25);
+            // The bottom as it is seen through a hand's depth of sea.
+            let mut glass = Glass::new(place([0.0; 3], 0.0), 0.86);
+            (glass.image, glass.gloss) = (Some(bed), 0.0);
+            glass.tint = [0.10, 0.25, 0.27];
             (glass.unlit, glass.receives) = (false, true);
             f.glass(*id, &glass)?;
         }

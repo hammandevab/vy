@@ -11,6 +11,7 @@
 
 use crate::client::{Client, Tracer, TEAMS};
 use crate::figures;
+use crate::hands::Does;
 use crate::math::{
     add, at, cos, cross, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z,
     turned, unit, M34, V3,
@@ -75,6 +76,9 @@ pub mod image {
     /// The first of Skärgården's files (`crate::skar`, Arena 36): its
     /// pictures, its ground and what stands on it.
     pub const SKAR: u16 = 34;
+    /// The first of the files of the hands and the weapons in them
+    /// (`crate::hands`), after Skärgården's.
+    pub const HANDS: u16 = SKAR + vy_place::FILES + vy_place::BUILT_FILES + 2;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -720,6 +724,8 @@ pub struct Three {
     /// Skärgården's dress, and the meshes and triangles of the page's own
     /// that the frame before drew.
     pub skar: crate::skar::Skar,
+    /// The player's own hands, and the weapons made for them.
+    pub hands: crate::hands::Hands,
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     /// The looks each map has solids of, a bit each, once worked out
     /// (none yet, 0): a look a map has none of is nothing, at once,
@@ -1106,6 +1112,7 @@ impl Three {
     pub fn new() -> Three {
         Three {
             skar: crate::skar::Skar::new(),
+            hands: crate::hands::Hands::new(),
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             look_mask: [0; MAPS.len()],
             away: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
@@ -1229,6 +1236,17 @@ impl Three {
                 depth,
             })?;
         }
+        // What the hands are made of: every relief before the first matter,
+        // and what bends after them.
+        self.hands.reliefs(f)?;
+        let own = self.hands.matters();
+        match dress {
+            Some((_, v, _)) => self.skar.matters(f, v.now, &own)?,
+            None => own.iter().try_for_each(|m| f.matter(m))?,
+        }
+        self.hands.bends(f)?;
+        // (As many triangles as they cost: eight a triangle.)
+        DRAWN.fetch_add((self.hands.fuel() / 8.0) as u64, Relaxed);
         if let Some((scene, v, _)) = dress {
             self.skar.grows(f, scene, &v.eye, v.now)?;
         }
@@ -1894,6 +1912,7 @@ impl Three {
     /// list (SPEC-D.4.2).
     pub fn draw(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         {
+            self.hands.clear();
             let mut after = self.after.borrow_mut();
             after.lights.clear();
             after.glass.clear();
@@ -2067,6 +2086,9 @@ impl Three {
         let sun = [sun[0] / len, sun[1] / len, sun[2] / len];
         if dressed {
             self.skar.meshes(f, &scene, eye)?;
+            for l in self.skar.lamps() {
+                self.shine(l.at, l.color, l.reach, eye.at);
+            }
         } else {
             // The sky around the eye, unlit, then the ground.
             let mut sky = Mesh::new(shift([eye.at[0], 0.0, eye.at[2]]));
@@ -2220,6 +2242,7 @@ impl Three {
         }
 
         // The other figures.
+        vy_sdk::span!("figures");
         for i in 0..SLOTS {
             let fig = &c.world.fig[i];
             if !fig.present || i == usize::from(c.you) {
@@ -2251,6 +2274,7 @@ impl Three {
             self.figure(f, c, i, v)?;
         }
 
+        vy_sdk::span!("shots and things");
         // What shots leave: marks, puffs of blood, lines of light. They
         // are small, but the client charges a mesh the box in the window
         // about each of its triangles (SPEC-9.3.3): a line of light that
@@ -2452,6 +2476,7 @@ impl Three {
         self.mines(f, c, v)?;
         self.fires(f, c, v)?;
 
+        vy_sdk::span!("hands");
         // The player's own weapon, last: in front of everything near;
         // and the shop's picture, in front of that.
         if c.alive() {
@@ -3713,7 +3738,19 @@ impl Three {
             (cos(2.0 * v.stride) - 1.0) * 0.005 * ground * (1.0 + 1.5 * sprint) + 0.02 * v.air,
         ];
         let kick = (c.punch.1 / 900.0).min(0.06);
-        let dip = (1.0 - v.raise) * 0.22;
+        // A weapon made with its own hands is loaded in them, in view: only
+        // the others dip out of it.
+        let reload = i64::from(weapons::get(wid).reload);
+        let loading = (v.room < c.reload_until).then(|| {
+            let left = (c.reload_until - v.room).min(reload);
+            (reload - left) as f32 / reload.max(1) as f32
+        });
+        let fist = c.nade_in_hand().is_some() || c.hand == weapons::C4_HAND;
+        let made = self.hands.loads_in_view(wid) && !fist;
+        let dip = match loading {
+            Some(_) if made => 0.0,
+            _ => (1.0 - v.raise) * 0.22,
+        };
         // Where the grip is held: a pistol further out, a long weapon
         // nearer the shoulder.
         let (right, down, ahead) = match hold(wid) {
@@ -3803,7 +3840,28 @@ impl Three {
         // model is a left hand: the right one is it mirrored,
         // `models::part::HAND`.)
         let front = turned(&world, [0.0, 0.0, 1.0]);
-        for (k, grip) in grips.into_iter().enumerate() {
+        // The new hands, once they are there, and the weapon made for them
+        // (of the knives the one every figure has).
+        let ready = self.hands.ready();
+        let own = ready && !fist && self.hands.has(wid) && (wid != weapons::KNIFE || make == 0);
+        if ready {
+            let does = Does {
+                weapon: (!fist).then_some(wid),
+                shot: v.now.saturating_sub(c.cases[0]),
+                loading: loading.filter(|_| !fist),
+                raise: v.raise,
+                rounds: c.rounds().0,
+                now: v.now,
+                eye: world,
+                lit: v.now < c.flash_until,
+                shirt: lin(
+                    figures::PALETTES[you][figures::stuff::SHIRT].map(|c| f32::from(c) / 255.0)
+                ),
+            };
+            self.hands.hold(&grip_frame, &does, own.then_some(&drawn))?;
+        }
+        let old = if ready { [None, None] } else { grips };
+        for (k, grip) in old.into_iter().enumerate() {
             let Some((wrist, how)) = grip else {
                 continue;
             };
@@ -3872,7 +3930,7 @@ impl Three {
                 m.casts = false;
                 put(f, id, &m)?;
             }
-        } else if let Some(id) = self.arm(wid, make) {
+        } else if let Some(id) = self.arm(wid, make).filter(|_| !own) {
             let place = drawn;
             let shown = |at: M34| {
                 let mut m = Mesh::new(at);
@@ -3903,6 +3961,19 @@ impl Three {
                 _ => put(f, id, &shown(place))?,
             }
         }
+        self.shot(f, c, v, wid, &place)
+    }
+
+    /// What a shot of the weapon in hand, at `place`, throws out and lights:
+    /// its cases and its flash.
+    fn shot(
+        &self,
+        f: &mut Frame,
+        c: &Client,
+        v: &View,
+        wid: u8,
+        place: &M34,
+    ) -> Result<(), VyError> {
         // The cases of its last shots, thrown out to the right and up,
         // tumbling, and falling away.
         if weapons::get(wid).magazine > 0 && c.nade_in_hand().is_none() {
@@ -3920,7 +3991,7 @@ impl Three {
                     ];
                     let spin = mul(&turn_y(t * 40.0 + k as f32), &turn_x(t * 25.0));
                     let mut m = Mesh::new(mul(
-                        &place,
+                        place,
                         &mul(&shift(fly), &mul(&spin, &sized([0.009, 0.009, 0.022]))),
                     ));
                     m.tint = [0.86, 0.66, 0.3];
@@ -3932,7 +4003,7 @@ impl Three {
         }
         if v.now < c.flash_until && weapons::get(wid).magazine > 0 && !weapons::quiet(wid) {
             if let Some(fl) = self.flash.id() {
-                let at = mul(&place, &shift([0.0, 0.03, muzzle(wid)]));
+                let at = mul(place, &shift([0.0, 0.03, muzzle(wid)]));
                 let mut g = Glass::new(mul(&at, &models::flash_turn(c.flash_until)), 1.0);
                 g.tint = [3.6, 3.0, 2.0];
                 g.additive = true;
@@ -5296,6 +5367,8 @@ pub(crate) mod tests {
             // (A shape of a prop that a map has none of is no model of
             // its own: it counts as done.)
             .filter(|j| !matches!(*j, Job::Prop(k, s) if !props::uses(&MAPS[k], s)))
+            // (And a map in its own dress is its floor alone.)
+            .filter(|j| matches!(j, Job::Floor(_)) || !j.map().is_some_and(crate::skar::on))
             .count()
     }
     use super::*;

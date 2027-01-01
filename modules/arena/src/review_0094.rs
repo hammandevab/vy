@@ -212,6 +212,7 @@ fn review_0094_two_presses_within_0_3_s_slide_and_slower_ones_do_not() {
     use crate::keys::act;
     use vy_sdk::App;
     vy_sdk::mock::reset();
+    crate::skar_tests::hand_over();
     vy_sdk::mock::with(|h| {
         h.caps.net = true;
         h.caps.storage = true;

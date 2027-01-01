@@ -165,6 +165,7 @@ fn review_0099_the_other_team_is_not_drawn_in_the_blue_side_s_clothes_while_its_
         );
     }
     mock::reset();
+    crate::skar_tests::hand_over();
     let (room, me) = room(99, [faction::MAGES, faction::CYBORGS]);
     let map = usize::from(room.map);
     let mut three = Three::new();
@@ -214,6 +215,7 @@ fn review_0099_the_factions_come_after_the_map_and_the_grenades() {
     /// the uploads each agent's head came.
     fn frames(worn: [u8; 2], map: usize) -> ([u32; 4], Vec<usize>) {
         mock::reset();
+        crate::skar_tests::hand_over();
         let mut t = Three::new();
         t.worn = worn;
         let mut at = [None; 4];
@@ -335,6 +337,7 @@ fn review_0099_the_factions_come_after_the_map_and_the_grenades() {
 #[test]
 fn review_0099_what_the_agents_hold_of_the_models_room() {
     mock::reset();
+    crate::skar_tests::hand_over();
     let mut t = Three::new();
     while t.build(0, true).unwrap() {}
     let (bytes, count) =
