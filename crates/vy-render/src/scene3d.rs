@@ -1212,8 +1212,8 @@ pub(crate) struct Counting<'a> {
     /// (SPEC-9.3.3, SPEC-L.24.5).
     far: Option<Sun>,
     scale: f32,
-    w: usize,
-    h: usize,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
     /// There is a pass before the layer.
     pre: bool,
     /// What the boxes are divided by.
