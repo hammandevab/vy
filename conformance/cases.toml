@@ -2078,12 +2078,12 @@ events = [
 # skriver om det här blocket när trådformatet eller banorna ändras.
 
 [[case]]
-name = "arena-1280x800@1"                           # startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar (Kanalen är byggd efter 56 frames: granskning 0090, fynd 2)
+name = "arena-1280x800@1"                           # startmenyn över Skärgården (Arena 37): spelen stora till vänster, flikarna och namnet i listen överst (Kanalen är byggd efter 56 frames, och Skärgården efter den: granskning 0090, fynd 2)
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 63
+frames = 240
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
   {path = "modules/arena/res/cobble.webp", w = 512, h = 512},
@@ -2182,7 +2182,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 53
+frames = 240
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
@@ -2279,8 +2279,106 @@ fetch = [
 ]
 events = [
   {kind = "fetch_done", after_frames = 2},  # listan över rummen
-  {kind = "pointer_down", x = 700, y = 480, after_frames = 40},  # ett klick väljer det andra rummet
-  {kind = "pointer_up", x = 700, y = 480},
+  {kind = "pointer_down", x = 900, y = 551, after_frames = 40},  # ett klick väljer det andra rummet
+  {kind = "pointer_up", x = 900, y = 551},
+]
+
+[[case]]
+name = "arena-390x844@1-meny"                       # startmenyn på en stående telefon: flikarna under namnet, spelen under varandra och rummen under dem
+module = "arena"
+width = 390
+height = 844
+scale = 1
+frames = 240
+resources = [
+  {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
+  {path = "modules/arena/res/cobble.webp", w = 512, h = 512},
+  {path = "modules/arena/res/sand.webp", w = 512, h = 512},
+  {path = "modules/arena/res/concrete.webp", w = 512, h = 512},
+  {path = "modules/arena/res/brick.webp", w = 512, h = 512},
+  {path = "modules/arena/res/crate.webp", w = 512, h = 512},
+  {path = "modules/arena/res/container.webp", w = 512, h = 512},
+  {path = "modules/arena/res/sandstone.webp", w = 512, h = 512},
+  {path = "modules/arena/res/plaster.webp", w = 512, h = 512},
+  {path = "modules/arena/res/roof.webp", w = 512, h = 512},
+  {path = "modules/arena/res/metal.webp", w = 512, h = 512},
+  {path = "modules/arena/res/sky.webp", w = 512, h = 512},
+  {path = "modules/arena/res/cloth.webp", w = 512, h = 512},
+  {path = "modules/arena/res/wood.webp", w = 512, h = 512},
+  {path = "modules/arena/res/paving.webp", w = 512, h = 512},
+  {path = "modules/arena/res/house_plaster.webp", w = 512, h = 512},
+  {path = "modules/arena/res/house_brick.webp", w = 512, h = 512},
+  {path = "modules/arena/res/grass.webp", w = 512, h = 512},
+  {path = "modules/arena/res/leaves.webp", w = 512, h = 512},
+  {path = "modules/arena/res/hay.webp", w = 512, h = 512},
+  {path = "modules/arena/res/rock.webp", w = 512, h = 512},
+  {path = "modules/arena/res/hazard.webp", w = 512, h = 512},
+  {path = "modules/arena/res/grating.webp", w = 512, h = 512},
+  {path = "modules/arena/res/cladding.webp", w = 512, h = 512},
+  {path = "modules/arena/res/goods.webp", w = 512, h = 512},
+  {path = "modules/arena/res/jungle.webp", w = 512, h = 512},
+  {path = "modules/arena/res/forest.webp", w = 512, h = 512},
+  {path = "modules/arena/res/water.webp", w = 512, h = 512},
+  {path = "modules/arena/res/snow.webp", w = 512, h = 512},
+  {path = "modules/arena/res/ice.webp", w = 512, h = 512},
+  {path = "modules/arena/res/firs.webp", w = 512, h = 512},
+  {path = "modules/arena/res/stands.webp", w = 512, h = 512},
+  {path = "modules/arena/res/tents.webp", w = 512, h = 512},
+  {path = "modules/arena/res/skar/plats.bin"},
+  {path = "modules/arena/res/skar/mark.bin"},
+  {path = "modules/kullen/res/orter.bin"},
+  {path = "modules/arena/res/skar/trad.bin"},
+  {path = "modules/arena/res/skar/sten.bin"},
+  {path = "modules/arena/res/skar/vaxter.bin"},
+  {path = "modules/arena/res/skar/himmel.bin"},
+  {path = "modules/arena/res/skar/hall.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/stig.webp", w = 4, h = 4},
+  {path = "modules/arena/res/skar/havsbotten.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/badd-yta.webp", w = 4, h = 4},
+  {path = "modules/kullen/res/berg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/orter.webp", w = 512, h = 512},
+  {path = "modules/arena/res/skar/block.webp", w = 4, h = 4},
+  {path = "modules/arena/res/skar/klippa.webp", w = 4, h = 4},
+  {path = "modules/arena/res/skar/ek.webp", w = 4, h = 4},
+  {path = "modules/arena/res/skar/bjork.webp", w = 4, h = 4},
+  {path = "modules/arena/res/skar/ronn.webp", w = 4, h = 4},
+  {path = "modules/kullen/res/tall.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/gran.webp", w = 4, h = 4},
+  {path = "modules/arena/res/skar/himmel-0.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-1.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-2.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-3.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-4.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-5.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-topp.webp", w = 512, h = 512},
+  {path = "modules/arena/res/skar/himmel-berg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-moln-0.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-moln-1.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/himmel-moln-2.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
+  {path = "modules/arena/res/skar/bygg.bin"},
+  {path = "modules/arena/res/skar/snar.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/kort.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/panel.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
+  {path = "modules/arena/res/hand/hander.vyt"},
+  {path = "modules/arena/res/hand/hander.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/hand/hander-yta.webp", w = 512, h = 512},
+  {path = "modules/arena/res/hand/hander-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/hand/hander-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/arena/res/hand/pistol.vyt"},
+  {path = "modules/arena/res/hand/pistol.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/hand/pistol-yta.webp", w = 512, h = 512},
+  {path = "modules/arena/res/hand/karbin.vyt"},
+  {path = "modules/arena/res/hand/karbin.webp", w = 1024, h = 1024},
+  {path = "modules/arena/res/hand/karbin-yta.webp", w = 512, h = 512},
+  {path = "modules/arena/res/hand/kniv.vyt"},
+  {path = "modules/arena/res/hand/kniv.webp", w = 512, h = 512},
+  {path = "modules/arena/res/hand/kniv-yta.webp", w = 256, h = 256},
 ]
 
 [[case]]
@@ -5511,8 +5609,8 @@ resources = [
 ]
 semantic = "arena-tangenter"
 events = [
-  {kind = "pointer_down", x = 100, y = 332, after_frames = 3},  # fliken Tangenter
-  {kind = "pointer_up", x = 100, y = 332},
+  {kind = "pointer_down", x = 614, y = 36, after_frames = 3},  # fliken Tangenter
+  {kind = "pointer_up", x = 614, y = 36},
 ]
 
 [[case]]
@@ -5613,8 +5711,8 @@ resources = [
   {path = "modules/arena/res/hand/kniv-yta.webp", w = 256, h = 256},
 ]
 events = [
-  {kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum
-  {kind = "pointer_up", x = 100, y = 244},
+  {kind = "pointer_down", x = 364, y = 36, after_frames = 3},  # fliken Eget rum
+  {kind = "pointer_up", x = 364, y = 36},
 ]
 
 [[case]]
@@ -5715,17 +5813,17 @@ resources = [
   {path = "modules/arena/res/hand/kniv-yta.webp", w = 256, h = 256},
 ]
 events = [
-  {kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar
-  {kind = "pointer_up", x = 80, y = 288},
+  {kind = "pointer_down", x = 365, y = 26, after_frames = 3},  # fliken Inställningar
+  {kind = "pointer_up", x = 365, y = 26},
 ]
 
 [[case]]
-name = "arena-1280x800@1-musik"                     # startmenyn i fem sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten
+name = "arena-1280x800@1-musik"                     # startmenyn i sju sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 300
+frames = 420
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
   {path = "modules/arena/res/cobble.webp", w = 512, h = 512},
