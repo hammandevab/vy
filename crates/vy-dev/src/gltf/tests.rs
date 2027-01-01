@@ -676,7 +676,12 @@ fn kullens_figures_are_what_the_import_makes() {
         let a = Asset::parse(&kept).unwrap();
         let named: Vec<&str> = a.clips.iter().map(|c| c.name).collect();
         assert_eq!(named, clips, "{file}: its clips");
-        assert_eq!(a.skins.len(), 1, "{file}");
+        // The skin of the file, and then each part's own: some of its joints.
+        let whole = &a.skins[0].joints;
+        for skin in a.parts.iter().filter_map(|p| p.skin) {
+            let own = &a.skins[usize::from(skin)].joints;
+            assert!(own.len() <= whole.len() && own.iter().all(|j| whole.contains(j)));
+        }
         assert!(a.parts.iter().all(|p| p.vertices() <= 8_192));
     }
 }
@@ -791,4 +796,26 @@ fn a_far_model_is_what_the_import_makes() {
     assert!(vertices(&far.asset)
         .iter()
         .all(|v| all.binary_search(v).is_ok()));
+}
+
+/// A part has the joints it hangs on and no others: a page pays for each in
+/// every frame. What it hangs on is the same as before.
+#[test]
+fn a_part_is_sent_no_joint_it_does_not_hang_on() {
+    let row = |node: u16| {
+        let mut b = node.to_le_bytes().to_vec();
+        b.extend((0..12).flat_map(|k| (f32::from(node) + k as f32).to_le_bytes()));
+        b
+    };
+    let rows: Vec<u8> = (10..15).flat_map(row).collect();
+    let mut corners = [[1, 3, 0, 0, 200, 55, 0, 0], [3, 4, 1, 2, 255, 0, 0, 0]];
+    let skin = super::own_joints(&mut corners, &rows).expect("fewer");
+    assert_eq!(skin[..2], 2u16.to_le_bytes());
+    assert_eq!(skin[2..], [row(11), row(13)].concat());
+    // The first hangs on the same two; what weighs nothing is a joint there is.
+    assert_eq!(corners[0], [0, 1, 0, 0, 200, 55, 0, 0]);
+    assert_eq!(corners[1], [1, 0, 0, 0, 255, 0, 0, 0]);
+    // One that hangs on all of them keeps the skin it had.
+    let mut all = [[0, 1, 2, 3, 64, 64, 64, 63], [4, 0, 0, 0, 255, 0, 0, 0]];
+    assert!(super::own_joints(&mut all, &rows).is_none());
 }

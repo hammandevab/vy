@@ -1,0 +1,30 @@
+[package]
+name = "glantan"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Vy example page: a glade with a brook at dawn, a whole place made from a recipe of one page and drawn by vy_sdk::place"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# What each part of a frame costs, in fuel: `vy-cli conformance --frames`.
+spans = ["vy-sdk/spans", "vy-place/spans"]
+
+[dependencies]
+vy-place = { path = "../../crates/vy-place" }
+vy-sdk = { path = "../../crates/vy-sdk" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

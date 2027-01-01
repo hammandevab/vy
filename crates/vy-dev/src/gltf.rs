@@ -956,6 +956,7 @@ pub fn convert_to(
 
     // Skins.
     let skins = get(&json, "skins");
+    let mut rows = Vec::new();
     for (si, s) in skins.iter().enumerate() {
         let joints = get(s, "joints");
         if joints.is_empty() || joints.len() > MAX_JOINTS {
@@ -981,6 +982,7 @@ pub fn convert_to(
                 .collect(),
         };
         w.u16(joints.len() as u16);
+        let begin = w.0.len();
         for (j, node) in joints.iter().enumerate() {
             let node = node.as_u64().map(|n| n as usize).unwrap_or(usize::MAX);
             let ours = ours
@@ -996,8 +998,13 @@ pub fn convert_to(
             }
         }
         summary.joints += joints.len();
+        rows.push(w.0[begin..].to_vec());
     }
     summary.skins = skins.len();
+    // The parts' own skins come here when the parts have been read.
+    let skins_end = w.0.len();
+    let mut own = Vec::new();
+    let mut owned = 0;
 
     // The triangles the file draws, for each mesh's share of a budget.
     let in_all: usize = order
@@ -1190,10 +1197,17 @@ pub fn convert_to(
                     pieces.len()
                 ));
             }
-            for piece in pieces {
+            for mut piece in pieces {
                 w.u16(index16(ours_index, "nodes")?);
                 w.u16(match (skinned, skin) {
-                    (true, Some(s)) => index16(s, "skins")?,
+                    (true, Some(s)) => match own_joints(&mut piece.skin, &rows[s]) {
+                        Some(skin) => {
+                            own.extend(skin);
+                            owned += 1;
+                            index16(skins.len() + owned - 1, "skins")?
+                        }
+                        None => index16(s, "skins")?,
+                    },
                     _ => vy_sdk::asset::NONE,
                 });
                 w.u16(match material.image {
@@ -1343,7 +1357,8 @@ pub fn convert_to(
     }
     summary.clips = clips;
 
-    let counts = [images.len(), order.len(), skins.len(), parts, clips];
+    w.0.splice(skins_end..skins_end, own);
+    let counts = [images.len(), order.len(), skins.len() + owned, parts, clips];
     for (i, (c, what)) in counts
         .iter()
         .zip(["images", "nodes", "skins", "parts", "clips"])
@@ -1362,6 +1377,39 @@ pub fn convert_to(
         summary,
         notes,
     })
+}
+
+/// A skin with no more joints than the vertices in `corners` hang on, and the
+/// vertices numbered after it; `None` when they hang on all of `rows`, the
+/// skin they had. A page sends each part's joints in every frame, and pays for
+/// each: a head has no use for the feet's. The skin of the file stays where it
+/// was, for what is measured against all of it (`Figure::worn`).
+fn own_joints(corners: &mut [[u8; 8]], rows: &[u8]) -> Option<Vec<u8>> {
+    /// A joint in the file: its node, and its inverse bind.
+    const ROW: usize = 2 + 48;
+    let mut used = [false; 256];
+    for c in corners.iter() {
+        for k in 0..4 {
+            used[usize::from(c[k])] |= c[4 + k] > 0;
+        }
+    }
+    let used: Vec<usize> = (0..rows.len() / ROW).filter(|&j| used[j]).collect();
+    if used.is_empty() || used.len() == rows.len() / ROW {
+        return None;
+    }
+    let mut to = [0u8; 256];
+    let mut skin = (used.len() as u16).to_le_bytes().to_vec();
+    for (k, &j) in used.iter().enumerate() {
+        to[j] = k as u8;
+        skin.extend_from_slice(&rows[ROW * j..ROW * (j + 1)]);
+    }
+    // One that weighs nothing is the first: it has to be one there is.
+    for c in corners {
+        for j in &mut c[..4] {
+            *j = to[usize::from(*j)];
+        }
+    }
+    Some(skin)
 }
 
 #[cfg(test)]

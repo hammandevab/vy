@@ -9486,7 +9486,7 @@ module = "kullen"
 width = 844
 height = 390
 scale = 2
-frames = 200
+frames = 250
 semantic = "kullen-start"
 resources = [
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
@@ -9533,6 +9533,17 @@ resources = [
   {path = "modules/kullen/res/vaxter.bin"},
   {path = "modules/kullen/res/stenar.bin"},
   {path = "modules/kullen/res/glodvakt-mellan.vyt"},
+  {path = "modules/kullen/res/himmel-berg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel-moln-0.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel-moln-1.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel-moln-2.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel.bin"},
+  {path = "modules/kullen/res/sand-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/glodvakt-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-mellan.vyt"},
 ]
 
 [[case]]
@@ -9541,7 +9552,7 @@ module = "kullen"
 width = 1280
 height = 800
 scale = 1
-frames = 330
+frames = 380
 semantic = "kullen"
 resources = [
   {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
@@ -9588,10 +9599,21 @@ resources = [
   {path = "modules/kullen/res/vaxter.bin"},
   {path = "modules/kullen/res/stenar.bin"},
   {path = "modules/kullen/res/glodvakt-mellan.vyt"},
+  {path = "modules/kullen/res/himmel-berg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel-moln-0.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel-moln-1.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel-moln-2.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/himmel.bin"},
+  {path = "modules/kullen/res/sand-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/glodvakt-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-mellan.vyt"},
 ]
 events = [
-  {kind = "pointer_down", x = 238, y = 441, after_frames = 190},
-  {kind = "pointer_up", x = 238, y = 441, after_frames = 2},
+  {kind = "pointer_down", x = 238, y = 424, after_frames = 240},
+  {kind = "pointer_up", x = 238, y = 424, after_frames = 2},
   {kind = "key_down", code = 26, after_frames = 10},
 ]
 
@@ -9637,4 +9659,123 @@ resources = [
   {path = "modules/kulle/res/vakt.png", w = 512, h = 512},
   {path = "modules/kulle/res/hjalte.vyt"},
   {path = "modules/kulle/res/vakt.vyt"},
+]
+
+# glantan: Gläntan på sajten (modules/glantan), en hel plats ur ett recept på en sida, ritad av crates/vy-place. Hjältens filer och
+# träden är Kullens. Fallet går några steg längs stigen med ögat vridet mot solen.
+
+[[case]]
+name = "glantan-1280x800@1"
+module = "glantan"
+width = 1280
+height = 800
+scale = 1
+frames = 240
+semantic = "glantan"
+resources = [
+  {path = "modules/kullen/res/hjalte.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte.vyt"},
+  {path = "modules/kullen/res/svard.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/svard-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/svard.vyt"},
+  {path = "modules/glantan/res/plats.bin"},
+  {path = "modules/glantan/res/mark.bin"},
+  {path = "modules/kullen/res/orter.bin"},
+  {path = "modules/glantan/res/trad.bin"},
+  {path = "modules/glantan/res/sten.bin"},
+  {path = "modules/glantan/res/vaxter.bin"},
+  {path = "modules/glantan/res/himmel.bin"},
+  {path = "modules/glantan/res/skog.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/stig.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/back.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/back-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/berg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/orter.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/block.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/klippa.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/ek.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/bjork.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/ronn.webp", w = 4, h = 4},
+  {path = "modules/kullen/res/tall.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/gran.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-0.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-1.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-2.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-3.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-4.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-5.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-topp.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/himmel-berg.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-moln-0.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-moln-1.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-moln-2.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
+  {path = "modules/glantan/res/dimhjort.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/dimhjort-yta.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/dimhjort-huvud.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/dimhjort-huvud-yta.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/dimhjort.vyt"},
+]
+events = [
+  {kind = "key_down", code = 26, after_frames = 120},
+  {kind = "key_down", code = 79, after_frames = 40},
+  {kind = "key_up", code = 79, after_frames = 16},
+]
+
+[[case]]
+name = "glantan-844x390@2"
+module = "glantan"
+width = 844
+height = 390
+scale = 2
+frames = 220
+resources = [
+  {path = "modules/kullen/res/hjalte.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte.vyt"},
+  {path = "modules/kullen/res/svard.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/svard-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/svard.vyt"},
+  {path = "modules/glantan/res/plats.bin"},
+  {path = "modules/glantan/res/mark.bin"},
+  {path = "modules/kullen/res/orter.bin"},
+  {path = "modules/glantan/res/trad.bin"},
+  {path = "modules/glantan/res/sten.bin"},
+  {path = "modules/glantan/res/vaxter.bin"},
+  {path = "modules/glantan/res/himmel.bin"},
+  {path = "modules/glantan/res/skog.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/stig.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/back.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/back-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/berg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/orter.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/block.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/klippa.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/ek.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/bjork.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/ronn.webp", w = 4, h = 4},
+  {path = "modules/kullen/res/tall.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/gran.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-0.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-1.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-2.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-3.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-4.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-5.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-topp.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/himmel-berg.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-moln-0.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-moln-1.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/himmel-moln-2.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
+  {path = "modules/glantan/res/dimhjort.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/dimhjort-yta.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/dimhjort-huvud.webp", w = 1024, h = 1024},
+  {path = "modules/glantan/res/dimhjort-huvud-yta.webp", w = 512, h = 512},
+  {path = "modules/glantan/res/dimhjort.vyt"},
 ]

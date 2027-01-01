@@ -912,7 +912,12 @@ export async function servedViewer({ send, evaluate }) {
     let t6 = await thumbs();
     check(t6.pad === '' && t6.bar === 'flex' && t6.high === th - BAR, `a telephone, before the lock: the pad "${t6.pad}", the row ${t6.bar}, the page ${t6.high} high`);
     let tb = await lay(1, 300, 200);
-    // The answer to the lock it asks for comes after it, on a slow machine later than this.
+    // The answer to the lock it asks for comes after it, on a slow machine
+    // later than this; and on one that is slower still the press does too.
+    for (const end = Date.now() + 5000; Date.now() < end && tb[1] !== 2 && tb[1] !== 11; await sleep(100)) {
+      const c = await canvas();
+      tb = eventBars(c.px, c.w);
+    }
     check(tb[1] === 2 || tb[1] === 11, `a finger is the page's pointer: kind ${tb[1]} last (2: down, 11: and the lock)`);
     await lift(1);
     await sleep(400);

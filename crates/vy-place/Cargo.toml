@@ -1,0 +1,15 @@
+[package]
+name = "vy-place"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A place out of files for Vy pages: ground, sky, trees, stones and what grows, and how much of it a frame has room for"
+
+[features]
+# As in vy-sdk: `span!` marks the parts of a frame for a build that is measured.
+spans = ["vy-sdk/spans"]
+
+[dependencies]
+vy-rules.workspace = true
+vy-sdk.workspace = true

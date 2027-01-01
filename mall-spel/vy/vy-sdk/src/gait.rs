@@ -231,7 +231,8 @@ impl Stance {
         }
         let lifts = feet.map(|f| 0.075 * much * math::sin(PI * f.u).max(0.0));
         // The hips go over the foot that bears, and down to the lower one.
-        let over = 0.35 * (lifts[1] - lifts[0]);
+        let left = (b.hips[0][0] - b.hips[1][0]).signum();
+        let over = 0.35 * left * (lifts[1] - lifts[0]);
         let down = low.max(-STEEP) - 0.25 * (lifts[0] + lifts[1]);
         let ankles: [V3; 2] = core::array::from_fn(|k| {
             let at = feet[k].now().0;

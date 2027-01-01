@@ -10,28 +10,38 @@
 use alloc::vec::Vec;
 use rules::hill::height;
 use rules::{far, Does, World, GUARDS, GUARD_HEW, HURTS, SEATS, SWORD};
+use vy_place::thrift;
 use vy_sdk::beat::Beat;
 use vy_sdk::fight::Does as Fights;
 use vy_sdk::figure::{Body, Figure, Things};
 use vy_sdk::gait::{Feet, Legs, Measure, On, Stride};
 use vy_sdk::math::{exp, sqrt};
-use vy_sdk::moves::{Clips, Moves, Stands};
+use vy_sdk::moves::{Moves, Stands};
 use vy_sdk::prelude::*;
+use vy_sdk::sight::Sight;
 use vy_sdk::space::{place, turn, V3};
 use vy_sdk::store::Store;
 
-use crate::steg::{GUARD_RUNS, GUARD_WALKS, HERO};
+use crate::steg::{BLADE, GUARD_RUNS, GUARD_WALKS, HERO};
 use crate::world::on;
+use crate::{GUARD_CLOTH, GUARD_IMAGE, HERO_CLOTH, HERO_IMAGE};
 
 /// The blows of a guard: the clip, and where in it it begins, bites and ends.
 /// The first is over its head, and may be parried; the other goes all round.
 const GUARD_BLOWS: [(&str, [f32; 3]); 2] =
     [("Hugg", [0.0, 1.17, 2.2]), ("Hugg2", [0.0, 0.79, 1.75])];
 
-/// How far from the eye a guard is drawn in its simpler shape, and how far
-/// from the one who plays it is posed every other frame.
-const FAR: f32 = 11.0;
+/// How far from the eye a hero and a guard are drawn in their simpler shape,
+/// and how far from the one who plays a guard is posed every other frame.
+const FAR: [f32; 2] = [5.5, 11.0];
 const REMOTE: f32 = 15.0;
+/// How far from its middle anything of a figure reaches, what it holds with it.
+const TALL: f32 = 2.2;
+
+/// A guard's pictures: its body, and what it wears.
+const GUARDS_IMAGES: [ResourceId; 2] = [GUARD_IMAGE, GUARD_CLOTH];
+/// A hero's.
+const HEROES_IMAGES: [ResourceId; 2] = [HERO_IMAGE, HERO_CLOTH];
 
 /// How long a round of reeling is.
 const REELS: f32 = 2.4;
@@ -65,8 +75,8 @@ pub(crate) struct People {
     fell: Vec<Fell>,
     /// What a hero and a guard hold.
     held: [Things<'static>; 2],
-    /// A guard far off.
-    far: Body<'static>,
+    /// A hero and a guard far off.
+    far: [Body<'static>; 2],
     frame: usize,
 }
 
@@ -111,7 +121,11 @@ impl People {
         let mut all = Vec::new();
         for k in 0..SEATS + GUARDS {
             let name = if k < SEATS { "hero" } else { "guard" };
-            let figure = Figure::of(store.body(name)?);
+            let figure = Figure::of(store.body(name)?.painted(if k < SEATS {
+                &HEROES_IMAGES
+            } else {
+                &GUARDS_IMAGES
+            }));
             let legs = Legs::usual(figure.asset())?;
             all.push(One {
                 feet: Feet::new(legs),
@@ -121,7 +135,7 @@ impl People {
                 seen: false,
                 time: 0.3 * k as f32,
                 moves: if k < SEATS {
-                    Some(Moves::new(figure.asset(), &Clips::SWORD, HERO)?)
+                    Some(Moves::new(figure.asset(), &BLADE, HERO)?)
                 } else {
                     None
                 },
@@ -134,7 +148,10 @@ impl People {
             all,
             fell: Vec::new(),
             held: [held("svard")?, held("slagga")?],
-            far: store.body("guard-far")?,
+            far: [
+                store.body("hero-far")?.painted(&HEROES_IMAGES),
+                store.body("guard-far")?.painted(&GUARDS_IMAGES),
+            ],
             frame: 0,
         })
     }
@@ -185,11 +202,6 @@ impl People {
         self.all.get(seat).filter(|o| o.seen).map(|o| o.at)
     }
 
-    /// How many heroes there are to draw.
-    pub(crate) fn heroes(&self) -> usize {
-        self.all.iter().take(SEATS).filter(|o| o.seen).count()
-    }
-
     /// Where the fire is that each hero carries, in the lantern at the hip.
     pub(crate) fn lanterns(&self) -> impl Iterator<Item = V3> + '_ {
         self.all
@@ -211,16 +223,42 @@ impl People {
             .point("grepp", [0.0, 0.05 + 0.76 * u, 0.0])
     }
 
-    /// Those that are seen, and their numbers. One the eye is in, or as good
-    /// as, is left out: there is nothing to see but the inside of it.
-    fn drawn(&self, eye: V3) -> impl Iterator<Item = (usize, &One)> {
+    /// Those that are seen, or whose shadow is, and their numbers. One the eye
+    /// is in, or as good as, is left out: there is nothing to see but the
+    /// inside of it.
+    fn drawn<'a>(&'a self, eye: V3, sight: &'a Sight) -> impl Iterator<Item = (usize, &'a One)> {
         let near = move |o: &One| far(o.at, [eye[0], eye[2]]) < 0.8 && eye[1] < on(o.at, 2.6)[1];
+        let seen = |o: &One| {
+            let mid = on(o.at, 1.2);
+            sight.sees(mid, TALL) || sight.sees_shadow(mid, TALL)
+        };
         let all = self.all.iter().enumerate();
-        all.filter(move |(_, o)| o.seen && !near(o))
+        all.filter(move |(_, o)| o.seen && !near(o) && seen(o))
     }
 
-    pub(crate) fn meshes(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
-        for (k, one) in self.drawn(eye) {
+    /// Whether the `k`th of them is so far off that its simpler shape does.
+    fn plain(k: usize, one: &One, eye: V3) -> bool {
+        far(one.at, [eye[0], eye[2]]) > FAR[usize::from(k >= SEATS)]
+    }
+
+    /// About how much fuel they cost in this frame: each a pose, and those
+    /// that are drawn their shape and what they hold. What is green has what
+    /// they leave (`vy_place::thrift`).
+    pub(crate) fn fuel(&self, eye: V3, sight: &Sight) -> f32 {
+        let posed = self.all.iter().filter(|o| o.seen).count() as f32 * thrift::POSE;
+        let drawn = self.drawn(eye, sight).map(|(k, one)| {
+            let shape = if Self::plain(k, one, eye) {
+                self.far[usize::from(k >= SEATS)].fuel()
+            } else {
+                one.figure.fuel() - thrift::POSE
+            };
+            shape + self.held[usize::from(k >= SEATS)].fuel()
+        });
+        posed + drawn.sum::<f32>()
+    }
+
+    pub(crate) fn meshes(&self, f: &mut Frame, eye: V3, sight: &Sight) -> Result<(), VyError> {
+        for (k, one) in self.drawn(eye, sight) {
             // Where the hand's grip is, and which way its own ways point.
             let p = |v: V3| one.figure.point("grepp", v);
             let (o, x, y, z) = (
@@ -241,14 +279,20 @@ impl People {
     }
 
     /// Draws them, each hero in a shade of its own.
-    pub(crate) fn bends(&self, f: &mut Frame, w: &World, eye: V3) -> Result<(), VyError> {
+    pub(crate) fn bends(
+        &self,
+        f: &mut Frame,
+        w: &World,
+        eye: V3,
+        sight: &Sight,
+    ) -> Result<(), VyError> {
         const SHADES: [V3; SEATS] = [
             [1.0, 1.0, 1.0],
             [0.72, 0.95, 1.25],
             [0.8, 1.2, 0.75],
             [1.3, 1.05, 0.6],
         ];
-        for (k, one) in self.drawn(eye) {
+        for (k, one) in self.drawn(eye, sight) {
             let mut tint = if k < SEATS { SHADES[k] } else { [1.0; 3] };
             // Struck, it is light for a moment.
             let (stop, hurt) = if k < SEATS {
@@ -264,8 +308,9 @@ impl People {
             if stop > 0.0 && hurt {
                 tint = tint.map(|v| (1.9 * v).min(2.0));
             }
-            if k >= SEATS && far(one.at, [eye[0], eye[2]]) > FAR {
-                one.figure.bends_as(f, &self.far, tint)?;
+            if Self::plain(k, one, eye) {
+                one.figure
+                    .bends_as(f, &self.far[usize::from(k >= SEATS)], tint)?;
             } else {
                 one.figure.bends(f, tint)?;
             }
@@ -277,7 +322,8 @@ impl People {
 /// Where foot `foot` of the one at `at` came down.
 fn foot_of(who: usize, at: [f32; 2], foot: usize) -> Fell {
     let at = on(at, 0.05);
-    let side = if foot == 0 { 0.1 } else { -0.1 };
+    // Its left is where x is less: see `verktyg/till_glb.py`.
+    let side = if foot == 0 { -0.1 } else { 0.1 };
     Fell {
         who,
         at: [at[0] + side, at[1], at[2]],

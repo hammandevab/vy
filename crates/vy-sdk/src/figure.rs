@@ -40,9 +40,25 @@ pub struct Body<'a> {
     asset: Rc<Asset<'a>>,
     ids: Rc<RefCell<Vec<ModelId>>>,
     image: ResourceId,
+    /// Its images in the file's order, when it has several.
+    images: Rc<[ResourceId]>,
 }
 
 impl<'a> Body<'a> {
+    /// About how much fuel it costs to draw it once: its triangles and its
+    /// joints, as [`crate::thrift`] counts them.
+    pub fn fuel(&self) -> f32 {
+        use crate::thrift::{JOINT, THING, TRIANGLE};
+        let part = |p: &Part<'_>| {
+            let turns = p.model.get(4..8).and_then(|b| b.first_chunk::<4>());
+            let turns = turns.map_or(0, |b| u32::from_le_bytes(*b));
+            let skin = p.skin.and_then(|k| self.asset.skins.get(usize::from(k)));
+            let joints = skin.map_or(0, |s| s.joints.len());
+            THING + TRIANGLE * (turns / 3) as f32 + JOINT * joints as f32
+        };
+        self.asset.parts.iter().map(part).sum()
+    }
+
     /// Reads an asset `vy-dev import` made, whose painted image is `image`:
     /// `Arg` when the bytes are not one. For a large one a frame of its own.
     pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
@@ -50,7 +66,23 @@ impl<'a> Body<'a> {
             asset: Rc::new(Asset::parse(bytes).map_err(|_| VyError::Arg)?),
             ids: Rc::default(),
             image,
+            images: Rc::from([]),
         })
+    }
+
+    /// The same painted with several images, in the order the file names
+    /// them ([`Asset::images`](crate::asset::Asset::images)): a figure whose
+    /// skin and armour are one and whose clothes are another has twice the
+    /// room for them. A part of an image that is not here has the first.
+    pub fn painted(mut self, images: &[ResourceId]) -> Self {
+        self.images = Rc::from(images);
+        self
+    }
+
+    /// The image `part` is painted with.
+    fn image_of(&self, part: &Part<'_>) -> Option<ResourceId> {
+        let own = |k: u16| self.images.get(usize::from(k)).copied();
+        part.image.map(|k| own(k).unwrap_or(self.image))
     }
 
     /// What was read.
@@ -107,7 +139,7 @@ impl<'a> Body<'a> {
         mesh.tint = core::array::from_fn(|k| part.tint[k] * tint[k]);
         mesh.gloss = part.gloss;
         mesh.unlit = part.unlit;
-        mesh.image = part.image.map(|_| self.image);
+        mesh.image = self.image_of(part);
         mesh
     }
 }
@@ -140,6 +172,11 @@ pub struct Figure<'a> {
 }
 
 impl<'a> Figure<'a> {
+    /// About how much fuel it costs to pose it and draw it, once.
+    pub fn fuel(&self) -> f32 {
+        crate::thrift::POSE + self.body.fuel()
+    }
+
     /// Reads an asset `vy-dev import` made, whose painted image is `image`:
     /// `Arg` when the bytes are not one. For a large one a frame of its own.
     pub fn new(bytes: &'a [u8], image: ResourceId) -> Result<Self, VyError> {
@@ -404,8 +441,16 @@ impl<'a> Crowd<'a> {
     pub fn pose(&mut self, pose: &Pose) -> usize {
         let a = &self.body.asset;
         let world = a.world(pose);
-        self.poses
-            .push((0..a.skins.len()).map(|s| a.joints(s, &world)).collect());
+        // Not of a skin that no part hangs on.
+        let hangs = |s: usize| a.parts.iter().any(|p| p.skin == Some(s as u16));
+        let joints = |s: usize| {
+            if hangs(s) {
+                a.joints(s, &world)
+            } else {
+                Vec::new()
+            }
+        };
+        self.poses.push((0..a.skins.len()).map(joints).collect());
         self.poses.len() - 1
     }
 
@@ -464,6 +509,11 @@ struct Laid {
 }
 
 impl<'a> Things<'a> {
+    /// About how much fuel it costs to draw them.
+    pub fn fuel(&self) -> f32 {
+        self.body.fuel() * self.at.len() as f32
+    }
+
     /// Reads an asset, as [`Figure::new`], to stand at each of `at`, with
     /// a tint each.
     pub fn new(bytes: &'a [u8], image: ResourceId, at: Vec<(M34, V3)>) -> Result<Self, VyError> {
@@ -523,7 +573,7 @@ impl<'a> Things<'a> {
                 .collect();
             let ball = part.ball();
             Laid {
-                image: part.image.map(|_| b.image),
+                image: b.image_of(part),
                 unlit: part.unlit,
                 balls: instances.iter().map(|i| moved(&i.matrix, ball)).collect(),
                 instances,

@@ -532,5 +532,21 @@ fn one_far_off_is_drawn_in_the_near_ones_pose() {
         all.len(),
         near.asset().parts.len() + far.asset().parts.len()
     );
-    assert!(all.iter().all(|b| b == &all[0]), "one place, and one pose");
+    assert!(all.iter().all(|b| b.0 == all[0].0), "one place");
+    // Each part is sent the joints it hangs on, and wherever a joint is sent it
+    // is in the same pose.
+    let parts = [near.asset(), far.asset()];
+    let parts = parts
+        .iter()
+        .flat_map(|a| a.parts.iter().map(move |p| (a, p)));
+    let mut poses = std::collections::BTreeMap::new();
+    for ((asset, part), (_, sent)) in parts.zip(&all) {
+        let skin = &asset.skins[usize::from(part.skin.unwrap())];
+        assert_eq!(sent.len(), 48 * skin.joints.len());
+        for (&joint, m) in skin.joints.iter().zip(sent.chunks(48)) {
+            let name = asset.nodes[usize::from(joint)].name;
+            assert_eq!(*poses.entry(name).or_insert(m), m, "{name}: one pose");
+        }
+    }
+    assert!(poses.len() > 60);
 }

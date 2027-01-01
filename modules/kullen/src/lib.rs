@@ -16,6 +16,7 @@
 //! | `src/lib.rs` | here: keys in, a step, the eye, the picture, the menus |
 //! | `src/world.rs` | what the hill looks like |
 //! | `src/people.rs` | which pose each figure has |
+//! | `src/crowd.rs` | the dearest frame there can be, for `tools/crowd_fuel.sh` |
 //! | `src/fx.rs`, `src/sounds.rs` | sparks, light, and what is heard |
 //! | `src/words.rs` | every word on the screen |
 //! | `src/steg.rs` | how the figures' steps go, written by `vy-dev gait` |
@@ -23,16 +24,14 @@
 
 extern crate alloc;
 
+mod crowd;
 mod fx;
 mod menu;
 mod people;
-mod sky;
 mod sounds;
 mod steg;
 mod words;
 mod world;
-// The numbers of the light, as `smide/himmel.py` writes them.
-mod light;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -42,6 +41,7 @@ use menu::Menu;
 use people::People;
 use rules::{hill, Ask, Game, What, SEATS, SWORD as ARMS};
 use sounds::Sounds;
+use vy_place::sky::SkyImages;
 use vy_sdk::acts::{key, trigger, Act, Acts, Kept};
 use vy_sdk::aim::{Aim, Mark};
 use vy_sdk::beat;
@@ -50,7 +50,7 @@ use vy_sdk::fight;
 use vy_sdk::follow::{Eye, Follow, Held, Veil};
 use vy_sdk::keep::{Loaded, Saves, Shelf, Tells, Why};
 use vy_sdk::load::ALL;
-use vy_sdk::m3::{Grade, Look, Scene, Shade};
+use vy_sdk::m3::{Grade, Scene, Shade};
 use vy_sdk::math::cos;
 use vy_sdk::math::sin;
 use vy_sdk::prelude::*;
@@ -95,15 +95,22 @@ pub(crate) const MAUL: ResourceId = ResourceId(27);
 pub(crate) const STONES_FILE: ResourceId = ResourceId(29);
 pub(crate) const BEACON_FILE: ResourceId = ResourceId(30);
 /// The place: the sky in seven pictures, the ground, and what it is of.
-pub(crate) const SKY_IMAGES: [ResourceId; 7] = [
-    ResourceId(31),
-    ResourceId(32),
-    ResourceId(33),
-    ResourceId(34),
-    ResourceId(35),
-    ResourceId(36),
-    ResourceId(37),
-];
+pub(crate) const HEAVEN: SkyImages = SkyImages {
+    bowl: [
+        ResourceId(31),
+        ResourceId(32),
+        ResourceId(33),
+        ResourceId(34),
+        ResourceId(35),
+        ResourceId(36),
+        ResourceId(37),
+    ],
+    hills: ResourceId(45),
+    clouds: [ResourceId(46), ResourceId(47), ResourceId(48)],
+    glow: SPARK,
+};
+pub(crate) const SKY_FILE: ResourceId = ResourceId(49);
+pub(crate) const SAND_MATTER: ResourceId = ResourceId(50);
 pub(crate) const MARK_FILE: ResourceId = ResourceId(38);
 pub(crate) const SAND: ResourceId = ResourceId(39);
 pub(crate) const CLIFF: ResourceId = ResourceId(40);
@@ -118,15 +125,23 @@ pub(crate) const PINE: ResourceId = ResourceId(16);
 
 /// The guard in a simpler form, for one who stands far away.
 pub(crate) const GUARD_FAR: ResourceId = ResourceId(44);
+/// What the figures wear: a picture of its own beside the one of their bodies.
+pub(crate) const HERO_CLOTH: ResourceId = ResourceId(51);
+pub(crate) const GUARD_CLOTH: ResourceId = ResourceId(52);
+pub(crate) const HERO_WEAVE: ResourceId = ResourceId(53);
+pub(crate) const GUARD_WEAVE: ResourceId = ResourceId(54);
+/// The hero in a simpler form, for the others who play when they are far away.
+pub(crate) const HERO_FAR: ResourceId = ResourceId(55);
 
 /// The bodies, and which places need them. This game has one place.
-static WARES: [Ware; 6] = [
+static WARES: [Ware; 7] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
     Ware::file("guard", GUARD, GUARD_IMAGE, ALL),
     Ware::file("svard", SWORD, SWORD_IMAGE, ALL),
     Ware::file("slagga", MAUL, MAUL_IMAGE, ALL),
     Ware::file("fyr", BEACON_FILE, BEACON, ALL),
     Ware::file("guard-far", GUARD_FAR, GUARD_IMAGE, ALL),
+    Ware::file("hero-far", HERO_FAR, HERO_IMAGE, ALL),
 ];
 
 /// What the player can do, and with what from the start.
@@ -224,6 +239,8 @@ pub(crate) struct Page {
     /// Seconds since the page began; when the player was last struck, and last
     /// struck somebody, and how hard.
     now: f32,
+    /// How long the picture before this one stood.
+    pub(crate) dt: f32,
     struck: (f32, f32),
     bit: (f32, f32),
     locked: bool,
@@ -249,8 +266,9 @@ impl Page {
         {
             self.people = People::of(&self.store);
             self.whole = self.people.is_some();
+            // To make them is a frame's work: the next is the first with them.
         }
-        Ok(self.whole)
+        Ok(false)
     }
 
     /// What the player asks of the rules now. A press is in one ask alone.
@@ -305,7 +323,7 @@ impl Page {
     pub(crate) fn marks(&self) -> Vec<Mark> {
         let me = self.table.me();
         (1..)
-            .zip(&self.table.world().guards)
+            .zip(&crowd::drawn(self.table.world()).guards)
             .filter(|(_, g)| {
                 matches!(
                     g.does,
@@ -376,9 +394,11 @@ impl Page {
         let Some(people) = &mut self.people else {
             return Ok(());
         };
-        let (rules, me) = (self.table.world(), self.table.me());
-        people.pose(rules, me, dt)?;
-        self.fx.frame(rules, people, self.now);
+        let (rules, me) = (crowd::drawn(self.table.world()), self.table.me());
+        vy_sdk::span!("poses");
+        people.pose(&rules, me, dt)?;
+        vy_sdk::span!("sparks and steps");
+        self.fx.frame(&rules, people, self.now);
         for foot in people.fell() {
             self.sounds
                 .step(foot.at, if foot.who == me { 0.5 } else { 0.35 });
@@ -474,6 +494,8 @@ impl Page {
         let held = |code| if key_down(code) { 1.0 } else { 0.0 };
         let turns = held(key::RIGHT) - held(key::LEFT);
         self.cam.turn([2.4 * dt * turns, 0.0]);
+        #[cfg(feature = "crowd")]
+        self.cam.turn([crowd::TURN, 0.0]);
         let hero = &self.table.world().heroes[me];
         let mut held = Held::man(on(at, hero.body.y));
         // The nearest who hunts him is to be in the picture as well.
@@ -511,43 +533,21 @@ impl Page {
             _ => on([0.0; 2], 0.0),
         };
         let focal = 0.5 * h / HALF_TAN * self.narrow() / self.eye.wide;
-        Scene {
-            view: look(self.eye.at, self.eye.target),
-            focal: focal.max(1.0),
-            centre: [0.5 * w, 0.5 * h],
-            near: 0.12,
-            far: 700.0,
-            sun_dir: unit(light::SUN_AT),
-            sun: light::SUN,
-            sky: light::SKY,
-            ground: light::GROUND,
-            fog: light::FOG,
-            fog_start: 40.0,
-            fog_full: 620.0,
-            fog_most: 0.94,
-            shadow_centre: middle,
-            shadow_radius: 17.0,
-            shadow_reach: 60.0,
-            clear: light::FOG,
-        }
+        let view = look(self.eye.at, self.eye.target);
+        self.world.light().scene(view, focal, (w, h), middle)
     }
 
     #[inline(never)]
-    fn picture(&mut self, f: &mut Frame) -> Result<(), VyError> {
+    fn picture(&mut self, f: &mut Frame, dt: f32) -> Result<(), VyError> {
         let Some(people) = &self.people else {
             return Ok(());
         };
-        let rules = self.table.world();
+        let rules = &crowd::drawn(self.table.world());
         f.scene(&self.scene())?;
         let sight = Sight::new(&self.scene(), (self.window.width, self.window.height));
         self.world.meshes(f, &sight)?;
-        people.meshes(f, self.eye.at)?;
-        f.look(&Look {
-            exposure: light::EXPOSURE,
-            bloom: 0.2,
-            bloom_from: 1.2,
-            haze: 0.16,
-        })?;
+        people.meshes(f, self.eye.at, &sight)?;
+        f.look(&self.world.light().look())?;
         for light in self.fx.lights(rules, people, self.now).into_iter().take(8) {
             f.light(&light)?;
         }
@@ -568,13 +568,14 @@ impl Page {
         self.world.matters(f, self.now)?;
         // The figures first: a list has room for so much, and the last of the
         // grass is what can be left out.
-        people.bends(f, rules, self.eye.at)?;
+        vy_sdk::span!("figures");
+        people.bends(f, rules, self.eye.at, &sight)?;
         match self.world.many(
             f,
             &sight,
             &self.veil,
             (self.eye.at, self.eye.target),
-            people.heroes(),
+            (dt, people.fuel(self.eye.at, &sight)),
         ) {
             Err(VyError::DlFull) => {}
             other => other?,
@@ -701,6 +702,7 @@ impl App for Page {
             said: ("", 0.0),
             there: None,
             now: 0.0,
+            dt: 0.0,
             struck: (-9.0, 0.0),
             bit: (-9.0, 0.0),
             locked: false,
@@ -728,11 +730,14 @@ impl App for Page {
     fn frame(&mut self, f: &mut Frame, dt_ms: i32) -> Result<(), VyError> {
         let dt = dt_ms.clamp(0, 100) as f32 / 1000.0;
         self.now += dt;
+        self.dt = dt;
         // It is a game: there is always another frame.
         request_frame();
+        vy_sdk::span!("loading");
         if !self.loads()? {
             return self.curtain(f);
         }
+        vy_sdk::span!("rules");
         self.sounds.desk.frame(now_ms());
         // Alone a pause is a pause. In a room the others go on.
         let stands = self.shows == Shows::Paused && self.table.seat() == Seat::Alone;
@@ -747,12 +752,14 @@ impl App for Page {
             }
         }
         self.keeps_there(dt_ms);
+        vy_sdk::span!("the eye");
         self.looks(dt);
         let way = unit(vy_sdk::space::sub(self.eye.target, self.eye.at));
         let rules = self.table.world();
         let burns = if rules.lit > 0 { 0.9 } else { 0.0 };
         self.sounds.frame((self.eye.at, way), burns);
-        self.picture(f)?;
+        self.picture(f, dt)?;
+        vy_sdk::span!("on the screen");
         self.sounds.send();
         self.over(f)
     }
@@ -779,6 +786,10 @@ impl App for Page {
                 }
             }
             self.menu.start = start;
+        }
+        if !self.whole {
+            // The curtain has nothing to press.
+            return false;
         }
         if self.shows != Shows::Plays || self.done() {
             self.acts.event(&event);

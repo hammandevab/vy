@@ -17,6 +17,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 480 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
+| Gläntan | `glantan` | inga | 220 KB, 31 bilder och 9 filer om 9 MB, de flesta Kullens |
 | Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 263 KB, två figurer om 1,3 MB, tre bilder, och en regelmodul på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
@@ -1113,6 +1114,16 @@ klienten har från v0.9.0.
 
 Fallen: `ljud-1000x760@1`, `ljud-420x760@2` och `ljud-1000x760@1-hus` (in genom dörren, med musikbytet och
 radion), vars ljudlistor står i `conformance/sound/ljud-hus.txt`.
+
+## Gläntan (`glantan`)
+
+En skogsglänta med en bäck, strax efter soluppgången, att gå omkring i med Kullens vandrare. Sidan är en fil på 440 rader: gubben, ögat bakom
+honom och tangenterna. Själva platsen är inte skriven i den, utan gjord av ett recept på en sida (`recept/glantan.toml` i vy2) och ritad av
+`crates/vy-place`: `Place::new`, `builds`, `ground` att gå på, `frames`, `meshes`, `matters`, `many` och `waters`. Kopiera den för en egen plats;
+handboken heter `docs/PLATS.md` i vy2.
+
+Skogen är 165 träd och 317 stenar. När de som syns blir för dyra ritas de enklare på håll, så att en bildruta kostar högst omkring 5,4
+miljoner (`vy_sdk::thrift`). Fallet: `glantan-1280x800@1`.
 
 ## Kullen (`kullen`)
 

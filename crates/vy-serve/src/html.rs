@@ -70,11 +70,16 @@ pub const SOURCE: &str = "https://github.com/hammandevab/vy";
 
 /// The pages the front page lifts out, in order, with a line each: those
 /// of them the site has (the manifests' summaries are long).
-pub const FEATURED: [(&str, &str); 4] = [
+pub const FEATURED: [(&str, &str); 5] = [
     (
         "kullen",
         "Fyren på toppen har slocknat, och den vaktas. Ett litet spel i 3D, ensam eller med tre \
          vänner, där varje figur och sten är skriven som kod.",
+    ),
+    (
+        "glantan",
+        "En skogsglänta i morgondimma, med en bäck och en hjort som lyssnar när du kommer. Hela \
+         platsen är gjord ur ett recept på en sida.",
     ),
     (
         "arena",

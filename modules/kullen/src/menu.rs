@@ -6,8 +6,9 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use rules::{What, LIFE, SEATS};
+use rules::{Does, What, GUARDS, GUARD_LIFE, LIFE, SEATS};
 use vy_sdk::acts::Words;
+use vy_sdk::hud::{self, Caps, Gauge, Side};
 use vy_sdk::prelude::*;
 use vy_sdk::table::Seat;
 use vy_sdk::ui::{Button, Checkbox, Input, Label, Palette, Slider, TextBox, Theme, CONTROL_H};
@@ -18,18 +19,32 @@ use crate::{words, Home, Page, Shows, BLOCK, HEAVY, HEW, LEAP, LOCK, ROLL};
 const INK: Color = Color::rgb(0xF8, 0xF4, 0xEA);
 const DIM: Color = Color::rgb(0xD6, 0xDC, 0xD2);
 const VEIL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0xC4);
-/// Half the width of the title where it stands beside the island.
-const ASIDE: f32 = 238.0;
+/// Where the title stands beside the island: from the left, and how wide.
+const LEFT: f32 = 64.0;
+const WIDE: f32 = 440.0;
 const PANEL: Color = Color::rgba(0x12, 0x1C, 0x1A, 0x96);
-const HEART: Color = Color::rgb(0xE2, 0x5A, 0x44);
-const AIR: Color = Color::rgb(0x8F, 0xC4, 0x9A);
+const HEART: Color = Color::rgb(0xC9, 0x3F, 0x2E);
+const AIR: Color = Color::rgb(0x9F, 0xC2, 0x8C);
+const SPENT: Color = Color::rgb(0x6A, 0x72, 0x6C);
 const EMPTY: Color = Color::rgba(0xFF, 0xFF, 0xFF, 0x30);
+const GOLD: Color = Color::rgb(0xE9, 0xB4, 0x5C);
+/// The mouse's buttons as they are written on a key.
+const KEYS: Words = Words {
+    mouse: ["Vänsterklick", "Högerklick", "Mittklick", "Bakåt", "Framåt"],
+    ..Words::SWEDISH
+};
+/// How long how one plays is told to one who has not come far yet, seconds.
+const TELLS: f32 = 14.0;
 
 pub(crate) struct Menu {
     theme: Theme,
     big: StyleId,
     middle: StyleId,
     small: StyleId,
+    caps: Caps,
+    /// One's life and breath, and the guards' lives, as they are shown.
+    bars: [Gauge; 2],
+    theirs: [Gauge; GUARDS],
     name: TextBox,
     code: TextBox,
     alone: Button,
@@ -75,15 +90,24 @@ impl Rows {
 impl Menu {
     pub(crate) fn new(home: &Home) -> Result<Self, VyError> {
         let palette = Palette {
-            accent: Color::rgb(0xE9, 0xB4, 0x5C),
+            surface: Color::rgb(0x18, 0x21, 0x20),
+            border: Color::rgb(0x5A, 0x64, 0x5C),
+            accent: GOLD,
             on_accent: Color::rgb(0x24, 0x1A, 0x0C),
             ..Palette::DARK
         };
         Ok(Menu {
             theme: Theme::custom(palette, Font::Sans, 16.0)?,
-            big: text_style(Font::Sans, 44.0, 700, INK)?,
-            middle: text_style(Font::Sans, 20.0, 700, INK)?,
+            big: text_style(Font::Serif, 54.0, 700, INK)?,
+            middle: text_style(Font::Serif, 24.0, 700, INK)?,
             small: text_style(Font::Sans, 15.0, 400, DIM)?,
+            caps: Caps {
+                key: text_style(Font::Sans, 13.0, 700, INK)?,
+                does: text_style(Font::Sans, 14.0, 400, INK)?,
+                centred: true,
+            },
+            bars: [Gauge::default(); 2],
+            theirs: [Gauge::default(); GUARDS],
             name: TextBox::new(-1).with_max_len(16).with_text(&home.name),
             code: TextBox::new(-2).with_max_len(8),
             alone: Button::new(-3),
@@ -125,22 +149,17 @@ impl Page {
     fn title_rows(&self) -> (Rect, Rect, [Rect; 2]) {
         // Low windows, as a phone on its side, begin higher up.
         let mut rows = self.column(if self.window.height < 520.0 {
-            0.36
+            0.4
         } else {
-            0.46
+            0.44
         });
+        if self.aside() {
+            (rows.x, rows.w) = (LEFT, WIDE);
+        }
         let [name, code] = rows.two(CONTROL_H);
         let alone = rows.next(CONTROL_H + 6.0);
         let together = rows.next(CONTROL_H);
-        let there = |r: Rect| {
-            Rect::new(
-                r.x + self.across().0 - 0.5 * self.window.width,
-                r.y,
-                r.w,
-                r.h,
-            )
-        };
-        (there(name), there(code), [there(alone), there(together)])
+        (name, code, [alone, together])
     }
 
     /// Whether the title stands to the left of the picture, and the island
@@ -153,7 +172,7 @@ impl Page {
     fn across(&self) -> (f32, f32) {
         let w = self.window.width;
         if self.aside() {
-            (ASIDE, 2.0 * ASIDE - 24.0)
+            (LEFT + 0.5 * WIDE, WIDE)
         } else {
             (0.5 * w, (w - 32.0).clamp(80.0, 720.0))
         }
@@ -258,15 +277,26 @@ impl Page {
     /// What is shown while the hill is built.
     pub(crate) fn curtain(&self, f: &mut Frame) -> Result<(), VyError> {
         let (w, h) = (self.window.width, self.window.height);
-        f.rect(Rect::new(0.0, 0.0, w, h), 0.0, Color::rgb(0x2C, 0x46, 0x3E))?;
+        f.rect(Rect::new(0.0, 0.0, w, h), 0.0, Color::rgb(0x16, 0x1E, 0x24))?;
+        // As the evening it opens on: light low down.
+        let low = Rect::new(0.0, 0.4 * h, w, 0.6 * h);
+        hud::shade(
+            f,
+            low,
+            Side::Bottom,
+            Color::rgba(0xC8, 0x8A, 0x5A, 0x70),
+            self.window.scale,
+        )?;
         let m = &self.menu;
-        self.middle(f, 0.36 * h, m.big, words::TITLE, Role::Heading)?;
-        let wide = (0.5 * w).min(320.0);
-        let bar = Rect::new(0.5 * (w - wide), 0.36 * h + 76.0, wide, 6.0);
-        f.rect(bar, 3.0, EMPTY)?;
+        let y = 0.38 * h;
+        let big = self.middle(f, y, m.big, words::TITLE, Role::Heading)?;
+        let wide = (0.5 * w).min(260.0);
+        let bar = Rect::new(0.5 * (w - wide), y + big + 22.0, wide, 3.0);
+        f.rect(bar, 1.5, EMPTY)?;
         let share = self.share().clamp(0.02, 1.0);
-        f.rect(Rect::new(bar.x, bar.y, share * wide, bar.h), 3.0, INK)?;
-        let said = format!("{}: {} procent", words::LOADS, (100.0 * share) as i32);
+        f.rect(Rect::new(bar.x, bar.y, share * wide, bar.h), 1.5, GOLD)?;
+        self.middle(f, bar.bottom() + 16.0, m.small, words::LOADS, Role::Text)?;
+        let said = format!("{} procent", (100.0 * share) as i32);
         f.sem.node(Role::Progress, bar, &said)?;
         Ok(())
     }
@@ -313,6 +343,7 @@ impl Page {
             Shows::Title => self.title(f),
             Shows::Paused => self.pause(f),
             Shows::Plays => {
+                self.bars_go();
                 self.names(f)?;
                 self.aimed(f)?;
                 self.told(f)?;
@@ -327,29 +358,56 @@ impl Page {
     fn title(&mut self, f: &mut Frame) -> Result<(), VyError> {
         let (w, h) = (self.window.width, self.window.height);
         let low = h < 520.0;
-        if self.aside() {
-            f.rect(Rect::new(0.0, 0.0, 2.0 * ASIDE, h), 0.0, PANEL)?;
+        let aside = self.aside();
+        if aside {
+            let side = Rect::new(0.0, 0.0, 2.0 * (LEFT + WIDE), h);
+            hud::shade(
+                f,
+                side,
+                Side::Left,
+                Color::rgba(0x0B, 0x13, 0x15, 0xE8),
+                self.window.scale,
+            )?;
         } else {
-            let veil = Color::rgba(0x10, 0x1C, 0x1A, 0x84);
+            let veil = Color::rgba(0x0B, 0x13, 0x15, 0x90);
             f.rect(Rect::new(0.0, 0.0, w, h), 0.0, veil)?;
         }
         let across = self.across();
-        let y = if low { 0.06 * h } else { 0.17 * h };
         // A long name is written smaller.
-        let wide = text_measure(self.menu.big, 0.0, words::TITLE)?.w;
-        let style = if wide > across.1 {
-            self.menu.middle
+        let m = &self.menu;
+        let (style, words) = (m.big, words::TITLE);
+        let size = text_measure(style, 0.0, words)?;
+        let (style, size) = if size.w > across.1 {
+            (m.middle, text_measure(m.middle, across.1, words)?)
         } else {
-            self.menu.big
+            (style, size)
         };
-        let big = self.line(f, across, y, (style, words::TITLE, Role::Heading))?;
-        let mut y = y + big + 6.0;
-        for line in words::LEAD {
-            y += self.line(f, across, y, (self.menu.small, line, Role::Text))?;
-        }
         let (name, code, [alone, together]) = self.title_rows();
-        let said = words::seat(self.table.seat());
+        // What it is about stands right over what there is to press.
         let small = self.menu.small;
+        let lead: f32 = words::LEAD
+            .iter()
+            .map(|l| text_measure(small, across.1, l).map(|s| s.h))
+            .sum::<Result<f32, _>>()?;
+        let gap = if low { 6.0 } else { 14.0 };
+        let mut y = (name.y - 3.0 * gap - lead - size.h).max(8.0);
+        let left = |wide: f32| {
+            if aside {
+                LEFT
+            } else {
+                across.0 - 0.5 * wide
+            }
+        };
+        let at = Rect::new(left(size.w), y, size.w, size.h);
+        f.text(at.x, at.y, across.1, style, words)?;
+        f.sem.node(Role::Heading, at, words)?;
+        y += size.h + 0.4 * gap;
+        f.rect(Rect::new(left(56.0), y, 56.0, 2.0), 1.0, GOLD)?;
+        y += gap;
+        for line in words::LEAD {
+            y += self.says_at(f, left, across.1, y, line)?;
+        }
+        let said = words::seat(self.table.seat());
         let m = &mut self.menu;
         let theme = m.theme;
         m.name
@@ -358,55 +416,75 @@ impl Page {
             .draw(f, code, &theme, Label::hidden(words::CODE), words::CODE)?;
         m.alone.draw(f, alone, &theme, words::ALONE)?;
         m.together.draw(f, together, &theme, words::TOGETHER)?;
-        let mut y = together.y + together.h + 12.0;
-        y += self.told_of_keeping(f, across, y)?;
+        let mut y = together.bottom() + 14.0;
+        let (kept, until) = self.said;
+        if self.now <= until && !kept.is_empty() {
+            y += self.says_at(f, left, across.1, y, kept)? + 6.0;
+        }
         if !said.is_empty() {
-            y += self.line(f, across, y, (small, said, Role::Text))? + 6.0;
+            y += self.says_at(f, left, across.1, y, said)? + 6.0;
         }
         if self.home.best > 0 {
             let best = self.home.best / 60;
             let line = format!("Bästa tid {}:{:02}", best / 60, best % 60);
-            y += self.line(f, across, y, (small, &line, Role::Text))? + 6.0;
+            y += self.says_at(f, left, across.1, y, &line)? + 6.0;
         }
-        if !low {
-            for line in self.how(self.aside()) {
-                y += self.line(f, across, y, (small, &line, Role::Text))?;
-            }
+        if self.tells_keys() {
+            let caps = Caps {
+                centred: !aside,
+                ..self.menu.caps
+            };
+            let room = Rect::new(across.0 - 0.5 * across.1, y + 10.0, across.1, 0.0);
+            hud::keys(f, room, &caps, &self.how(), true)?;
         }
         Ok(())
     }
 
-    /// How one plays, with the names of what the player has: three lines, or
-    /// four `narrow` ones.
-    fn how(&self, narrow: bool) -> Vec<String> {
-        let sign = |k: usize| {
-            self.acts
-                .sign(k)
-                .map_or(String::new(), |s| s.name(&Words::SWEDISH))
-        };
-        let way = if self.acts.by_pad() {
-            String::from("Gå: vänster spak. Se dig om: höger spak.")
-        } else {
-            let keys = crate::WAY.map(sign).concat();
-            format!(
-                "Gå: {keys}. Se dig om: musen. {}: {}.",
-                words::ACTS[LOCK],
-                sign(LOCK)
-            )
-        };
-        let act = |k: usize| format!("{}: {}", words::ACTS[k], sign(k));
-        let hew = format!("{}. {}.", act(HEW), act(HEAVY));
-        let roll = format!("{}. {}.", act(ROLL), act(LEAP));
-        let rush = format!("Rusa: håll in {}.", sign(ROLL));
-        if narrow {
-            alloc::vec![way, hew, roll, format!("{}. {rush}", act(BLOCK))]
+    /// A small line where `left` says one so wide begins; how high it is.
+    fn says_at(
+        &self,
+        f: &mut Frame,
+        left: impl Fn(f32) -> f32,
+        most: f32,
+        y: f32,
+        text: &str,
+    ) -> Result<f32, VyError> {
+        let style = self.menu.small;
+        let size = text_measure(style, most, text)?;
+        let r = Rect::new(left(size.w), y, size.w, size.h);
+        f.text(r.x, r.y, most, style, text)?;
+        f.sem.node(Role::Text, r, text)?;
+        Ok(size.h)
+    }
+
+    /// Whether there is room for how one plays: a window that is narrow or
+    /// low is a telephone's, whose own buttons say what they do.
+    fn tells_keys(&self) -> bool {
+        self.window.width >= 720.0 && self.window.height >= 520.0
+    }
+
+    /// How one plays: what the player has, and what each does.
+    fn how(&self) -> Vec<(String, &'static str)> {
+        let sign = |k: usize| self.acts.sign(k).map_or(String::new(), |s| s.name(&KEYS));
+        let mut all = if self.acts.by_pad() {
+            alloc::vec![
+                (String::from("Vänster spak"), words::WALK),
+                (String::from("Höger spak"), words::LOOK),
+            ]
         } else {
             alloc::vec![
-                way,
-                format!("{hew} {}.", act(BLOCK)),
-                format!("{roll} {rush}")
+                (crate::WAY.map(sign).concat(), words::WALK),
+                (String::from("Mus"), words::LOOK),
             ]
+        };
+        all.extend([HEW, HEAVY, BLOCK, ROLL].map(|k| (sign(k), words::ACTS[k])));
+        let roll = sign(ROLL);
+        if !roll.is_empty() {
+            all.push((format!("Håll {roll}"), words::RUSH));
         }
+        all.extend([LEAP, LOCK].map(|k| (sign(k), words::ACTS[k])));
+        all.retain(|(key, _)| !key.is_empty());
+        all
     }
 
     /// What there is to say of what is kept, for a while; how high it is.
@@ -486,10 +564,10 @@ impl Page {
             let code = format!("Rummets kod: {}", self.table.code());
             y += self.middle(f, y, self.menu.middle, &code, Role::Text)? + 4.0;
         }
-        if h > 520.0 {
-            for line in self.how(false) {
-                y += self.middle(f, y, small, &line, Role::Text)?;
-            }
+        if self.tells_keys() {
+            let (mid, most) = self.across();
+            let room = Rect::new(mid - 0.5 * most, y + 14.0, most, 0.0);
+            hud::keys(f, room, &self.menu.caps, &self.how(), true)?;
         }
         Ok(())
     }
@@ -518,25 +596,70 @@ impl Page {
         Ok(())
     }
 
-    /// Four corners round the guard the eye is on.
+    /// Four corners round the guard the eye is on, and over each that fights
+    /// what it has left: its life, and under it how near it is to losing its
+    /// footing.
     fn aimed(&self, f: &mut Frame) -> Result<(), VyError> {
         let marks = self.marks();
-        let Some(m) = marks.iter().find(|m| m.id == self.aim.on()) else {
-            return Ok(());
-        };
-        let Some((x, y, far)) = self.seen(on(m.at, 1.0)) else {
-            return Ok(());
-        };
-        let half = (self.window.height / far.max(1.0)).clamp(16.0, 120.0) * self.aim.closes();
-        let (long, thick) = (0.3 * half, 2.0);
-        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-            let (cx, cy) = (x + sx * half, y + sy * 1.1 * half);
-            let left = if sx < 0.0 { cx } else { cx - long };
-            let top = if sy < 0.0 { cy } else { cy - long };
-            f.rect(Rect::new(left, cy - 0.5 * thick, long, thick), 1.0, INK)?;
-            f.rect(Rect::new(cx - 0.5 * thick, top, thick, long), 1.0, INK)?;
+        for m in &marks {
+            let k = m.id as usize - 1;
+            let (Some(g), Some(gauge)) =
+                (self.table.world().guards.get(k), self.menu.theirs.get(k))
+            else {
+                continue;
+            };
+            let on_it = m.id == self.aim.on();
+            let Some((x, y, far)) = self.seen(on(m.at, 1.0)) else {
+                continue;
+            };
+            if on_it {
+                let half =
+                    (self.window.height / far.max(1.0)).clamp(16.0, 120.0) * self.aim.closes();
+                hud::corners(f, (x, y), (half, 1.1 * half), INK)?;
+            }
+            // Far off, and one nobody has touched, says nothing.
+            if far > 16.0 || (!on_it && gauge.trail() > 0.999) {
+                continue;
+            }
+            let Some((x, y, _)) = self.seen(on(m.at, 2.55)) else {
+                continue;
+            };
+            let wide = (900.0 / far.max(4.0)).clamp(64.0, 150.0);
+            let r = Rect::new(x - 0.5 * wide, y.max(56.0), wide, 6.0);
+            let open = g.does == Does::Reels || g.poise.shaken > 0.0;
+            let name = match (on_it, open) {
+                (true, true) => words::GUARD_AIMED_OPEN,
+                (true, false) => words::GUARD_AIMED,
+                (false, true) => words::GUARD_OPEN,
+                (false, false) => words::GUARD,
+            };
+            gauge.draw(f, r, HEART, name)?;
+            let share = if open {
+                1.0
+            } else {
+                1.0 - (g.poise.left / g.poise.most.max(1.0)).clamp(0.0, 1.0)
+            };
+            if share > 0.02 {
+                let long = share * wide;
+                let r = Rect::new(x - 0.5 * long, r.bottom() + 4.0, long, 2.5);
+                f.rect(r, 1.2, if open { INK } else { GOLD })?;
+            }
         }
         Ok(())
+    }
+
+    /// The gauges go to what the rules say.
+    fn bars_go(&mut self) {
+        let dt = self.dt;
+        let rules = self.table.world();
+        let own = &rules.heroes[self.table.me()].fight;
+        let now = [own.life / LIFE, own.breath / vy_sdk::fight::BREATH];
+        for (bar, now) in self.menu.bars.iter_mut().zip(now) {
+            bar.goes(now, dt);
+        }
+        for (bar, g) in self.menu.theirs.iter_mut().zip(&rules.guards) {
+            bar.goes(g.life / GUARD_LIFE, dt);
+        }
     }
 
     /// How it goes: one's life, those who are left, and what there is to do.
@@ -552,32 +675,39 @@ impl Page {
             .map(|h| 1.0 - rules.since(h) / 0.4)
             .fold(0.0, f32::max);
         if hurt > 0.0 {
-            let red = Color::rgba(0xC8, 0x24, 0x14, (76.0 * hurt) as u8);
-            f.rect(Rect::new(0.0, 0.0, w, h), 0.0, red)?;
+            let red = Color::rgba(0xA8, 0x18, 0x0C, (150.0 * hurt) as u8);
+            hud::shade(
+                f,
+                Rect::new(0.0, 0.0, w, 0.4 * h),
+                Side::Top,
+                red,
+                self.window.scale,
+            )?;
+            hud::shade(
+                f,
+                Rect::new(0.0, 0.6 * h, w, 0.4 * h),
+                Side::Bottom,
+                red,
+                self.window.scale,
+            )?;
         }
         // One's life and breath, above to the left: a phone's stick lies below.
-        let (x, y) = (16.0, 14.0);
-        let all = (0.24 * w).clamp(150.0, 260.0);
-        f.rect(Rect::new(x - 6.0, y - 6.0, all + 12.0, 36.0), 9.0, PANEL)?;
+        let small = w < 720.0;
+        let (x, y) = if small { (46.0, 20.0) } else { (62.0, 26.0) };
+        let all = (0.25 * w).clamp(130.0, 290.0);
+        let sign = if small { 13.0 } else { 18.0 };
+        flame(f, (x - 14.0 - sign, y + 9.0), sign)?;
         let own = &hero.fight;
-        let life = (own.life / LIFE).clamp(0.0, 1.0);
-        let breath = (own.breath / vy_sdk::fight::BREATH).clamp(0.0, 1.0);
+        let [life, breath] = &self.menu.bars;
+        life.draw(f, Rect::new(x, y, all, 10.0), HEART, words::LIFE)?;
         // Spent it is dull until it comes back.
-        let air = if own.winded > 0.0 { EMPTY } else { AIR };
-        let bars = [
-            (y, 13.0, life, HEART, words::LIFE),
-            (y + 17.0, 7.0, breath, air, words::BREATH),
-        ];
-        for (y, high, much, ink, name) in bars {
-            let whole = Rect::new(x, y, all, high);
-            f.rect(whole, 0.5 * high, EMPTY)?;
-            if much > 0.0 {
-                let wide = (much * all).max(high);
-                f.rect(Rect::new(x, y, wide, high), 0.5 * high, ink)?;
-            }
-            let said = format!("{name}: {} procent", (100.0 * much) as i32);
-            f.sem.node(Role::Progress, whole, &said)?;
-        }
+        let (air, name) = if own.winded > 0.0 {
+            (SPENT, words::WINDED)
+        } else {
+            (AIR, words::BREATH)
+        };
+        let r = Rect::new(x, y + 16.0, 0.74 * all, 5.0);
+        breath.draw(f, r, air, name)?;
         // Those who are left, above in the middle.
         let line = if self.lies() {
             words::FELL.into()
@@ -590,27 +720,45 @@ impl Page {
         } else {
             words::TO_FIRE.into()
         };
-        let seat = words::seat(self.table.seat());
-        let mut y = 12.0;
-        for line in [line.as_str(), seat] {
-            if !line.is_empty() {
-                // Beside the life where the window is narrow.
-                let y0 = if w < 560.0 { y + 36.0 } else { y };
-                self.plate(f, y0, line)?;
-                y += 34.0;
+        let mid = 0.5 * w;
+        // Under what a client writes over the page on the whole screen
+        // (SPEC-7.2.15), and under the life where the window is narrow.
+        let mut y = if small { 74.0 } else { 34.0 };
+        if rules.lit == 0 && rules.left() > 0 && !self.lies() {
+            // Those who are left, under one's own life: a sign for each, and
+            // those who still stand burn.
+            let (x, y) = (r.x + 6.0, r.bottom() + 17.0);
+            for k in 0..GUARDS {
+                let left = k < rules.left();
+                let ink = if left { GOLD } else { EMPTY };
+                lozenge(f, (x + 20.0 * k as f32, y), 5.5, ink, left)?;
             }
+            let all = Rect::new(r.x, y - 8.0, 20.0 * GUARDS as f32, 16.0);
+            f.sem.node(Role::Text, all, &line)?;
+        } else if !line.is_empty() {
+            y += hud::band(f, (mid, self.plate_wide()), y, self.menu.small, &line)? + 6.0;
         }
-        // To one who has not come far yet: how one plays.
-        if rules.time() < 14.0 && self.home.lit == 0 {
-            // A phone's own buttons say what they do.
-            let lines = self.how(false);
-            // From below and up: in a narrow window a line is two.
-            let mut y = h - 20.0;
-            for line in lines.iter().rev().filter(|_| h >= 520.0) {
-                y -= text_measure(self.menu.small, self.plate_wide(), line)?.h;
-                self.plate(f, y, line)?;
-                y -= 14.0;
-            }
+        let seat = words::seat(self.table.seat());
+        if !seat.is_empty() {
+            hud::band(f, (mid, self.plate_wide()), y, self.menu.small, seat)?;
+        }
+        // To one who has not come far yet: how one plays. A phone's own
+        // buttons say what they do.
+        if rules.time() < TELLS && self.home.lit == 0 && self.tells_keys() {
+            let most = (w - 48.0).clamp(80.0, 980.0);
+            let (caps, how) = (&self.menu.caps, self.how());
+            let mut room = Rect::new(mid - 0.5 * most, 0.0, most, 0.0);
+            let high = hud::keys(f, room, caps, &how, false)?;
+            room.y = h - 18.0 - high;
+            let dark = Rect::new(0.0, room.y - 70.0, w, high + 88.0);
+            hud::shade(
+                f,
+                dark,
+                Side::Bottom,
+                Color::rgba(0x08, 0x0E, 0x0E, 0xB8),
+                self.window.scale,
+            )?;
+            hud::keys(f, room, caps, &how, true)?;
         }
         Ok(())
     }
@@ -618,21 +766,6 @@ impl Page {
     /// How wide the text on a plate may be.
     fn plate_wide(&self) -> f32 {
         (self.window.width - 40.0).clamp(80.0, 760.0)
-    }
-
-    /// A line on a dark plate in the middle of the window.
-    fn plate(&self, f: &mut Frame, y: f32, text: &str) -> Result<(), VyError> {
-        let (w, most) = (self.window.width, self.plate_wide());
-        let size = text_measure(self.menu.small, most, text)?;
-        let r = Rect::new(0.5 * (w - size.w), y, size.w, size.h);
-        f.rect(
-            Rect::new(r.x - 12.0, r.y - 5.0, r.w + 24.0, r.h + 10.0),
-            9.0,
-            PANEL,
-        )?;
-        f.text(r.x, r.y, most, self.menu.small, text)?;
-        f.sem.node(Role::Text, r, text)?;
-        Ok(())
     }
 
     fn won(&self, f: &mut Frame) -> Result<(), VyError> {
@@ -650,4 +783,46 @@ impl Page {
         let theme = self.menu.theme;
         self.menu.again.draw(f, r, &theme, words::AGAIN)
     }
+}
+
+/// The sign of the one who bears the fire, in a ring.
+fn flame(f: &mut Frame, (x, y): (f32, f32), r: f32) -> Result<(), VyError> {
+    let round =
+        |f: &mut Frame, r: f32, ink| f.rect(Rect::new(x - r, y - r, 2.0 * r, 2.0 * r), r, ink);
+    round(f, r + 1.5, Color::rgb(0xB9, 0x8A, 0x46))?;
+    round(f, r, Color::rgb(0x17, 0x20, 0x20))?;
+    let mut p = Path::new();
+    p.move_to(x + 0.06 * r, y - 0.72 * r)
+        .quad_to(x + 0.62 * r, y - 0.05 * r, x + 0.42 * r, y + 0.32 * r)
+        .quad_to(x + 0.24 * r, y + 0.66 * r, x, y + 0.66 * r)
+        .quad_to(x - 0.42 * r, y + 0.62 * r, x - 0.44 * r, y + 0.16 * r)
+        .quad_to(x - 0.42 * r, y - 0.12 * r, x - 0.22 * r, y - 0.3 * r)
+        .quad_to(x - 0.16 * r, y - 0.02 * r, x - 0.02 * r, y - 0.06 * r)
+        .quad_to(x + 0.14 * r, y - 0.3 * r, x + 0.06 * r, y - 0.72 * r)
+        .close();
+    f.path(&p, GOLD, 0.0)?;
+    Ok(())
+}
+
+/// A sign for one that is left, or was.
+fn lozenge(
+    f: &mut Frame,
+    (x, y): (f32, f32),
+    r: f32,
+    ink: Color,
+    whole: bool,
+) -> Result<(), VyError> {
+    let mut p = Path::new();
+    p.move_to(x, y - 1.25 * r)
+        .line_to(x + r, y)
+        .line_to(x, y + 1.25 * r)
+        .line_to(x - r, y)
+        .close();
+    f.path(&p, Color::rgba(0x08, 0x0C, 0x0C, 0x90), 5.0)?;
+    if whole {
+        f.path(&p, ink, 0.0)?;
+    } else {
+        f.path(&p, ink, 1.5)?;
+    }
+    Ok(())
 }
