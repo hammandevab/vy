@@ -1,97 +1,6 @@
-//! Arena 18: the agents, sculpted (`figures`, `res/make_figures.py`).
+//! Arena 18: how a figure's limbs are laid, and the town with its props.
 
-use crate::figures::{self, AGENTS, TO_A_SIDE};
-use crate::models::{self, part};
-
-/// Every agent wears every part: a model with corners and triangles, its
-/// normals a unit long and its triangles within its corners, a head to
-/// wear under a helmet, and one colour for each stuff it is made of.
-#[test]
-fn every_agent_wears_every_part() {
-    for a in 0..AGENTS {
-        for p in 0..part::PARTS {
-            let m = models::figure_part(p, a);
-            assert!(
-                m.triangles() > 200 && m.vertices() > 100,
-                "agent {a} part {p}: {} corners, {} triangles",
-                m.vertices(),
-                m.triangles()
-            );
-            for n in &m.normals {
-                let l = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
-                assert!((l - 1.0).abs() < 1e-3, "agent {a} part {p}: normal {n:?}");
-            }
-            assert!(m.indices.iter().all(|&i| usize::from(i) < m.vertices()));
-            // In its part's frame: within a metre of the joint.
-            for q in &m.positions {
-                assert!(q.iter().all(|v| v.abs() < 0.7), "agent {a} part {p}: {q:?}");
-            }
-        }
-    }
-}
-
-/// The three agents of a side are three: each wears a head and a chest
-/// of its own, and the two sides wear different ones. Each faction's two
-/// (Arena 24) wear a head of its own and the faction's chest, which no
-/// other wears.
-#[test]
-fn the_agents_of_a_side_are_three() {
-    let heads: alloc::vec::Vec<usize> = (0..AGENTS)
-        .map(|a| figures::shape_of(a, part::HEAD).unwrap())
-        .collect();
-    let chests: alloc::vec::Vec<usize> = (0..AGENTS)
-        .map(|a| figures::shape_of(a, part::CHEST).unwrap())
-        .collect();
-    for i in 0..AGENTS {
-        for j in i + 1..AGENTS {
-            assert_ne!(heads[i], heads[j], "agents {i} and {j} share a head");
-            let one = i >= 2 * TO_A_SIDE && figures::first_of(i) == figures::first_of(j);
-            assert_eq!(chests[i] == chests[j], one, "agents {i} and {j}'s chests");
-        }
-    }
-    // In turn: the first of a side, the second, the third, and then the
-    // first again.
-    let order: alloc::vec::Vec<usize> = (0..5).map(|k| figures::agent_of(1, k)).collect();
-    assert_eq!(order, [3, 4, 5, 3, 4]);
-    assert_eq!(figures::agent_of(0, 2), 2);
-    assert_eq!(TO_A_SIDE * 2 + 5 * figures::TO_A_FACTION, AGENTS);
-}
-
-/// The sculpted hand closes where `models::FINGERS` bends its fingers:
-/// the weapon is put in the hand by them (`three.rs`, the grips), and a
-/// finger that is not where they say would go through what it holds or
-/// hang in the air beside it. Each joint of each finger, and its tip,
-/// has the glove about it.
-#[test]
-fn the_sculpted_hand_closes_where_its_fingers_bend() {
-    for (shape, fore) in [(part::HAND, false), (part::HAND_ON_FORE, true)] {
-        let m = models::figure_part(shape, 0);
-        for (k, f) in models::FINGERS.iter().enumerate() {
-            let f = if fore && k == 0 {
-                models::Finger {
-                    bends: models::ROUND_FIRST,
-                    ..*f
-                }
-            } else {
-                *f
-            };
-            for (j, at) in f.joints().iter().enumerate().skip(1) {
-                let near = m
-                    .positions
-                    .iter()
-                    .map(|q| {
-                        let d = [q[0] - at[0], q[1] - at[1], q[2] - at[2]];
-                        libm::sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                    })
-                    .fold(f32::MAX, f32::min);
-                assert!(
-                    near < f.r * 1.6,
-                    "hand {shape}, finger {k}, joint {j} at {at:?}: the nearest corner {near:.4} m"
-                );
-            }
-        }
-    }
-}
+use crate::models;
 
 /// A limb is modelled as the right one, with what is on its outside on
 /// +x: the left one is drawn mirrored (`rig::sided`), and the hand, a
@@ -136,53 +45,6 @@ fn the_left_limbs_are_the_right_ones_mirrored() {
         "the left hand is the model as it is"
     );
     assert!(det(&p.parts[14].1) < 0.0, "the right hand is it mirrored");
-    // The cargo pocket of a right thigh is on its outside, +x: the thigh
-    // stands out further that way where the pocket is.
-    let thigh = models::figure_part(part::THIGH, 0);
-    let band = thigh
-        .positions
-        .iter()
-        .filter(|q| q[1] > -0.28 && q[1] < -0.16);
-    let (out, inside) = band.fold((0.0f32, 0.0f32), |(o, i), q| (o.max(q[0]), i.max(-q[0])));
-    assert!(out > inside + 0.008, "out {out}, in {inside}");
-}
-
-/// What is uploaded for a part (`figures::figure_bytes`, written straight
-/// from the file) is the part as `models::figure_part` builds it: the same
-/// corners and triangles, its normals the same way, its colours within one.
-#[test]
-fn a_part_is_uploaded_as_it_is_built() {
-    let f32_at = |b: &[u8], at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    for a in 0..AGENTS {
-        for p in 0..part::PARTS {
-            let m = models::figure_part(p, a);
-            let b = figures::figure_bytes(a, p, false);
-            let (n, k) = (m.vertices(), m.indices.len());
-            assert_eq!(b.len(), 8 + 36 * n + 2 * k, "agent {a} part {p}");
-            for i in 0..n {
-                let at = 8 + 36 * i;
-                for c in 0..3 {
-                    assert_eq!(f32_at(&b, at + 4 * c), m.positions[i][c]);
-                }
-                let v = [
-                    f32_at(&b, at + 12),
-                    f32_at(&b, at + 16),
-                    f32_at(&b, at + 20),
-                ];
-                let l = libm::sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-                for c in 0..3 {
-                    assert!((v[c] / l - m.normals[i][c]).abs() < 1e-4);
-                    assert!(b[at + 32 + c].abs_diff(m.colors[i][c]) <= 1);
-                }
-                assert_eq!(f32_at(&b, at + 24), m.uvs[i][0]);
-            }
-            let idx: alloc::vec::Vec<u16> = b[8 + 36 * n..]
-                .chunks_exact(2)
-                .map(|w| u16::from_le_bytes([w[0], w[1]]))
-                .collect();
-            assert_eq!(idx, m.indices);
-        }
-    }
 }
 
 // ---- the town (Staden) and its props --------------------------------------
@@ -477,44 +339,6 @@ fn a_prop_is_drawn_in_place_of_its_solids() {
                         assert!(!inside, "look {l} draws within a car at {mid:?}");
                     }
                 }
-            }
-        }
-    }
-}
-
-/// Every part an agent wears is there as seen from far off too
-/// (`figures::far_of`, `three::FIGURE_FAR`): at most seven tenths of its
-/// triangles (a body is under three fifths),
-/// within a centimetre and a half of where the near one is, and coloured
-/// as it is (granskning 0087, fynd 1).
-#[test]
-fn every_part_has_a_coarser_one_for_far_off() {
-    let tris = |b: &[u8]| u32::from_le_bytes([b[4], b[5], b[6], b[7]]) as usize / 3;
-    let corners = |b: &[u8]| -> Vec<[f32; 3]> {
-        let n = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize;
-        let f = |at: usize| f32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-        (0..n)
-            .map(|i| [f(8 + 36 * i), f(12 + 36 * i), f(16 + 36 * i)])
-            .collect()
-    };
-    for a in 0..AGENTS {
-        for p in 0..part::PARTS {
-            let (near, far) = (
-                figures::figure_bytes(a, p, false),
-                figures::figure_bytes(a, p, true),
-            );
-            assert!(
-                tris(&far) > 100 && 10 * tris(&far) <= 7 * tris(&near),
-                "agent {a} part {p}"
-            );
-            let (n, f) = (corners(&near), corners(&far));
-            let lo = |c: &[[f32; 3]], k: usize| c.iter().map(|v| v[k]).fold(f32::MAX, f32::min);
-            let hi = |c: &[[f32; 3]], k: usize| c.iter().map(|v| v[k]).fold(f32::MIN, f32::max);
-            for k in 0..3 {
-                assert!(
-                    lo(&f, k) >= lo(&n, k) - 0.015 && hi(&f, k) <= hi(&n, k) + 0.015,
-                    "agent {a} part {p}"
-                );
             }
         }
     }

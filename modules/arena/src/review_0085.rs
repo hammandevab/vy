@@ -1,5 +1,6 @@
-//! Granskning 0085 (PR #39, agenter): Arena 18's six agents, sculpted
-//! (`figures`, `res/make_figures.py`), and the smoke that goes off where
+//! Granskning 0085 (PR #39, agenter): Arena 18's agents (what it held of
+//! their shapes went with them: the teams' bodies are tried in
+//! `crate::lag`), and the smoke that goes off where
 //! it comes to lie, its cloud a heap (`models::cloud`).
 //!
 //! Written by the reviewer of PR 39, who did not write the code. A test
@@ -8,14 +9,13 @@
 //! others held on it, and hold what the review found to be right.
 
 use crate::client::Client;
-use crate::figures::{self, AGENTS};
 use crate::math::{mul, shift, sized, M34, V3};
-use crate::models::{self, part};
+use crate::models;
 use crate::three::tests::charged_by_the_client;
 use crate::three::{Air, Eye, Three, View};
 use alloc::vec::Vec;
 use arena_rules::nade::{self, CLOUD_R, CLOUD_UP, R};
-use arena_rules::{wire, Input, Phase, State, FREEZE, SLOTS};
+use arena_rules::{wire, Input, Phase, State, FREEZE};
 use vy_sdk::m3::Model;
 use vy_sdk::mock::{self, Op};
 use vy_sdk::{App, Event, Frame, VyError, Window};
@@ -57,9 +57,6 @@ fn scene(seed: u64) -> (State, usize, Scene) {
     let mut three = Three::new();
     let map = usize::from(room.map);
     while three.build(map, false).unwrap() {}
-    // The parts as they are near: the figures here stand further off
-    // than `three::FIGURE_FAR` (granskning 0087, fynd 1).
-    three.without_far_parts();
     let eye = Eye {
         at: [0.0, 1.6, 0.0],
         yaw: 0.0,
@@ -106,103 +103,6 @@ fn drawn(room: &State, me: usize, s: &mut Scene) -> Vec<(u64, u64)> {
             })
             .collect()
     })
-}
-
-/// Part `p` of agent `a` as the mock keeps a model: its triangles and
-/// its corners.
-fn kept_as(a: usize, p: usize) -> (u64, u64) {
-    let m: Model = models::figure_part(p, a);
-    (m.triangles() as u64, m.vertices() as u64)
-}
-
-/// The figures of side `side` that are in the room, in its order.
-fn of_side(room: &State, side: u8) -> Vec<usize> {
-    (0..SLOTS)
-        .filter(|&j| room.fig[j].present && room.fig[j].team == side)
-        .collect()
-}
-
-/// Granskning 0085, fynd 3. The third red agent (`figures`, agent 5:
-/// shaved and bearded) wears nothing on his head, so the file gives his
-/// head under a helmet as his head (`part::HEAD_BARE` is shape 31, as
-/// `HEAD` is), and `three::other_parts` never builds it. `Three::body`
-/// then looks for it as it looks for a part not yet built: the side's
-/// first agent's, which is built. Under a helmet he is drawn with the
-/// first red agent's bare head (shape 3: no beard, that agent's skin),
-/// on his own body, for as long as the page runs. His own head is to be
-/// drawn there.
-/// Rättat så: `Three::body` takes the agent's own bare head, then its own
-/// head when the two are one shape, and only then the first's (byggagenten).
-#[test]
-fn review_0085_a_bare_headed_agent_keeps_his_own_head_under_a_helmet() {
-    assert_eq!(
-        figures::shape_of(5, part::HEAD_BARE),
-        figures::shape_of(5, part::HEAD),
-        "agent 5 wears nothing on his head"
-    );
-    assert_ne!(kept_as(5, part::HEAD), kept_as(3, part::HEAD_BARE));
-    let (mut room, me, mut s) = scene(3);
-    let reds = of_side(&room, 1);
-    assert!(reds.len() >= 3, "three red figures: {reds:?}");
-    for j in 0..SLOTS {
-        room.fig[j].helmet = false;
-    }
-    // Only the third red one wears a helmet: he is agent 5.
-    room.fig[reds[2]].helmet = true;
-    let all = drawn(&room, me, &mut s);
-    let own = all.contains(&kept_as(5, part::HEAD));
-    let first = all.contains(&kept_as(3, part::HEAD_BARE));
-    assert!(
-        own && !first,
-        "agent 5 under a helmet: his own head drawn {own}, the first red agent's bare head drawn {first}"
-    );
-}
-
-/// Without a helmet, each red figure wears the head of its agent: the
-/// first, second and third of the side in the room's list are agents 3,
-/// 4 and 5 (`three::agent`), whose heads are three shapes.
-#[test]
-fn review_0085_the_red_side_wears_three_heads() {
-    let (mut room, me, mut s) = scene(3);
-    for j in 0..SLOTS {
-        room.fig[j].helmet = false;
-    }
-    let all = drawn(&room, me, &mut s);
-    for a in 3..2 * figures::TO_A_SIDE {
-        assert!(
-            all.contains(&kept_as(a, part::HEAD)),
-            "agent {a}'s head is drawn"
-        );
-    }
-}
-
-/// Granskning 0085, fynd 5. Which agent a figure was followed from how
-/// many of its side were before it in the room's list: when one of them
-/// left, the figures after it were drawn in other clothes at once, in the
-/// middle of a round. Rättat så: the place in the list says which agent
-/// (`figures::agent_of`, byggagenten), and when the first red figure
-/// leaves, every other red figure keeps the chest it wore.
-#[test]
-fn review_0085_a_figure_keeps_its_clothes_when_one_before_it_leaves() {
-    let (mut room, me, mut s) = scene(3);
-    let reds = of_side(&room, 1);
-    assert!(reds.len() >= 3);
-    for &j in &reds[3..] {
-        room.fig[j].present = false;
-    }
-    let chest = |j: usize| kept_as(crate::figures::agent_of(1, j), part::CHEST);
-    let before = drawn(&room, me, &mut s);
-    for &j in &reds[..3] {
-        assert!(before.contains(&chest(j)), "red figure {j}");
-    }
-    room.fig[reds[0]].present = false;
-    let after = drawn(&room, me, &mut s);
-    for &j in &reds[1..3] {
-        assert!(
-            after.contains(&chest(j)),
-            "red figure {j} keeps its clothes"
-        );
-    }
 }
 
 // ---- the heap of a cloud of smoke and what it costs ----
@@ -478,87 +378,6 @@ fn review_0085_outside_the_rule_s_smoke_the_player_sees_out() {
     );
 }
 
-/// Granskning 0085, fynd 1. Each part was thinned to a number of
-/// triangles (`figsdf.reduce`), with every corner on a border between two
-/// stuffs held where it is and no bound on how far the surface may go
-/// from the field: the boot's shaft, an upright of 0.045 m radius from the
-/// ankle up to 0.18 m, was one corner at its top and the boot a spike; the
-/// shin under a knee pad had a handful of corners on one side below the
-/// pad. Every boot has its shaft about the ankle, and every shin its calf
-/// all round, from the knee to the boot: the part's surface crosses the
-/// height on all four sides, out from the axis.
-///
-/// Rättat så: the thinning stops where the cheapest collapse left would
-/// move the surface more than 1.6 cells on the mean, and the generator
-/// holds every triangle within 12 mm of the field (byggagenten). The test
-/// asked for corners in each band; a straight side between two rounds of
-/// corners is as true to the field, so it asks where the surface crosses
-/// the middle of each band.
-#[test]
-fn review_0085_every_boot_has_its_shaft_and_every_shin_its_calf() {
-    // Where the edges of `m`'s triangles cross the height `y`.
-    let cut = |m: &Model, y: f32| -> Vec<[f32; 3]> {
-        let mut out = Vec::new();
-        for t in m.indices.chunks_exact(3) {
-            for k in 0..3 {
-                let (p, q) = (
-                    m.positions[usize::from(t[k])],
-                    m.positions[usize::from(t[(k + 1) % 3])],
-                );
-                if (p[1] - y) * (q[1] - y) < 0.0 {
-                    let f = (y - p[1]) / (q[1] - p[1]);
-                    out.push([p[0] + (q[0] - p[0]) * f, y, p[2] + (q[2] - p[2]) * f]);
-                }
-            }
-        }
-        out
-    };
-    let mut wrong = Vec::new();
-    for a in 0..AGENTS {
-        // The shaft: all round the ankle, 6 and 10 cm up, out from its
-        // axis (0, z = -0.005) by 3 cm or more.
-        let boot = models::figure_part(part::BOOT, a);
-        for y in [0.06f32, 0.10] {
-            let ring: Vec<[f32; 3]> = cut(&boot, y)
-                .into_iter()
-                .filter(|q| libm::hypotf(q[0], q[2] + 0.005) > 0.03)
-                .collect();
-            let sides = [
-                ring.iter().any(|q| q[0] > 0.02),
-                ring.iter().any(|q| q[0] < -0.02),
-                ring.iter().any(|q| q[2] > 0.015),
-                ring.iter().any(|q| q[2] < -0.025),
-            ];
-            if sides.iter().any(|s| !s) {
-                wrong.push(alloc::format!(
-                    "agent {a}'s boot {y} m up: {} crossings, sides {sides:?}",
-                    ring.len()
-                ));
-            }
-        }
-        // The calf: on all four sides of the shin every 5 cm from 17.5 to
-        // 37.5 cm under the knee.
-        let shin = models::figure_part(part::SHIN, a);
-        for k in 0..5 {
-            let y = -0.175 - 0.05 * k as f32;
-            let band = cut(&shin, y);
-            let sides = [
-                band.iter().any(|q| q[0] > 0.025),
-                band.iter().any(|q| q[0] < -0.025),
-                band.iter().any(|q| q[2] > 0.025),
-                band.iter().any(|q| q[2] < -0.025),
-            ];
-            if sides.iter().any(|s| !s) {
-                wrong.push(alloc::format!(
-                    "agent {a}'s shin at {y:.3} m: {} crossings, sides {sides:?}",
-                    band.len()
-                ));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
 /// The heap is drawn "where the ball was, which it holds most of"
 /// (`models::cloud`), and the cloud is to hide from the player what the
 /// room's rule hides from everyone, the bots too (`three.rs`, the smoke;
@@ -609,51 +428,6 @@ fn review_0085_from_the_knee_up_the_heap_hides_what_the_ball_hid() {
         short.is_empty(),
         "(height, heap, ball): the heap reaches less far than the ball did: {short:?}"
     );
-}
-
-// ---- the file of figures ----
-
-/// `res/figurer.vyf` reads to its end and no further: its head, the
-/// table of which shape each agent's part is, and each shape's corners
-/// and triangles; every shape is worn by an agent, every triangle's
-/// corners are its shape's, and every stuff is one the page colours.
-/// (`figures` reads it without a check of its own: it is built into the
-/// page, and this holds it.)
-#[test]
-fn review_0085_the_figures_file_reads_to_its_end() {
-    let b: &[u8] = include_bytes!("../res/figurer.vyf");
-    // (Since granskning 0087, fynd 1, "VYF2": each shape twice, near and
-    // as seen from far off, the far ones after the near ones; the table
-    // names the near ones, and a far one is worn with its near one.)
-    assert_eq!(&b[..4], b"VYF2");
-    let (shapes, agents, parts) = (usize::from(b[4]), usize::from(b[5]), usize::from(b[6]));
-    assert_eq!((agents, parts), (AGENTS, part::PARTS));
-    assert_eq!(shapes % 2, 0);
-    let table = &b[7..7 + agents * parts];
-    let mut worn = alloc::vec![false; shapes];
-    for &s in table {
-        assert!(usize::from(s) < shapes / 2, "shape {s} of {shapes}");
-        worn[usize::from(s)] = true;
-        worn[usize::from(s) + shapes / 2] = true;
-    }
-    assert!(worn.iter().all(|&w| w), "a shape nobody wears");
-    let u16_at = |at: usize| usize::from(u16::from_le_bytes([b[at], b[at + 1]]));
-    let mut at = 7 + agents * parts;
-    for k in 0..shapes {
-        let (nv, nt) = (u16_at(at), u16_at(at + 2));
-        at += 4;
-        for i in 0..nv {
-            let stuff = usize::from(b[at + i * 14 + 12]);
-            assert!(stuff < figures::stuff::STUFFS, "shape {k}: stuff {stuff}");
-        }
-        at += nv * 14;
-        for i in 0..3 * nt {
-            assert!(u16_at(at + 2 * i) < nv, "shape {k}: a corner past its {nv}");
-        }
-        at += nt * 6;
-        assert!(at <= b.len());
-    }
-    assert_eq!(at, b.len(), "bytes after the last shape");
 }
 
 // ---- the smoke goes off where it lies ----

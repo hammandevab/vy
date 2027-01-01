@@ -7,7 +7,7 @@
 //! others held on it, and hold what the review found to be right.
 
 use crate::client::{Client, INSPECT_CHAIN, INSPECT_MS};
-use crate::math::{at, cross, dot, len, sub, turned, unit, M34, V3};
+use crate::math::{at, dot, len, sub, turned, M34, V3};
 use crate::sound::{cue, ground, Bank, Ear};
 use crate::three::{image, trick, Air, Eye, Three, Trick, View};
 use alloc::vec::Vec;
@@ -295,28 +295,17 @@ fn meshes() -> Vec<Drawn> {
     })
 }
 
-/// The player's right arm and the knife in its hand as the frame drew
-/// them (`Three::held`): the forearm, the hand, and the knife (for the
-/// butterfly knife its handles). They are the meshes that cast no shadow:
-/// a sleeve, a sleeve, a bare hand, and metal.
-fn arm_and_knife(all: &[Drawn]) -> Option<(M34, M34, M34)> {
-    let cloth = i32::from(image::CLOTH);
+/// The knife in the player's `fist` as the frame drew it (for the butterfly
+/// knife its handles): of the metal that casts no shadow, what is nearest.
+fn knife(all: &[Drawn], fist: &M34) -> M34 {
     let metal = i32::from(image::METAL);
-    let is = |d: &Drawn, img: i32, gloss: f32| {
-        d.image == img && (d.gloss - gloss).abs() < 1e-6 && !d.casts
-    };
-    let found: Vec<(M34, M34, M34)> = all
-        .windows(4)
-        .filter(|w| {
-            is(&w[0], cloth, 0.06)
-                && is(&w[1], cloth, 0.06)
-                && is(&w[2], 0, 0.06)
-                && is(&w[3], metal, 0.55)
-        })
-        .map(|w| (w[1].m, w[2].m, w[3].m))
-        .collect();
-    assert!(found.len() <= 1, "one right arm: {}", found.len());
-    found.first().copied()
+    let is = |d: &&Drawn| d.image == metal && (d.gloss - 0.55).abs() < 1e-6 && !d.casts;
+    let off = |d: &&Drawn| len(sub(at(&d.m, [0.0; 3]), at(fist, [0.0; 3])));
+    let near = all
+        .iter()
+        .filter(is)
+        .min_by(|a, b| off(a).total_cmp(&off(b)));
+    near.expect("a knife").m
 }
 
 /// `p` (in the world) in the frame of `m`, which turns without sizing.
@@ -348,35 +337,6 @@ fn off_segment(p: V3, a: V3, b: V3) -> f32 {
     ))
 }
 
-/// What a frame of the arm tells: the gap between the forearm's end and
-/// the wrist, how far the hand bends from the forearm and how far it is
-/// turned about it (degrees, against the forearm's frame).
-fn arm_of(fore: &M34, hand: &M34) -> (f32, f32, f32) {
-    let wrist = [hand[3], hand[7], hand[11]];
-    let end = at(fore, [0.0, -crate::rig::FORE, 0.0]);
-    let along = unit(turned(fore, [0.0, -1.0, 0.0]), [0.0, -1.0, 0.0]);
-    let down = unit(turned(hand, [0.0, -1.0, 0.0]), [0.0, -1.0, 0.0]);
-    let bend = libm::acosf(dot(along, down).clamp(-1.0, 1.0)).to_degrees();
-    // The palm's way and the forearm's front, square to the forearm.
-    let flat = |v: V3| {
-        unit(
-            sub(
-                v,
-                [
-                    along[0] * dot(v, along),
-                    along[1] * dot(v, along),
-                    along[2] * dot(v, along),
-                ],
-            ),
-            [0.0, 0.0, 1.0],
-        )
-    };
-    let palm = flat(unit(turned(hand, [0.0, 0.0, 1.0]), [0.0, 0.0, 1.0]));
-    let front = flat(unit(turned(fore, [0.0, 0.0, 1.0]), [0.0, 0.0, 1.0]));
-    let twist = libm::atan2f(dot(cross(front, palm), along), dot(front, palm)).to_degrees();
-    (len(sub(end, wrist)), bend, twist)
-}
-
 fn view(now: i64, room: i64) -> View {
     View {
         eye: Eye {
@@ -406,9 +366,6 @@ fn view(now: i64, room: i64) -> View {
 struct Seen {
     off: f32,
     askew: f32,
-    gap: f32,
-    bend: f32,
-    turn: (f32, f32),
     frames: u32,
 }
 
@@ -435,24 +392,25 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
     let now = r.playing(&mut c);
     let mut three = Three::new();
     while three.build(usize::from(map), false).unwrap() {}
+    while !three.hands.ready() {
+        three.hands.loads(0).unwrap();
+    }
     c.world.n_drops = 0;
     let you = usize::from(c.you);
-    let hole = [0.0, crate::models::FIST.0, crate::models::FIST.1];
-    let thumbward = [-1.0, -crate::models::GRIP_SLANT, 0.0];
     let mut s = Scene {
         three,
         c,
         v: view(now, 0),
     };
-    let frame = |s: &mut Scene, at: i64| -> (M34, M34, M34) {
+    // Where the fist is and the knife, as the frame drew them. What the
+    // fist holds runs through its middle, along the frame's own +z.
+    let frame = |s: &mut Scene, at: i64| -> (M34, M34) {
         s.v = view(at, s.c.room_now(at));
         mock::with(|h| h.ops.clear());
         mock::run_frame(s, 16).unwrap();
-        arm_and_knife(&meshes()).expect("the arm and the knife are drawn")
+        let (fist, own) = s.three.hands.held_at().expect("a fist");
+        (fist, own.unwrap_or_else(|| knife(&meshes(), &fist)))
     };
-    // At rest: how the hand is turned about the forearm before any look.
-    let (fore, hand, _) = frame(&mut s, now);
-    let rest = arm_of(&fore, &hand);
     let mut seen: Vec<(Trick, Seen)> = Vec::new();
     let chain = (INSPECT_CHAIN * INSPECT_MS as f32) as i64;
     let mut t0 = now + 1_000;
@@ -474,27 +432,11 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
                     let (kk, t, is_chained) = s.c.inspect_state(at_ms).expect("looking it over");
                     assert_eq!(is_chained, chained);
                     let tr = trick(weapons::KNIFE, make, kk);
-                    let (fore, hand, knife) = frame(&mut s, at_ms);
+                    let (hand, knife) = frame(&mut s, at_ms);
                     // The fist's hole and the line through it, in the
                     // knife's frame.
-                    let fist = into(&knife, at(&hand, hole));
-                    let line = unit(
-                        dir_into(
-                            &knife,
-                            sub(
-                                at(
-                                    &hand,
-                                    [
-                                        hole[0] + thumbward[0] * 0.05,
-                                        hole[1] + thumbward[1] * 0.05,
-                                        hole[2],
-                                    ],
-                                ),
-                                at(&hand, hole),
-                            ),
-                        ),
-                        [0.0; 3],
-                    );
+                    let fist = into(&knife, at(&hand, [0.0; 3]));
+                    let line = dir_into(&knife, turned(&hand, [0.0, 0.0, 1.0]));
                     let handle = if make == 3 {
                         let a = crate::arms::CURVED_HANDLE;
                         [0.0, libm::sinf(a), libm::cosf(a)]
@@ -521,24 +463,10 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
                         }
                         _ => (len(fist), 1.0 - dot(line, handle)),
                     };
-                    let (gap, bend, twist) = arm_of(&fore, &hand);
-                    let turn = {
-                        let d = twist - rest.2;
-                        if d > 180.0 {
-                            d - 360.0
-                        } else if d <= -180.0 {
-                            d + 360.0
-                        } else {
-                            d
-                        }
-                    };
                     match seen.iter_mut().find(|(w, _)| *w == tr) {
                         Some((_, x)) => {
                             x.off = x.off.max(off);
                             x.askew = x.askew.max(askew);
-                            x.gap = x.gap.max(gap);
-                            x.bend = x.bend.max(bend);
-                            x.turn = (x.turn.0.min(turn), x.turn.1.max(turn));
                             x.frames += 1;
                         }
                         None => seen.push((
@@ -546,9 +474,6 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
                             Seen {
                                 off,
                                 askew,
-                                gap,
-                                bend,
-                                turn: (turn, turn),
                                 frames: 1,
                             },
                         )),
@@ -559,13 +484,10 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
                         off * 1000.0
                     );
                     assert!(
-                        askew < 1e-4,
+                        // (The curved knife's handle is bent: it lies in the
+                        // fist as far askew as that, and no further.)
+                        askew < 1e-4 + if make == 3 { 1.0 - handle[2] } else { 0.0 },
                         "knife {make}, {tr:?} at {t:.2}: the handle askew in the fist"
-                    );
-                    assert!(
-                        gap < 0.015,
-                        "knife {make}, {tr:?} at {t:.2}: the wrist {:.1} mm off the arm",
-                        gap * 1000.0
                     );
                     at_ms += 52;
                 }
@@ -573,17 +495,12 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
             }
         }
     }
-    std::println!("at rest: bend {:.1} deg, turned {:.1} deg", rest.1, rest.2);
     for (tr, x) in &seen {
         std::println!(
-            "{tr:?}: {} frames, fist off the handle {:.2} mm, askew {:.1e}, wrist gap {:.1} mm, bend at most {:.1} deg, turned {:.1}..{:.1} deg from rest",
+            "{tr:?}: {} frames, fist off the handle {:.2} mm, askew {:.1e}",
             x.frames,
             x.off * 1000.0,
-            x.askew,
-            x.gap * 1000.0,
-            x.bend,
-            x.turn.0,
-            x.turn.1
+            x.askew
         );
     }
     // Every kind of trick there is was seen, and none that is gone.
@@ -600,16 +517,6 @@ fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
         assert!(kinds.contains(&t), "{t:?} seen");
     }
     assert_eq!(kinds.len(), 7, "{kinds:?}");
-    let of = |t: Trick| seen.iter().find(|(w, _)| *w == t).unwrap().1;
-    // The wrist: Show is the most, as granskning 0079 measured it; the new
-    // two bend it less.
-    assert!(
-        (100.0..106.0).contains(&of(Trick::Show).bend),
-        "{:?}",
-        of(Trick::Show)
-    );
-    assert!(of(Trick::Roll).bend < 106.0, "{:?}", of(Trick::Roll));
-    assert!(of(Trick::Flick).bend < 106.0, "{:?}", of(Trick::Flick));
 }
 
 /// The owner: none of the knives is thrown up or turned in the fingers

@@ -1,4 +1,4 @@
-//! Skärgården and Fjället in their own dress (Arena 36 and 37): the places that
+//! Skärgården and Fjället in their own dress (Arena 36 and 38): the places that
 //! the recipes `recept/skargarden.toml` and `recept/fjallet.toml` of the
 //! project's smithy grow out of the rules' own solids ([`vy_place`]). The other
 //! maps are painted boxes; these are rock, thicket, water, snow and boards, and
