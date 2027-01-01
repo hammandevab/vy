@@ -10,6 +10,7 @@ description = "Vy example page: Arena, a first-person game for two teams of five
 crate-type = ["cdylib"]
 
 [dependencies]
+vy-place = { path = "../../crates/vy-place" }
 vy-sdk = { path = "../../crates/vy-sdk" }
 arena-rules = { path = "rules" }
 # sin, cos, atan2 and the square root in f32 without std, the same on every

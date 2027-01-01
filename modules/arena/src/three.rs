@@ -68,17 +68,13 @@ pub mod image {
     pub const ICE: u16 = 30;
     /// Its thickets of firs under snow.
     pub const FIRS: u16 = 31;
-    /// The archipelago's (Arena 31): its granite, its sea (the floor),
-    /// and its thickets of pines.
-    pub const GRANITE: u16 = 32;
-    pub const SEA: u16 = 33;
-    pub const PINES: u16 = 34;
-    /// The red boards of its cottages and boathouses.
-    pub const FALU: u16 = 35;
     /// Virveln's (Arena 32): its stands full of people, and the fair's
     /// tents in red and white.
-    pub const STANDS: u16 = 36;
-    pub const TENTS: u16 = 37;
+    pub const STANDS: u16 = 32;
+    pub const TENTS: u16 = 33;
+    /// The first of Skärgården's files (`crate::skar`, Arena 36): its
+    /// pictures, its ground and what stands on it.
+    pub const SKAR: u16 = 34;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -174,9 +170,10 @@ fn paint(l: u8) -> (u16, Lay, [f32; 3], f32) {
         look::FIRS => (image::FIRS, Lay::World { tile: 4.0 }, [1.0; 3], 0.08),
         // The archipelago's (Arena 31): granite worn smooth, pines, and
         // boards painted the red of its cottages and boathouses.
-        look::GRANITE => (image::GRANITE, Lay::World { tile: 4.0 }, [1.0; 3], 0.12),
-        look::PINES => (image::PINES, Lay::World { tile: 3.0 }, [1.0; 3], 0.06),
-        look::FALU => (image::FALU, Lay::World { tile: 2.0 }, [1.0; 3], 0.06),
+        // (Skärgården alone has these, and its own dress, `crate::skar`.)
+        look::GRANITE => (image::ROCK, Lay::World { tile: 4.0 }, [1.0; 3], 0.12),
+        look::PINES => (image::JUNGLE, Lay::World { tile: 3.0 }, [1.0; 3], 0.06),
+        look::FALU => (image::WOOD, Lay::World { tile: 2.0 }, [1.0; 3], 0.06),
         // Virveln's (Arena 32): the banking a paler asphalt, the wall
         // white, the stands and the tents their own, the tyres dark and
         // the bridge's deck concrete.
@@ -349,6 +346,11 @@ pub(crate) fn lin(c: V3) -> V3 {
     c.map(|x| libm::powf(x.max(0.0), 2.2))
 }
 
+/// And light as a colour the eye sees: what [`lin`] takes back to it.
+fn unlin(c: V3) -> V3 {
+    c.map(|x| libm::powf(x.max(0.0), 1.0 / 2.2))
+}
+
 /// How a map's picture is drawn in linear light (SPEC-H.3.3 to H.3.5):
 /// the exposure, the glow round what is brighter than white, and how much
 /// the haze shines towards the sun, most in the harbour's evening.
@@ -435,7 +437,7 @@ fn grade_of(theme: u8) -> Grade {
 
 /// The images with a height in their alpha, and how deep it is in metres
 /// (SPEC-I.3.6): mortar, joints, a stone's round, planks and corrugation.
-pub(crate) const RELIEFS: [(u16, f32); 26] = [
+pub(crate) const RELIEFS: [(u16, f32); 23] = [
     (image::ASPHALT, 0.012),
     (image::CONCRETE, 0.02),
     (image::GRASS, 0.006),
@@ -459,9 +461,6 @@ pub(crate) const RELIEFS: [(u16, f32); 26] = [
     (image::SNOW, 0.02),
     (image::ICE, 0.004),
     (image::FIRS, 0.08),
-    (image::GRANITE, 0.04),
-    (image::PINES, 0.08),
-    (image::FALU, 0.012),
 ];
 
 fn weather(theme: u8) -> Weather {
@@ -620,14 +619,13 @@ fn weather(theme: u8) -> Weather {
             fog_most: 0.7,
             sky_tint: [1.12, 1.22, 1.4],
         },
-        // The archipelago (Arena 31): a summer's evening, the sun low in
-        // the north west over the sea, its light gold and long; the sky
-        // pale blue going pink towards it, the shadows blue; the air clear
-        // far out over the water.
+        // The archipelago (Arena 31): a summer's evening, the sun in the
+        // west over the sea. Its light is its place's own (`crate::skar`);
+        // this is only what it is before that is read.
         11 => Weather {
-            floor: image::SEA,
+            floor: image::ICE,
             floor_tint: [1.0; 3],
-            sun_dir: [-0.62, 0.36, 0.7],
+            sun_dir: [-0.79, 0.59, -0.17],
             sun: [1.3, 1.06, 0.78],
             sky: [0.56, 0.62, 0.74],
             ground: [0.3, 0.34, 0.36],
@@ -688,6 +686,7 @@ fn weather(theme: u8) -> Weather {
 }
 
 /// Where the sun of a theme is: the way towards it.
+#[cfg(test)]
 pub(crate) fn sun_of(theme: u8) -> V3 {
     weather(theme).sun_dir
 }
@@ -718,6 +717,9 @@ impl Up {
 /// shapes every map shares: the parts of a figure in each team's
 /// clothes, the weapons, the small things.
 pub struct Three {
+    /// Skärgården's dress, and the meshes and triangles of the page's own
+    /// that the frame before drew.
+    pub skar: crate::skar::Skar,
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     /// The looks each map has solids of, a bit each, once worked out
     /// (none yet, 0): a look a map has none of is nothing, at once,
@@ -1103,6 +1105,7 @@ impl Default for Three {
 impl Three {
     pub fn new() -> Three {
         Three {
+            skar: crate::skar::Skar::new(),
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             look_mask: [0; MAPS.len()],
             away: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
@@ -1198,7 +1201,12 @@ impl Three {
     /// how light falls and the picture is finished on map `theme`, the
     /// images' relief (SPEC-I.2.1), and the glass gathered while they were
     /// drawn (SPEC-H.2.1).
-    fn finish(&self, f: &mut Frame, look: &Look, theme: u8) -> Result<(), VyError> {
+    fn finish(
+        &self,
+        f: &mut Frame,
+        theme: u8,
+        dress: Option<(&Scene, &View, f32)>,
+    ) -> Result<(), VyError> {
         let mut after = self.after.borrow_mut();
         let (after_budget, after_world) = (after.light_budget, after.world);
         let After {
@@ -1207,17 +1215,22 @@ impl Three {
             view,
             ..
         } = &mut *after;
-        f.look(look)?;
+        f.look(&dress.map_or_else(|| look_of(theme), |d| self.skar.look(d.2)))?;
         for l in chosen(lights, view.as_ref(), after_budget, after_world) {
             f.light(&l)?;
         }
-        f.shade(&shade_of(theme))?;
-        f.grade(&grade_of(theme))?;
-        for (image, depth) in RELIEFS {
+        f.shade(&dress.map_or_else(|| shade_of(theme), |_| self.skar.shade()))?;
+        f.grade(&dress.map_or_else(|| grade_of(theme), |_| self.skar.grade()))?;
+        // (Nothing of the other maps' is seen on one in its own dress.)
+        let reliefs = if dress.is_some() { &[][..] } else { &RELIEFS };
+        for &(image, depth) in reliefs {
             f.relief(&Relief {
                 image: ResourceId(image),
                 depth,
             })?;
+        }
+        if let Some((scene, v, _)) = dress {
+            self.skar.grows(f, scene, &v.eye, v.now)?;
         }
         glass.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, id, g) in glass.iter() {
@@ -1283,6 +1296,11 @@ impl Three {
     }
 
     fn done(&self, job: Job) -> bool {
+        // A map in its own dress is its floor alone: all of it is built as
+        // that (`crate::skar`).
+        if !matches!(job, Job::Floor(_)) && job.map().is_some_and(crate::skar::on) {
+            return true;
+        }
         let up = match job {
             Job::Floor(k) => self.floors[k],
             Job::Outskirts(k) => self.outskirts[k],
@@ -1532,6 +1550,15 @@ impl Three {
         }) else {
             return Ok(None);
         };
+        if let Job::Floor(k) = job {
+            if crate::skar::on(k) {
+                if self.skar.builds()? {
+                    *self.slot(job) = Up::Empty;
+                    self.built += 1;
+                }
+                return Ok(Some(Up::Not));
+            }
+        }
         // An agent's part is read from the figures' file straight into
         // what is uploaded (`figures::figure_bytes`).
         if let Job::Prop(_, k) = job {
@@ -1875,7 +1902,16 @@ impl Three {
         }
         let k = usize::from(c.world.map) % MAPS.len();
         let map = &MAPS[k];
-        let w = weather(map.theme);
+        let mut w = weather(map.theme);
+        // A map in its own dress has its own light, as light: here it is as
+        // the eye sees it, as the others' is written.
+        let dressed = crate::skar::on(k);
+        if dressed {
+            let [sun_dir, sun, sky, ground, fog] = self.skar.light();
+            w.sun_dir = sun_dir;
+            [w.sun, w.sky, w.ground, w.fog] = [sun, sky, ground, fog].map(unlin);
+            [w.fog_start, w.fog_full, w.fog_most] = self.skar.haze();
+        }
         let eye = &v.eye;
         let ahead = eye.axes().2;
         // The air about the eye, as fog: its colour between smoke's grey
@@ -1972,7 +2008,9 @@ impl Three {
         // The light of an explosion near by, and the dusk behind the
         // start menu, in the sun and the sky.
         let glare = air.glare.clamp(0.0, 1.0);
-        let dusk = air.dusk.clamp(0.0, 1.0);
+        let dark = air.dusk.clamp(0.0, 1.0);
+        // (In its own dress the whole picture is darker, its sky too.)
+        let dusk = if dressed { 0.0 } else { dark };
         let lit = |c: V3, more: f32, less: f32| {
             let k = (1.0 + more * glare) * (1.0 - less * dusk);
             [
@@ -1990,12 +2028,12 @@ impl Three {
         let len = libm::sqrtf(
             w.sun_dir[0] * w.sun_dir[0] + w.sun_dir[1] * w.sun_dir[1] + w.sun_dir[2] * w.sun_dir[2],
         );
-        f.scene(&Scene {
+        let scene = Scene {
             view: eye.view(),
             focal: eye.focal,
             centre: eye.centre,
             near: NEAR,
-            far: FAR,
+            far: if dressed { FAR_OUT } else { FAR },
             sun_dir: [w.sun_dir[0] / len, w.sun_dir[1] / len, w.sun_dir[2] / len],
             // The weather's colours are as the eye sees them: in linear
             // light (ABI 1.5) they are light (`lin`), as the client reads
@@ -2015,7 +2053,8 @@ impl Three {
             shadow_radius: 30.0,
             shadow_reach: 60.0,
             clear,
-        })?;
+        };
+        f.scene(&scene)?;
         let mesh = |f: &mut Frame, up: Up, m: Mesh| -> Result<(), VyError> {
             match up.id() {
                 Some(id) => put(f, id, &m),
@@ -2023,119 +2062,123 @@ impl Three {
             }
         };
 
-        // The sky around the eye, unlit, then the ground.
-        let mut sky = Mesh::new(shift([eye.at[0], 0.0, eye.at[2]]));
-        sky.image = Some(ResourceId(image::SKY));
-        sky.tint = lit(w.sky_tint, 0.3, 0.5);
-        sky.unlit = true;
-        sky.casts = false;
-        sky.receives = false;
-        mesh(f, self.domes[k], sky)?;
-        // The sun, where the light comes from: a disc of light before
-        // the sky.
-        if let Some(id) = self.ball.id() {
-            let d = [w.sun_dir[0] / len, w.sun_dir[1] / len, w.sun_dir[2] / len];
-            let mut sun = Mesh::new(mul(
-                &shift([
-                    eye.at[0] + d[0] * 138.0,
-                    eye.at[1] + d[1] * 138.0,
-                    eye.at[2] + d[2] * 138.0,
-                ]),
-                &sized([5.0, 5.0, 5.0]),
-            ));
-            sun.tint = [2.0, 1.94, 1.7];
-            sun.unlit = true;
-            sun.casts = false;
-            sun.receives = false;
-            put(f, id, &sun)?;
-        }
-        let mut out = Mesh::new(Mesh::IDENTITY);
-        out.image = Some(ResourceId(w.floor));
-        out.tint = [0.82, 0.82, 0.82];
-        out.casts = false;
-        mesh(f, self.outskirts[k], out)?;
-        // What stands out there: plain shapes, half lost in the haze.
-        let mut far = Mesh::new(Mesh::IDENTITY);
-        far.casts = false;
-        far.receives = false;
-        for part in self.horizons[k] {
-            mesh(f, part, far)?;
-        }
-        let mut floor = Mesh::new(Mesh::IDENTITY);
-        floor.image = Some(ResourceId(w.floor));
-        floor.tint = w.floor_tint;
-        floor.casts = false;
-        // (The sea shines, Arena 31.)
-        floor.gloss = if map.theme == arena_rules::maps::SEA_THEME {
-            0.7
-        } else {
-            0.04
-        };
-        mesh(f, self.floors[k], floor)?;
-        for part in self.skirts[k] {
-            mesh(f, part, floor)?;
-        }
-        // What is painted on it.
-        let mut marks = Mesh::new(Mesh::IDENTITY);
-        marks.tint = [0.92, 0.92, 0.92];
-        marks.casts = false;
-        marks.gloss = 0.03;
-        mesh(f, self.marks[k], marks)?;
-        for l in 0..look::LOOKS as u8 {
-            // (The mountain's slopes are snow, Arena 30.)
-            let (img, _, tint, gloss) = match (MAPS[k].theme, look::ramp(l)) {
-                // (And Lavinen's, Arena 33.)
-                (10 | 13, Some(_)) => paint(look::SNOW),
-                // (The archipelago's slopes are granite, Arena 31.)
-                (11, Some(_)) => paint(look::GRANITE),
-                _ => paint(l),
-            };
-            let mut m = Mesh::new(Mesh::IDENTITY);
-            m.image = Some(ResourceId(img));
-            m.tint = tint;
-            m.gloss = gloss;
-            // A lamp shines, and casts no shadow (Arena 28).
-            if l == look::LAMP {
-                m.unlit = true;
-                m.casts = false;
-            }
-            for part in self.looks[k][usize::from(l)] {
-                mesh(f, part, m)?;
-            }
-            let mut away = m;
-            away.casts = false;
-            for part in self.away[k][usize::from(l)] {
-                mesh(f, part, away)?;
-            }
-        }
-        // The props, where they or their shadows may be seen: nothing of
-        // one wholly outside the view (`props::reach`), and one far off
-        // as its far shapes.
-        let mut at = Vec::new();
-        let sun = sun_of(map.theme);
+        let sun = w.sun_dir;
         let len = libm::sqrtf(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]);
         let sun = [sun[0] / len, sun[1] / len, sun[2] / len];
-        for p in map.props {
-            let (mid, r) = props::reach(map, p, sun);
-            if !in_view(eye, mid, r) {
-                continue;
+        if dressed {
+            self.skar.meshes(f, &scene, eye)?;
+        } else {
+            // The sky around the eye, unlit, then the ground.
+            let mut sky = Mesh::new(shift([eye.at[0], 0.0, eye.at[2]]));
+            sky.image = Some(ResourceId(image::SKY));
+            sky.tint = lit(w.sky_tint, 0.3, 0.5);
+            sky.unlit = true;
+            sky.casts = false;
+            sky.receives = false;
+            mesh(f, self.domes[k], sky)?;
+            // The sun, where the light comes from: a disc of light before
+            // the sky.
+            if let Some(id) = self.ball.id() {
+                let d = [w.sun_dir[0] / len, w.sun_dir[1] / len, w.sun_dir[2] / len];
+                let mut sun = Mesh::new(mul(
+                    &shift([
+                        eye.at[0] + d[0] * 138.0,
+                        eye.at[1] + d[1] * 138.0,
+                        eye.at[2] + d[2] * 138.0,
+                    ]),
+                    &sized([5.0, 5.0, 5.0]),
+                ));
+                sun.tint = [2.0, 1.94, 1.7];
+                sun.unlit = true;
+                sun.casts = false;
+                sun.receives = false;
+                put(f, id, &sun)?;
             }
-            let far = away(eye.at, mid) - r > props::FAR;
-            props::places(map, p, &mut at);
-            for &(k, tinted) in props::shapes_of(p) {
-                let k = if far { k + props::NEAR_SHAPES } else { k };
-                let Some(id) = self.props[k].id() else {
-                    continue;
+            let mut out = Mesh::new(Mesh::IDENTITY);
+            out.image = Some(ResourceId(w.floor));
+            out.tint = [0.82, 0.82, 0.82];
+            out.casts = false;
+            mesh(f, self.outskirts[k], out)?;
+            // What stands out there: plain shapes, half lost in the haze.
+            let mut far = Mesh::new(Mesh::IDENTITY);
+            far.casts = false;
+            far.receives = false;
+            for part in self.horizons[k] {
+                mesh(f, part, far)?;
+            }
+            let mut floor = Mesh::new(Mesh::IDENTITY);
+            floor.image = Some(ResourceId(w.floor));
+            floor.tint = w.floor_tint;
+            floor.casts = false;
+            // (The sea shines, Arena 31.)
+            floor.gloss = if map.theme == arena_rules::maps::SEA_THEME {
+                0.7
+            } else {
+                0.04
+            };
+            mesh(f, self.floors[k], floor)?;
+            for part in self.skirts[k] {
+                mesh(f, part, floor)?;
+            }
+            // What is painted on it.
+            let mut marks = Mesh::new(Mesh::IDENTITY);
+            marks.tint = [0.92, 0.92, 0.92];
+            marks.casts = false;
+            marks.gloss = 0.03;
+            mesh(f, self.marks[k], marks)?;
+            for l in 0..look::LOOKS as u8 {
+                // (The mountain's slopes are snow, Arena 30.)
+                let (img, _, tint, gloss) = match (MAPS[k].theme, look::ramp(l)) {
+                    // (And Lavinen's, Arena 33.)
+                    (10 | 13, Some(_)) => paint(look::SNOW),
+                    // (The archipelago's slopes are granite, Arena 31.)
+                    (11, Some(_)) => paint(look::GRANITE),
+                    _ => paint(l),
                 };
-                for &matrix in &at {
-                    let mut m = Mesh::new(matrix);
-                    if tinted {
-                        m.tint = props::tint_of(p.tint);
-                        m.gloss = 0.45;
-                    } else {
-                        m.gloss = 0.12;
+                let mut m = Mesh::new(Mesh::IDENTITY);
+                m.image = Some(ResourceId(img));
+                m.tint = tint;
+                m.gloss = gloss;
+                // A lamp shines, and casts no shadow (Arena 28).
+                if l == look::LAMP {
+                    m.unlit = true;
+                    m.casts = false;
+                }
+                for part in self.looks[k][usize::from(l)] {
+                    mesh(f, part, m)?;
+                }
+                let mut away = m;
+                away.casts = false;
+                for part in self.away[k][usize::from(l)] {
+                    mesh(f, part, away)?;
+                }
+            }
+            // The props, where they or their shadows may be seen: nothing of
+            // one wholly outside the view (`props::reach`), and one far off
+            // as its far shapes.
+            let mut at = Vec::new();
+            for p in map.props {
+                let (mid, r) = props::reach(map, p, sun);
+                if !in_view(eye, mid, r) {
+                    continue;
+                }
+                let far = away(eye.at, mid) - r > props::FAR;
+                props::places(map, p, &mut at);
+                for &(k, tinted) in props::shapes_of(p) {
+                    let k = if far { k + props::NEAR_SHAPES } else { k };
+                    let Some(id) = self.props[k].id() else {
+                        continue;
+                    };
+                    for &matrix in &at {
+                        let mut m = Mesh::new(matrix);
+                        if tinted {
+                            m.tint = props::tint_of(p.tint);
+                            m.gloss = 0.45;
+                        } else {
+                            m.gloss = 0.12;
+                        }
+                        put(f, id, &m)?;
                     }
-                    put(f, id, &m)?;
                 }
             }
         }
@@ -2418,7 +2461,8 @@ impl Three {
         // Then, after every mesh: the picture in linear light, with its
         // glow, the lights of fire and shots, and what is see-through
         // or shines (ABI 1.5).
-        self.finish(f, &look_of(map.theme), map.theme)
+        let dress = dressed.then_some((&scene, v, dark));
+        self.finish(f, map.theme, dress)
     }
 
     /// The id of weapon `id`'s model (the knife's of make `make`), once
@@ -2781,11 +2825,14 @@ impl Three {
             } else {
                 Some(mine.team) != team
             };
-            let at = [
-                models::metres(mine.p.0),
-                models::metres(mine.p.2),
-                models::metres(mine.p.1),
-            ];
+            let at = crate::skar::lies(
+                usize::from(w.map),
+                [
+                    models::metres(mine.p.0),
+                    models::metres(mine.p.2),
+                    models::metres(mine.p.1),
+                ],
+            );
             if away(v.eye.at, at) > DROPS_SEEN || !in_view(&v.eye, at, 0.5) {
                 continue;
             }
@@ -2840,7 +2887,7 @@ impl Three {
             if v.room >= n.fuse {
                 continue;
             }
-            let at = c.nade_drawn(k, v.room);
+            let at = crate::skar::lies(usize::from(w.map), c.nade_drawn(k, v.room));
             // Explosive set on the floor (Arena 27): its light blinks the
             // faster the nearer it is to going off.
             if n.kind == nade::C4 {
@@ -3009,11 +3056,14 @@ impl Three {
         // those in view and within `DROPS_SEEN` (granskning 0087, fynd 1:
         // the town's sixty-two, from its tower).
         for d in &w.drops[..w.n_drops] {
-            let on = [
-                models::metres(d.p.0),
-                models::metres(d.p.2),
-                models::metres(d.p.1),
-            ];
+            let on = crate::skar::lies(
+                usize::from(w.map),
+                [
+                    models::metres(d.p.0),
+                    models::metres(d.p.2),
+                    models::metres(d.p.1),
+                ],
+            );
             // A bike stands on its own, leaning a little, the way it was
             // left (Arena 19); and from far off as its far shapes.
             if d.weapon == weapons::gear::BIKE {
@@ -4238,6 +4288,8 @@ pub(crate) fn agent(c: &Client, i: usize) -> usize {
 /// How near the eye the scene is drawn from, and how far.
 const NEAR: f32 = 0.03;
 const FAR: f32 = 170.0;
+/// Where the sky is a place's own (`crate::skar`): past it.
+const FAR_OUT: f32 = 700.0;
 
 /// What a frame costs the client to rasterize at most, in its own units
 /// (a pixel of the window, as the window has them): 64 for each pixel, and
@@ -4634,6 +4686,7 @@ fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
     if let Some(n) = TRIANGLES.get(id.get() as usize) {
         DRAWN.fetch_add(u64::from(n.load(Relaxed)), Relaxed);
     }
+    MESHES.fetch_add(1, Relaxed);
     f.mesh(id, &within(m))
 }
 
@@ -4643,6 +4696,7 @@ fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
 /// work they say how much room it leaves.
 static TRIANGLES: [AtomicU32; 8192] = [const { AtomicU32::new(0) }; 8192];
 static DRAWN: AtomicU64 = AtomicU64::new(0);
+static MESHES: AtomicU64 = AtomicU64::new(0);
 
 /// Upload a model of `m3` bytes, and keep its triangles.
 fn up(bytes: &[u8]) -> Result<Up, VyError> {
@@ -4654,10 +4708,10 @@ fn up(bytes: &[u8]) -> Result<Up, VyError> {
     Ok(Up::Is(id))
 }
 
-/// The triangles of the meshes put since this was last asked: those of
+/// The meshes put since this was last asked and their triangles: those of
 /// the frame before, asked at the start of a frame.
-pub fn drawn() -> u64 {
-    DRAWN.swap(0, Relaxed)
+pub fn drawn() -> (u64, u64) {
+    (MESHES.swap(0, Relaxed), DRAWN.swap(0, Relaxed))
 }
 
 /// How the knife in the player's hand is moved by its latest swing, if

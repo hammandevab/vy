@@ -4,14 +4,27 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","granite","sea","pines","falu","stands","tents"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","stands","tents"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
     r = subprocess.run(cmd, cwd=f"{ROOT}/modules/arena", capture_output=True, text=True, check=True)
     return dict(l.split(": ", 1) for l in r.stdout.strip().splitlines())
 
-res = "\n".join(f'  {{path = "modules/arena/res/{x}.png", w = 512, h = 512}},' for x in RES)
+# Skärgården's own (`modules/arena/src/skar.rs`), as `smide/ny_plats.py` of the vy2 repository lists a place's files (`FILER`, then
+# `BYGGDA`): what lies under `skar` is made by `recept/skargarden.toml` there, and the rest is Kullen's.
+KULLEN = {"orter.bin": 0, "berg.webp": 1024, "orter.webp": 1024, "tall.webp": 1024, "gnista.png": 64}
+SKAR = {"plats.bin": 0, "mark.bin": 0, "orter.bin": 0, "trad.bin": 0, "sten.bin": 0, "vaxter.bin": 0, "himmel.bin": 0, "hall.webp": 1024,
+        "stig.webp": 4, "havsbotten.webp": 1024, "badd-yta.webp": 4, "berg.webp": 1024, "orter.webp": 1024, "block.webp": 4, "klippa.webp": 4,
+        "ek.webp": 4, "bjork.webp": 4, "ronn.webp": 4, "tall.webp": 1024, "gran.webp": 4, **{f"himmel-{k}.webp": 1024 for k in range(6)},
+        "himmel-topp.webp": 512, "himmel-berg.webp": 1024, **{f"himmel-moln-{k}.webp": 1024 for k in range(3)}, "gnista.png": 64,
+        "bygg.bin": 0, "snar.webp": 1024, "kort.webp": 1024, "panel.webp": 1024, "virke.webp": 1024, "tak.webp": 1024, "bygg-extra.webp": 4}
+FILES = [(f"modules/arena/res/{x}.webp", "image/webp", 512, 512) for x in RES]
+for x, w in SKAR.items():
+    where = "modules/kullen/res" if x in KULLEN else "modules/arena/res/skar"
+    FILES.append((f"{where}/{x}", "image/" + x.rsplit(".", 1)[1] if w else "application/octet-stream", w, w))
+res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
+lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 
 def listing(rooms):
     """The server's answer to `list`: how many rooms, then for each its
@@ -354,7 +367,6 @@ p = f"{ROOT}/conformance/manifests/arena.json"
 s = open(p, encoding="utf-8").read()
 a = s.index('  "resources": [')
 b = s.index('  ],', a)
-lines = ",\n".join(f'    {{"path": "../../modules/arena/res/{x}.png", "mime": "image/png", "w": 512, "h": 512}}' for x in RES)
 s = s[:a] + '  "resources": [\n' + lines + "\n" + s[b:]
 open(p, "w", encoding="utf-8").write(s)
 print("ok")
