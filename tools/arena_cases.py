@@ -4,7 +4,7 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","stands","tents"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","stands","tents"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
@@ -29,6 +29,11 @@ HANDS = {"hander.vyt": 0, "hander.webp": 1024, "hander-yta.webp": 512, "hander-t
 HANDS |= {f"{w}{e}": n // k for w, k in (("pistol", 1), ("karbin", 1), ("kniv", 2)) for e, n in ((".vyt", 0), (".webp", 1024), ("-yta.webp", 512))}
 for x, w in HANDS.items():
     FILES.append((f"modules/arena/res/hand/{x}", "image/webp" if w else "application/octet-stream", w, w))
+# The two teams' figures (`modules/arena/src/lag.rs`): the smithy's `lag/gor.py` makes them.
+for x in ("kustjagare", "skogskarl"):
+    for e, w in ((".webp", 1024), ("-yta.webp", 512), (".vyt", 0), ("-mellan.vyt", 0), ("-langt.vyt", 0), ("-hjalm.vyt", 0), ("-halsduk.vyt", 0)):
+        FILES.append((f"modules/arena/res/lag/{x}{e}", "image/webp" if w else "application/octet-stream", w, w))
+FILES += [(f"modules/arena/res/hand/{x}-mellan.vyt", "application/octet-stream", 0, 0) for x in ("pistol", "karbin", "kniv")]
 res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
 lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 
@@ -164,15 +169,15 @@ cases = [
     case("arena-1280x800@1-skanning", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 23): Cyborgernas skanning, och motståndarna syns som röda märken med avstånd genom väggarna", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "faction:4,1", "scan"], events=IN),
     case("arena-1280x800@1-skugga", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 23): Infiltratörerna, och lagkamraten spelaren ser på är i sin skugga, en skimrande genomskinlig gestalt", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "crowd", "faction:0,2", "shadow"], events=IN),
     case("arena-1280x800@1-eldklot", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 23): Magikernas eldklot, kastat för 0,2 sekunder sedan, flyger österut över bron (fallet tar slut strax efter rummets svar: sidan låter klotet smälla där rummet gör det, granskning 0096, fynd 6)", 1280, 800, 68, 3, 9000, how=["map:0", "at:-95,140,16384,25", "faction:2,1", "fireball"], events=IN),
-    case("arena-800x600@1-klader-infiltratorer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna i sina egna kläder: svart och tätt åtsittande, mörkerglasögon och huva", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:0,1"],
+    case("arena-800x600@1-klader-infiltratorer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna, med mörkgrön halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:0,1"],
          events=IN),
-    case("arena-800x600@1-klader-barbarer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna i sina egna kläder: bar överkropp med päls, läder och horn", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:1,4"],
+    case("arena-800x600@1-klader-barbarer", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna, med halsduk i ockra (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:1,4"],
          events=IN),
-    case("arena-800x600@1-klader-magiker", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna i sina egna kläder: kåpor med runor, luva och diadem", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:2,3"],
+    case("arena-800x600@1-klader-magiker", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna, med lila halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:2,3"],
          events=IN),
-    case("arena-800x600@1-klader-kemister", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna i sina egna kläder: skyddsdräkter, gasmask och tankar på ryggen", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:3,0"],
+    case("arena-800x600@1-klader-kemister", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna, med gul halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:3,0"],
          events=IN),
-    case("arena-800x600@1-klader-cyborger", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna i sina egna kläder: plåtar, armar av metall och ett lysande öga", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:4,2"],
+    case("arena-800x600@1-klader-cyborger", "Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna, med vit halsduk (Arena 37)", 800, 600, 240, 3, 2500, how=["map:0", "at:-342,40,49152", "faction:4,2"],
          events=IN),
     case("arena-1280x800@1-minor", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 24): spelaren håller en mina, två till i fickan, och två av lagets minor ligger på kajen framför, armerade, deras ljus rött och blinkande", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "mines", "mine:-65,140", "mine:-50,137"],
          events=IN),

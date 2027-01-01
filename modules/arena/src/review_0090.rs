@@ -126,15 +126,16 @@ fn review_0090_the_cases_before_a_room_run_until_the_first_map_is_built() {
     );
 }
 
-/// What the page builds before it asks for a room, counted: Kanalen
-/// takes 56 frames (Hamnen, the first map before the branch, took
+/// What the page builds before it asks for a room, counted: 33 frames
+/// since the figures' parts are no models of their own any more. Kanalen
+/// took 56 frames (Hamnen, the first map before the branch, took
 /// fewer: the cases waited 50). Printed. (Green.) Since finding 1 was
 /// set right 55: Kanalen's paint, which was Hamnen's lanes, is no more.
 #[test]
-fn review_0090_the_first_map_is_built_in_56_frames() {
+fn review_0090_the_first_map_is_built_in_33_frames() {
     let built = frames_to_build_the_first_map();
     std::println!("the first map is built in {built} frames");
-    assert_eq!(built, 55);
+    assert_eq!(built, 33);
 }
 
 /// Finding 6 (the owner's decision). The room's own menu ("Eget rum")
