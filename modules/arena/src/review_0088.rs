@@ -575,6 +575,7 @@ fn bikes_drawn(c: Client, now: i64, hold: bool) -> Vec<u8> {
 #[test]
 fn review_0088_the_bike_one_rides_is_drawn_in_its_paint_at_once() {
     mock::reset();
+    crate::skar_tests::hand_over();
     let mut r = Room::new(&[b"Prov"]);
     let mut c = Client::new();
     let mut now = r.playing(&mut c);
@@ -606,6 +607,7 @@ fn review_0088_the_bike_one_rides_is_drawn_in_its_paint_at_once() {
 fn review_0088_a_bike_ridden_is_drawn_in_a_view_that_costs_much() {
     for hold in [false, true] {
         mock::reset();
+        crate::skar_tests::hand_over();
         let (_, c, now, d) = on_a_bike(&[b"Prov"], 4);
         assert_eq!(c.me().unwrap().hand, weapons::BIKE_HAND + d.spare);
         let painted = bikes_drawn(c, now, hold);

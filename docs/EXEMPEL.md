@@ -14,10 +14,11 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Block | `block` | `storage` 512 KB | 22 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 37 bilder om 10,1 MB, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 89 filer om 12,9 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 480 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
 | Gläntan | `glantan` | inga | 220 KB, 31 bilder och 9 filer om 9 MB, de flesta Kullens |
+| Vinterbyn | `vinterbyn` | inga | 255 KB, 33 bilder och 11 filer om 9 MB, några av dem Kullens |
 | Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 263 KB, två figurer om 1,3 MB, tre bilder, och en regelmodul på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
@@ -53,7 +54,7 @@ visar i en webbläsare hur många rum och spelare den har.
 Sidor som kräver ABI 1.1 (`hopp3d` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
 `arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som v0.9.0
-har. Med motor 2 kräver den ABI 1.6, för skugga i vrår, relief och bildens färg, som v0.9.0 har.
+har. Med motor 2 krävde den ABI 1.6, för skugga i vrår, relief och bildens färg, och från Arena 36 ABI 1.10, för Skärgårdens vatten, växter och rådata, som v0.9.0 har.
 Med v0.9.0 kom också `brev` (ABI 1.8), `lagret` (1.9), `ljud` och `kullen` (1.10).
 En äldre klient visar deras reservtext. Ett
 paket går också att bygga själv och öppna som en fil:
@@ -597,8 +598,13 @@ genom en annan runt ett hörn. Hällar söder om bryggan leder runt båthuset ti
 både över och under. Varje väg svänger innan den öppnar sig mot nästa plats. Den längsta fria
 siktlinjen, öga mot öga, är under 32 meter, som på Djungeln, och ingen linje på 20 meter eller mer
 når en hemö (`tests31`). Bottarna tar flaggan var den än ligger på deras vägar och bär hem den, och
-ingen fastnar i vattnet mellan klipporna. Nytt är granit, tallar och röda bräder, havet som golv
-och en sommarkväll med låg sol över havet (trådens version 29; `docs/notes/arena-31.md`).
+ingen fastnar i vattnet mellan klipporna (trådens version 29; `docs/notes/arena-31.md`).
+
+Från Arena 36 har Skärgården en egen dräkt, med samma regler: släta hällar med lavar och en mörk rand i vattenbrynet, täta snår
+av en och ung tall med martallar som reser sig ur dem, vatten med stenbotten, tång i vikarna, en röd stuga med tegeltak, ett båthus, en bod och
+bryggor på stenkistor, och svaga måsskrik. Allt kommer ur ett recept (`recept/skargarden.toml` i smedjan) som läser banans klossar ur reglerna
+(`tools/banfacit`), och ritas av `crates/vy-place` genom `src/skar.rs`. `skar_tests` drar 120 000 blickar mellan platser där man kan stå, också
+i hopp, och kräver att bilden skymmer den som reglerna skymmer och ingen annan, utom en kant på tolv centimeter (`docs/notes/arena-36.md`).
 
 **Racet** (Arena 32). Sex cyklar med två på var, åtta varv på **Virveln**, och den som först
 går i mål vinner. Föraren styr med musen och W, hoppar med Mellanslag och boostar med V, en boost
@@ -1124,6 +1130,17 @@ handboken heter `docs/PLATS.md` i smedjan.
 
 Skogen är 165 träd och 317 stenar. När de som syns blir för dyra ritas de enklare på håll, så att en bildruta kostar högst omkring 5,4
 miljoner (`vy_sdk::thrift`). Fallet: `glantan-1280x800@1`.
+
+## Vinterbyn (`vinterbyn`)
+
+En liten by som går ned mot en frusen sjö, en natt med månsken och norrsken, att gå omkring i med Kullens vandrare. Också den är ett recept på
+några sidor (`recept/vinterbyn.toml` i smedjan), ritad av `crates/vy-place`. Receptet säger att det är vinter och natt, och då görs resten: snö på
+marken, taken, murarna och grenarna, drivor i lä, en upptrampad stig, istappar, fönster som lyser ut på snön, rök, snöfall och is med sprickor i.
+Det stora huset går att gå in i: `Place::open` håller ögat under innertaket där.
+
+Norrskenet är ridåer utan bild som glider mellan fyra former, stjärnorna fyrkanter med en mjuk fläck, och snöfallet och röken räknas ur tiden
+ensam (`weather.rs`), så att samma ögonblick alltid är samma bild. Isen är en `WATER` utan vågor med en `MIRROR`: byn och ljusen speglar sig i den.
+Fallen: `vinterbyn-1280x800@1` och `vinterbyn-844x390@2`.
 
 ## Kullen (`kullen`)
 

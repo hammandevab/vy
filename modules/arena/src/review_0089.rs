@@ -428,6 +428,7 @@ struct Seen {
 #[test]
 fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
     mock::reset();
+    crate::skar_tests::hand_over();
     let map = map_named("Kanalen");
     let mut r = Room::new(map);
     let mut c = Client::new();
@@ -1185,6 +1186,7 @@ fn review_0089_the_knife_on_wood_is_apart_from_the_knife_in_a_body() {
 #[test]
 fn review_0089_the_music_is_made_nine_frames_later() {
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| {
         h.caps.net = true;
         h.caps.storage = true;
@@ -1220,5 +1222,6 @@ fn review_0089_the_music_is_made_nine_frames_later() {
     // (509 since Arena 20: seven more sounds, fourteen takes; 537 since
     // Arena 22: five more, twelve takes; 562 since Arena 23 and the ears
     // ringing: five more, nine takes.)
-    assert!((465..=600).contains(&frames), "{frames} frames");
+    // (638 since Arena 37: what lies behind the menu is made before them.)
+    assert!((465..=680).contains(&frames), "{frames} frames");
 }

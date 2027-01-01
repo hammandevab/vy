@@ -4,14 +4,33 @@ resources, from moments of rooms printed by the rules themselves."""
 import json, re, subprocess
 from pathlib import Path
 ROOT = str(Path(__file__).resolve().parent.parent)
-RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","granite","sea","pines","falu","stands","tents"]
+RES = ["asphalt","cobble","sand","concrete","brick","crate","container","sandstone","plaster","roof","metal","sky","cloth","wood","paving","house_plaster","house_brick","grass","leaves","hay","rock","hazard","grating","cladding","goods","jungle","forest","water","snow","ice","firs","stands","tents"]
 
 def moment(seed, ms, how=()):
     cmd = ["cargo", "run", "-q", "-p", "arena-rules", "--example", "moment", "--", str(seed), str(ms)] + list(how)
     r = subprocess.run(cmd, cwd=f"{ROOT}/modules/arena", capture_output=True, text=True, check=True)
     return dict(l.split(": ", 1) for l in r.stdout.strip().splitlines())
 
-res = "\n".join(f'  {{path = "modules/arena/res/{x}.png", w = 512, h = 512}},' for x in RES)
+# Skärgården's own (`modules/arena/src/skar.rs`), as `smide/ny_plats.py` of the smithy lists a place's files (`FILER`, then
+# `BYGGDA`): what lies under `skar` is made by `recept/skargarden.toml` there, and the rest is Kullen's.
+KULLEN = {"orter.bin": 0, "berg.webp": 1024, "tall.webp": 1024, "gnista.png": 64}
+SKAR = {"plats.bin": 0, "mark.bin": 0, "orter.bin": 0, "trad.bin": 0, "sten.bin": 0, "vaxter.bin": 0, "himmel.bin": 0, "hall.webp": 1024,
+        "stig.webp": 4, "havsbotten.webp": 1024, "badd-yta.webp": 4, "berg.webp": 1024, "orter.webp": 512, "block.webp": 4, "klippa.webp": 4,
+        "ek.webp": 4, "bjork.webp": 4, "ronn.webp": 4, "tall.webp": 1024, "gran.webp": 4, **{f"himmel-{k}.webp": 1024 for k in range(6)},
+        "himmel-topp.webp": 512, "himmel-berg.webp": 1024, **{f"himmel-moln-{k}.webp": 1024 for k in range(3)}, "gnista.png": 64,
+        "bygg.bin": 0, "snar.webp": 1024, "kort.webp": 1024, "panel.webp": 1024, "virke.webp": 1024, "tak.webp": 1024, "syn.bin": 0, "vader.webp": 4}
+FILES = [(f"modules/arena/res/{x}.webp", "image/webp", 512, 512) for x in RES]
+for x, w in SKAR.items():
+    where = "modules/kullen/res" if x in KULLEN else "modules/arena/res/skar"
+    FILES.append((f"{where}/{x}", "image/" + x.rsplit(".", 1)[1] if w else "application/octet-stream", w, w))
+FILES += [(f"modules/arena/res/skar/{x}.qoa", "application/octet-stream", 0, 0) for x in ("mas", "vagor")]
+# The hands and the weapons made for them (`modules/arena/src/hands.rs`), after every other: the smithy's `vapen/gor.py` makes them.
+HANDS = {"hander.vyt": 0, "hander.webp": 1024, "hander-yta.webp": 512, "hander-tyg.webp": 1024, "hander-tyg-yta.webp": 512}
+HANDS |= {f"{w}{e}": n // k for w, k in (("pistol", 1), ("karbin", 1), ("kniv", 2)) for e, n in ((".vyt", 0), (".webp", 1024), ("-yta.webp", 512))}
+for x, w in HANDS.items():
+    FILES.append((f"modules/arena/res/hand/{x}", "image/webp" if w else "application/octet-stream", w, w))
+res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
+lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 
 def listing(rooms):
     """The server's answer to `list`: how many rooms, then for each its
@@ -93,8 +112,8 @@ IN = [ENTER + "  # Enter i startmenyn: spela nu, och musen låses vid det trycke
 def turn(dx, dy, after, note=""):
     return ['{kind = "pointer_delta", dx = %d, dy = %d, after_frames = %d},%s' % (dx, dy, after, ("   # " + note) if note else "")]
 cases = [
-    case("arena-1280x800@1", "startmenyn över banan sidan börjar på, sedd uppifrån: namn, spel, eget rum bakom en kod, inställningar (Kanalen är byggd efter 56 frames: granskning 0090, fynd 2)", 1280, 800, 63, semantic="arena"),
-    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 53,
+    case("arena-1280x800@1", "startmenyn över Skärgården (Arena 37): spelen stora till vänster, flikarna och namnet i listen överst (Kanalen är byggd efter 56 frames, och Skärgården efter den: granskning 0090, fynd 2)", 1280, 800, 240, semantic="arena"),
+    case("arena-1280x800@1-rumslista", "startmenyn när folk spelar: listan över rummen på servern, de fullaste först, med spel, bana, hur långt de kommit och hur många som spelar; ett rum valt; svaret kommer i andra framen", 1280, 800, 240,
          count=listing([
              # game, map, phase, round, score, figures, bots, standing
              # (Banorna från Arena 19: 0 Kanalen, 1 Varvet, 2 Staden.)
@@ -105,8 +124,9 @@ cases = [
              ("UT2", 10, [0, 0, 3, 7, 4, 2, 10, 0, 6]),
          ]),
          events=['{kind = "fetch_done", after_frames = 2},  # listan över rummen',
-                 '{kind = "pointer_down", x = 700, y = 480, after_frames = 40},  # ett klick väljer det andra rummet',
-                 '{kind = "pointer_up", x = 700, y = 480},']),
+                 '{kind = "pointer_down", x = 900, y = 551, after_frames = 40},  # ett klick väljer det andra rummet',
+                 '{kind = "pointer_up", x = 900, y = 551},']),
+    case("arena-390x844@1-meny", "startmenyn på en stående telefon: flikarna under namnet, spelen under varandra och rummen under dem", 390, 844, 240),
     case("arena-800x600@1-meny", "startmenyn i ett mindre fönster, innan banan bakom den är byggd", 800, 600, 4),
     case("arena-1280x800@1-nekad", "ingen server: Enter i startmenyn, och rutan som säger att sidan inte når den (sidan frågar efter ett rum när Kanalen är byggd, efter 56 frames: granskning 0090, fynd 2)", 1280, 800, 65,
          events=[ENTER + "  # Enter i startmenyn: spela nu"], semantic="arena-nekad"),
@@ -157,12 +177,12 @@ cases = [
     case("arena-1280x800@1-minor", "Kanalen, kajen vid norra bron (frö 3, 9 s, Arena 24): spelaren håller en mina, två till i fickan, och två av lagets minor ligger på kajen framför, armerade, deras ljus rött och blinkande", 1280, 800, 129, 3, 9000, how=["map:0", "at:-95,140,16384,25", "mines", "mine:-65,140", "mine:-50,137"],
          events=IN),
     case("arena-1280x800@1-tangenter", "startmenyn: fliken Tangenter, varje sak man gör och dess två tangenter", 1280, 800, 6, semantic="arena-tangenter",
-         events=['{kind = "pointer_down", x = 100, y = 332, after_frames = 3},  # fliken Tangenter', '{kind = "pointer_up", x = 100, y = 332},']),
+         events=['{kind = "pointer_down", x = 614, y = 36, after_frames = 3},  # fliken Tangenter', '{kind = "pointer_up", x = 614, y = 36},']),
     case("arena-1280x800@1-egetrum", "startmenyn: fliken Eget rum, en kod, spelet, banan, bottarna och om rummet syns i listan", 1280, 800, 6,
-         events=['{kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum', '{kind = "pointer_up", x = 100, y = 244},']),
+         events=['{kind = "pointer_down", x = 364, y = 36, after_frames = 3},  # fliken Eget rum', '{kind = "pointer_up", x = 364, y = 36},']),
     case("arena-800x600@1-installningar", "startmenyn i ett mindre fönster: fliken Inställningar, musen, ljudet och musiken", 800, 600, 6,
-         events=['{kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar', '{kind = "pointer_up", x = 80, y = 288},']),
-    case("arena-1280x800@1-musik", "startmenyn i fem sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten", 1280, 800, 300,
+         events=['{kind = "pointer_down", x = 365, y = 26, after_frames = 3},  # fliken Inställningar', '{kind = "pointer_up", x = 365, y = 26},']),
+    case("arena-1280x800@1-musik", "startmenyn i sju sekunder: musiken avkodas, lite per frame efter ljuden, och lämnas till klienten en del i taget; varje frame ryms i budgeten", 1280, 800, 420,
          events=['{kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)', '{kind = "pointer_up", x = 640, y = 150},']),
     case("arena-1280x800@1-rok", "Kanalen (frö 3, 9 s): spelarens rökgranat har slagit ut tolv meter bort; spränggranaten i handen, bländgranaten kvar", 1280, 800, 83, 3, 9000, how=["map:0", "nades", "smoke:24576"],
          events=IN + ['{kind = "key_down", code = 33, after_frames = 3},  # 4 tar spränggranaten']),
@@ -286,15 +306,15 @@ cases = [
          events=IN),
     case("arena-1280x800@1-fjalletuthyrning", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren på platån vid skiduthyrningen, blicken västerut mot två par skidor som ligger i snön framför boden med stavarna över sig", 1280, 800, 169, 3, 8000, how=["map:6", "at:-30,130,49152,35"],
          events=IN),
-    case("arena-1280x800@1-skargarden", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren på sin hemö en meter över havet, blicken österut mot hällen upp på mellanön, klippan där och tallarna på båda sidor", 1280, 800, 169, 3, 8000, how=["map:7", "at:-370,0,16384,10"],
+    case("arena-1280x800@1-skargarden", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren på sin hemö en meter över havet, blicken österut mot hällen upp på mellanön, klippan där och snåren och martallarna på båda sidor", 1280, 800, 250, 3, 8000, how=["map:7", "at:-370,0,16384,10"],
          events=IN),
-    case("arena-1280x800@1-skargardengrottan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i sundet norr om mellanön, i vattnet, blicken österut in i grottan under åsen", 1280, 800, 169, 3, 8000, how=["map:7", "at:-300,160,16384,0"],
+    case("arena-1280x800@1-skargardengrottan", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren i sundet norr om mellanön, i vattnet, blicken österut in i grottan under åsen", 1280, 800, 250, 3, 8000, how=["map:7", "at:-300,160,16384,0"],
          events=IN),
-    case("arena-1280x800@1-skargardenflaggan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i vattnet utanför båthusets norra dörr, blicken mot nordost över skäret med flaggan i ringen av fyra rösen", 1280, 800, 169, 3, 8000, how=["map:7", "at:-110,-40,8192,0"],
+    case("arena-1280x800@1-skargardenflaggan", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren i vattnet utanför båthusets norra dörr, blicken mot nordost över skäret med flaggan i ringen av fyra rösen", 1280, 800, 250, 3, 8000, how=["map:7", "at:-110,-40,8192,0"],
          events=IN),
-    case("arena-1280x800@1-skargardenboden", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren inne i det röda båthuset vid dörren från bryggan, blicken österut mot båten på golvet, lådorna med fisk vid dörren mot mitten till vänster", 1280, 800, 169, 3, 8000, how=["map:7", "at:-150,-90,16384,5"],
+    case("arena-1280x800@1-skargardenboden", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren inne i det röda båthuset vid dörren från bryggan, blicken österut mot båten på golvet, lådorna med fisk vid dörren mot mitten till vänster", 1280, 800, 250, 3, 8000, how=["map:7", "at:-150,-90,16384,5"],
          events=IN),
-    case("arena-1280x800@1-skargardenstugan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, tallarna bakom", 1280, 800, 169, 3, 8000, how=["map:7", "at:-160,80,45056,20"],
+    case("arena-1280x800@1-skargardenstugan", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, martallarna bakom", 1280, 800, 250, 3, 8000, how=["map:7", "at:-160,80,45056,20"],
          events=IN),
     case("arena-1280x800@1-virveln", "racet på Virveln (frö 3, 4 s, Arena 32): spelaren kör den första cykeln på startgriden på framrakan, ljusen släcks om två sekunder, de andra cyklarna bredvid och framför", 1280, 800, 169, 3, 4000, how=["map:8", "seat:1"],
          events=IN),
@@ -354,7 +374,6 @@ p = f"{ROOT}/conformance/manifests/arena.json"
 s = open(p, encoding="utf-8").read()
 a = s.index('  "resources": [')
 b = s.index('  ],', a)
-lines = ",\n".join(f'    {{"path": "../../modules/arena/res/{x}.png", "mime": "image/png", "w": 512, "h": 512}}' for x in RES)
 s = s[:a] + '  "resources": [\n' + lines + "\n" + s[b:]
 open(p, "w", encoding="utf-8").write(s)
 print("ok")

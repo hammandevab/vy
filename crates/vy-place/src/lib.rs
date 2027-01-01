@@ -17,10 +17,13 @@ extern crate std;
 
 use alloc::vec::Vec;
 
+mod built;
 mod meadow;
 pub mod sky;
+mod weather;
 mod whole;
 
+pub use built::BUILT_FILES;
 pub use meadow::{Bed, Meadow, SQUARE};
 pub use vy_rules::place::Ground;
 pub use vy_sdk::thrift;
@@ -276,6 +279,12 @@ impl<'a> Grown<'a> {
     /// Its trunk and limbs: pipes that grow thinner, with the bark as large
     /// on all of them, and the trunk's foot spread into roots.
     pub fn wood(&self, m: &mut RawModel, far: bool) {
+        self.pipes(m, far, 1.0);
+    }
+
+    /// The same, without what is not `least` times as thick as it has to be to
+    /// be seen far off.
+    fn pipes(&self, m: &mut RawModel, far: bool, least: f32) {
         let mut from = 0;
         for (which, limb) in self.limbs.chunks_exact(4).enumerate() {
             let n = usize::from(limb[0]);
@@ -283,7 +292,7 @@ impl<'a> Grown<'a> {
             from += n;
             let r = |b: &[u8]| self.thick * half(b, 6) / 65_535.0;
             let first = rings.chunks_exact(8).take(3).map(r).fold(0.0, f32::max);
-            if n < 2 || far && first < self.thin {
+            if n < 2 || far && first < least * self.thin {
                 continue;
             }
             let sides = if far {
@@ -393,17 +402,30 @@ impl<'a> Grown<'a> {
             .step_by(step)
             .take(many)
         {
-            self.twig(m, b, far);
+            self.twig(m, b, far, 1.0);
         }
         many
     }
 
-    fn twig(&self, m: &mut RawModel, b: &[u8], far: bool) {
+    /// All of it as one model of a few hundred triangles, for one that is far
+    /// off among many: its trunk, its thickest limbs, and a third of the twigs
+    /// it has far off, larger.
+    pub fn simplest(&self) -> RawModel {
+        let few = (self.few / 3).max(1);
+        let mut m = self.room(true, PARTS);
+        self.pipes(&mut m, true, 2.0);
+        for b in self.twigs.chunks_exact(Self::TWIG).take(few) {
+            self.twig(&mut m, b, true, 1.55);
+        }
+        m
+    }
+
+    fn twig(&self, m: &mut RawModel, b: &[u8], far: bool, more: f32) {
         let at = self.at(b);
         let (way, up) = (unfold(b[6], b[7]), unfold(b[8], b[9]));
         let ball = unfold(b[10], b[11]);
         let picture = usize::from(b[19] & 1);
-        let [longer, wider] = if far { self.grows[picture] } else { [1.0; 2] };
+        let [longer, wider] = if far { self.grows[picture] } else { [1.0; 2] }.map(|v| more * v);
         let size = self.long * f32::from(b[12]) / 255.0;
         let (long, wide) = (size * longer, 0.5 * size * wider * f32::from(b[13]) / 100.0);
         let hangs = long * f32::from(b[14]) / 100.0;
@@ -471,6 +493,8 @@ pub struct Forms {
     /// how many of its twigs are in it.
     built: usize,
     making: Option<(RawModel, usize)>,
+    /// All of it as one, where a place asks for that ([`Grown::simplest`]).
+    pub(crate) plain: Option<Form>,
 }
 
 /// How many models a tree is, and how many twigs are laid out in a frame.
@@ -529,6 +553,13 @@ impl Forms {
             self.built += 1;
         }
         Ok(true)
+    }
+
+    /// Makes it as one model as well, for where many stand close.
+    pub(crate) fn simplifies(&mut self, tree: &Grown) -> Result<(), VyError> {
+        let m = tree.simplest();
+        self.plain = Some((m3::upload(&m.to_bytes())?, fuel(m.triangles())));
+        Ok(())
     }
 
     /// Whether all of its models are made.
@@ -607,6 +638,9 @@ mod tests {
         let mut far = tree.room(true, PARTS);
         tree.leaves(&mut far, true, None);
         assert_eq!((far.vertices(), far.triangles()), (6 * 4, 6 * 2));
+        // And as one model, a trunk with a third of those.
+        let one = tree.simplest();
+        assert!(one.triangles() > 4 && one.triangles() < 2 * 16 + 6 * 2);
         // The parts are all of it, once each.
         let parts: usize = (0..PARTS)
             .map(|k| {

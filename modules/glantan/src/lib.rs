@@ -204,9 +204,7 @@ impl Page {
             hero.body.at = ground.keeps(hero.body.at);
         }
         if let Some(deer) = &mut self.deer {
-            deer.frame(dt, hero.body.at, &|p| ground.height(p), &|p| {
-                ground.keeps(p)
-            })?;
+            deer.frame(dt, hero.body.at, ground)?;
         }
         let stands = Stands {
             at: hero.body.at,
@@ -271,6 +269,7 @@ impl Page {
         self.place.meshes(f, &sight)?;
         hero.sword.meshes_at(f, &grip(&hero.figure))?;
         f.look(&self.place.light().look())?;
+        self.place.lights(f, self.eye.at)?;
         f.shade(&Shade {
             ao_radius: 0.6,
             ao_strength: 0.6,
@@ -314,7 +313,7 @@ impl Page {
             Err(VyError::DlFull) => {}
             other => other?,
         }
-        self.place.waters(f, self.now)
+        self.place.waters(f, &sight, self.now)
     }
 
     /// While it is made: how much of it is there.

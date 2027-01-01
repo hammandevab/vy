@@ -33,6 +33,7 @@ struct Desk {
 impl Desk {
     fn new(w: f32, h: f32) -> Desk {
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.net = true;
             h.caps.storage = true;
@@ -560,15 +561,14 @@ fn review_0103_the_cloth_is_seen_from_every_side() {
 }
 
 /// The four games in the start menu, in every window: each name is drawn
-/// in the window, the rows are 21 apart and nothing of the tab is drawn
+/// in the window, the rows are as far apart and nothing of the tab is drawn
 /// over them, a click on a name chooses that game, and "play now" with
 /// the last of them asks for its room: Flaggan's FLAGG1 when the games
 /// were four, Racet's RACET1 since. In the tab of a room of one's own
 /// too. (Green.)
 #[test]
 fn review_0103_the_four_games_fit_the_menu_in_every_window() {
-    // (Five games since the race, Arena 32, in rows of 18 in the tab to
-    // play.)
+    // (Five games since the race, Arena 32, and large since Arena 37.)
     let names = crate::menu::GAME_NAMES;
     let mut out = Vec::new();
     for (w, h) in [
@@ -582,8 +582,8 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
             d.frames(70);
             if own {
                 // The second tab of the bar: a room of one's own.
-                let sw = (w * 0.22).clamp(150.0, 270.0);
-                d.click(sw / 2.0, 178.0 + 44.0 + 22.0);
+                let tab = d.page.menu.places(w, h, crate::menu::Shown::Start).nav[1];
+                d.click(tab.x + tab.w / 2.0, tab.y + tab.h / 2.0);
                 d.frames(2);
             }
             let texts = d.texts();
@@ -607,7 +607,13 @@ fn review_0103_the_four_games_fit_the_menu_in_every_window() {
                         names[k]
                     ));
                 }
-                if k > 0 && (y - rows[k - 1].1 - if own { 28.0 } else { 18.0 }).abs() > 0.5 {
+                // (Large on the tab to play, and as far apart each: Arena 37.)
+                let apart = y - rows[k.max(1) - 1].1;
+                let wrong = match own {
+                    true => (apart - 28.0).abs() > 0.5 && (apart - 21.0).abs() > 0.5,
+                    false => apart < 25.5 || (apart - (rows[1].1 - rows[0].1)).abs() > 0.5,
+                };
+                if k > 0 && wrong {
                     out.push(alloc::format!(
                         "{w} x {h} {tab}: rows {} apart",
                         y - rows[k - 1].1

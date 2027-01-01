@@ -380,12 +380,20 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // from a released client: id_sign of ABI 1.4 is all it needs. Publicera,
     // the site's page for publishing keys (docs/bygg/README.md), too.
     assert_eq!(fourth, ["intyg", "koppla", "publicera"]);
-    // Arena needs ABI 1.6, Brev 1.8, 3D-lagret 1.9, and Ljud i rymden,
+    // Arena needs ABI 1.10, Brev 1.8, 3D-lagret 1.9, and Ljud i rymden,
     // Kullen and Gläntan 1.10: all came with v0.9.0.
     newest.sort();
     assert_eq!(
         newest,
-        ["arena", "brev", "glantan", "kullen", "lagret", "ljud"]
+        [
+            "arena",
+            "brev",
+            "glantan",
+            "kullen",
+            "lagret",
+            "ljud",
+            "vinterbyn"
+        ]
     );
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
@@ -754,7 +762,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let want = |page: &str| match page {
         "hopp3d" => Some("1000".to_string()),
         "arena" => Some("6".to_string()),
-        "kullen" | "glantan" => Some("260".to_string()),
+        "kullen" | "glantan" | "vinterbyn" => Some("260".to_string()),
         _ => None,
     };
     // The origin each package was built for, by page: only a page with
@@ -787,10 +795,10 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     assert!(ok, "{log}");
     assert_eq!(packages, listed(None), "unnamed: built and listed");
     // Koppla (docs/webb/W4.md, step C) and Publicera (docs/bygg/README.md) too.
-    assert_eq!(packages.len(), 26);
+    assert_eq!(packages.len(), 27);
     assert!(!packages.contains(&"framtid".to_string()), "{packages:?}");
     let shots = previews(&log);
-    assert_eq!(shots.len(), 26, "a preview of each");
+    assert_eq!(shots.len(), 27, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }
@@ -811,9 +819,9 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let (ok, packages, log) = site(Some("framtid"), "out-ahead");
     assert!(ok, "{log}");
     assert_eq!(packages, listed(Some("framtid")), "named: built and listed");
-    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 27);
+    assert!(packages.contains(&"framtid".to_string()) && packages.len() == 28);
     let shots = previews(&log);
-    assert_eq!(shots.len(), 27, "a preview of each");
+    assert_eq!(shots.len(), 28, "a preview of each");
     for (page, frames) in shots {
         assert_eq!(frames, want(&page), "the frame of the preview of {page}");
     }

@@ -16,10 +16,11 @@
 //! let sight = Sight::new(&scene, size);
 //! place.meshes(f, &sight)?;
 //! f.look(&place.light().look())?;
+//! place.lights(f, eye)?;
 //! place.matters(f, now, &[])?;
 //! hero.bends(f, [1.0; 3])?;
 //! place.many(f, &sight, eye)?;
-//! place.waters(f, now)?;
+//! place.waters(f, &sight, now)?;
 //! ```
 
 use alloc::vec;
@@ -29,12 +30,17 @@ use core::cell::Cell;
 use vy_rules::place::Ground;
 use vy_rules::walk::V2;
 
+use super::built::{about, among, Built};
 use super::sky::{Light, Sky, SkyImages};
+use super::weather::Weather;
 use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::frame::Frame;
-use vy_sdk::m3::{Cut, Instance, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
+use vy_sdk::m3::{
+    Cut, Instance, Light as Lamp, Many, Matter, Mesh, Mirror, Model, ModelId, Relief, Sheer, Water,
+    Wind,
+};
 use vy_sdk::math::{sin, sqrt};
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::res;
@@ -86,8 +92,8 @@ const BODIES: [usize; 3] = [0, 3, 4];
 const WATERS: usize = 5;
 
 /// The trees' pictures in the order of `trad.bin`: five trees, and then
-/// brushwood, a trunk that lies, a stump and driftwood.
-const WOODS: [u16; 9] = [OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH];
+/// brushwood, a trunk that lies, a stump, driftwood and a pine bent by the wind.
+const WOODS: [u16; 10] = [OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH, PINE];
 /// How far a tree has its first form, and from how far off its plain one.
 const COARSE: (f32, f32) = (14.0, 23.0);
 /// The stones' pictures in the order of `sten.bin`.
@@ -101,6 +107,10 @@ const SPECK: f32 = 10.0;
 const CRAGS: usize = 2;
 const DARKER: f32 = 1.3;
 const SHADES: f32 = 0.6;
+/// From how far off it is one model of a few hundred triangles, where the
+/// place has those (one whose crowns never come near), and from how far off at
+/// least when there is least fuel for it.
+const PLAIN: (f32, f32) = (24.0, 9.0);
 /// How much sooner a tree is plain, metres, where there is least fuel for it
 /// ([`Thrift::ease`]).
 const SOONER: f32 = 8.0;
@@ -141,8 +151,15 @@ pub struct Place {
     things: Vec<Thing>,
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
     streams: Vec<(V3, [[f32; 4]; 4])>,
+    lamps: Vec<Lamp>,
+    weather: Weather,
+    /// How high the water lies that is frozen or still as a mirror.
+    still: Option<f32>,
+    /// How much of [`COARSE`] holds here: less where no crown comes near.
+    close: f32,
     /// What grows, what all that is green may cost, and what the ground did.
     meadow: Meadow,
+    built: Built,
     thrift: Cell<Thrift>,
     laid: Cell<f32>,
     dt: f32,
@@ -152,7 +169,10 @@ pub struct Place {
 }
 
 /// The steps it is built in; each takes one frame or more.
-const STEPS: usize = 9;
+const STEPS: usize = 10;
+/// How many lanterns are lit at once: a list has room for sixteen lights, and
+/// two are left for the page's own.
+const MOST_LAMPS: usize = 14;
 
 impl Bed for Ground {
     fn height(&self, p: V2) -> f32 {
@@ -185,6 +205,9 @@ impl Place {
             0 => self.stands()?,
             1 => {
                 self.sky = Sky::new(res::read(self.id(HEAVEN))?)?;
+                if !self.built.none() {
+                    self.sky.weather(self.built.weather());
+                }
                 true
             }
             2 => self.sky.builds()?,
@@ -197,9 +220,17 @@ impl Place {
                 true
             }
             8 => self.grows()?,
+            9 => {
+                self.built.before = self.coats.len();
+                self.built.builds(PORTION)?
+            }
             _ => return Ok(true),
         };
         self.step += usize::from(done);
+        // Where nothing is built there is nothing to wait for.
+        if self.step == 9 && self.built.none() {
+            self.step = STEPS;
+        }
         Ok(self.step == STEPS)
     }
 
@@ -220,9 +251,46 @@ impl Place {
         self.ground.height(p)
     }
 
+    /// Whether an eye may be at `p` that looks at someone who stands at `who`:
+    /// over the ground, in no wall, and not over the ceiling of the house the
+    /// one it looks at is in.
+    pub fn open(&self, p: V3, who: V3) -> bool {
+        self.ground.open(p) && self.weather.ceiling(who).is_none_or(|y| p[1] < y - 0.25)
+    }
+
     /// The light it lies in, for the scene and the look.
     pub fn light(&self) -> &Light {
         self.sky.light()
+    }
+
+    /// Its lanterns, for a page that has lights of its own to choose among.
+    pub fn lamps(&self) -> &[Lamp] {
+        &self.lamps
+    }
+
+    /// How high its ice lies, or water without a wave: what stands by it is seen
+    /// in it, and a page that leaves out what is not seen does not leave that
+    /// out ([`Sight::mirrored`]).
+    pub fn mirror(&self) -> Option<f32> {
+        self.still
+    }
+
+    /// Lights the lanterns nearest `eye`, and the last of them less, so that
+    /// none goes out at once: right after the look.
+    pub fn lights(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
+        let off = |l: &&Lamp| {
+            let d = [l.at[0] - eye[0], l.at[1] - eye[1], l.at[2] - eye[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+        };
+        let mut near: Vec<&Lamp> = self.lamps.iter().filter(|l| off(l) < 1_600.0).collect();
+        near.sort_by(|a, b| off(a).total_cmp(&off(b)));
+        // The first that has no room, or so far off that it lights nothing.
+        let end = near.get(MOST_LAMPS).map_or(1_600.0, off);
+        near.iter().take(MOST_LAMPS).try_for_each(|l| {
+            let much = ((1.0 - off(l) / end) * 4.0).clamp(0.0, 1.0);
+            let color = l.color.map(|v| v * much);
+            f.light(&Lamp { color, ..**l })
+        })
     }
 
     fn on(&self, p: V2, y: f32) -> V3 {
@@ -235,6 +303,13 @@ impl Place {
         const EACH: usize = 16;
         let bytes = res::read(self.id(GROUND_FILE))?;
         self.ground = Ground::read(&bytes).ok_or(VyError::Resource)?;
+        let close = number(&bytes, 4 * 11);
+        self.close = if close > 0.0 { close } else { 1.0 };
+        // How far on from its own files those of what is built begin, or 0.
+        let built = number(&bytes, 4 * 9) as u16;
+        if built > 0 {
+            self.built = Built::new(self.first + built);
+        }
         let b = bytes.get(self.ground.bytes()..).unwrap_or_default();
         let many = word(b, 0) as usize;
         let end = 4 + EACH * many.min(65_536);
@@ -272,6 +347,23 @@ impl Place {
             let waves = [wave(0), wave(1), wave(2), wave(3)];
             self.streams.push(([n(0), n(1), n(2)], waves));
         }
+        // The lanterns, in a file that has them.
+        let b = b.get(4 + 76 * self.streams.len()..).unwrap_or_default();
+        for b in b
+            .get(4..)
+            .unwrap_or_default()
+            .chunks_exact(28)
+            .take(word(b, 0).min(64) as usize)
+        {
+            let n = |k: usize| number(b, 4 * k);
+            self.lamps.push(Lamp {
+                at: [n(0), n(1), n(2)],
+                color: [n(3), n(4), n(5)],
+                reach: n(6).max(0.1),
+            });
+        }
+        // And what is in the air, in a file that says it.
+        self.weather = Weather::read(b, 4 + 28 * self.lamps.len());
         // A tree of size 1 as the eye's way is tried against it.
         let mut m = Model::new();
         let trunk = [(-0.4, 0.2, [0; 3]), (4.4, 0.14, [0; 3])];
@@ -304,6 +396,9 @@ impl Place {
                 }
                 if let Some((_, forms)) = self.wood.last_mut() {
                     if forms.grows(&tree)? {
+                        if self.close < 1.0 {
+                            forms.simplifies(&tree)?;
+                        }
                         *done += 1;
                     }
                 }
@@ -316,6 +411,9 @@ impl Place {
                 (MARK, _) if sort == WATERS => {
                     let k = self.waters.len();
                     let (colour, waves) = self.streams.get(k).copied().unwrap_or_default();
+                    if waves.iter().all(|w| w[2] == 0.0) {
+                        self.still = Some(ball.0[1]);
+                    }
                     self.waters.push((id.0, colour, waves));
                 }
                 (MARK, _) => self.coats.push((sort, id, ball)),
@@ -370,14 +468,17 @@ impl Place {
 
     /// The sky and the ground: right after the scene.
     pub fn meshes(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
+        vy_sdk::span!("place: ground");
         self.sky.meshes(f, &self.heaven())?;
         let mut laid = 0.0;
-        for (coat, (id, fuel), (mid, r)) in &self.coats {
+        let parts = self.built.seen.from(sight.eye());
+        for (k, (coat, (id, fuel), (mid, r))) in self.coats.iter().enumerate() {
             let Some(&(image, tint, gloss)) = COATS.get(*coat) else {
                 continue;
             };
             let shades = BODIES.contains(coat);
-            if !(sight.sees(*mid, *r) || shades && sight.sees_shadow(*mid, *r)) {
+            let shade = || sight.sees_shadow(*mid, *r) || parts.is_some() && about(sight, *mid, *r);
+            if !(among(parts, k) && (sight.sees(*mid, *r) || shades && shade())) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
@@ -387,6 +488,8 @@ impl Place {
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
         }
+        let own = [CLIFF, BED, BOTTOM].map(|k| self.id(k));
+        laid += self.built.meshes(f, sight, own, self.light().bowl)?;
         self.laid.set(laid);
         Ok(())
     }
@@ -413,6 +516,7 @@ impl Place {
                 depth,
             })?;
         }
+        self.built.reliefs(f)?;
         f.air(&self.light().air())?;
         // Gravel is dull, and shines where the water has just been.
         f.matter(&Matter {
@@ -434,9 +538,20 @@ impl Place {
             (FIR, 0.4),
             (PINE, 0.4),
         ] {
+            // What lies on the ice is seen through, and not cut out.
+            if image == BED && self.still.is_some() {
+                continue;
+            }
             f.cut(&Cut {
                 image: self.id(image),
                 edge,
+            })?;
+        }
+        self.built.cuts(f)?;
+        if let Some(height) = self.still {
+            f.mirror(&Mirror {
+                height,
+                ripple: 0.0,
             })?;
         }
         for (image, amount) in [
@@ -452,6 +567,7 @@ impl Place {
                 amount,
             })?;
         }
+        self.built.sheers(f)?;
         let wind = self.light().wind;
         let gust = wind * (0.6 + 0.4 * sin(0.37 * now) * sin(0.23 * now));
         for (image, x) in [
@@ -469,6 +585,7 @@ impl Place {
                 phase: (1.7 * now) % TAU,
             })?;
         }
+        self.built.sways(f, wind, (1.7 * now) % TAU)?;
         Ok(())
     }
 
@@ -491,8 +608,12 @@ impl Place {
         left.begins(self.dt, REST + self.laid.get() + self.figures);
         let ease = left.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
-        for t in &self.things {
-            if t.hides.is_some_and(|k| self.veil.left(k) < 0.5) {
+        let mut woods: Vec<Vec<Instance>> = vec![Vec::new(); self.wood.len()];
+        let parts = self.built.seen.from(eye);
+        for (k, t) in self.things.iter().enumerate() {
+            if t.hides.is_some_and(|k| self.veil.left(k) < 0.5)
+                || !among(parts, self.built.parts() + k)
+            {
                 continue;
             }
             let (mid, r) = t.ball;
@@ -505,6 +626,17 @@ impl Place {
                 let Some((sort, forms)) = self.wood.get(t.form) else {
                     continue;
                 };
+                // (Not all at once: each has its own place to go over.)
+                let plain = PLAIN.0 + (PLAIN.1 - PLAIN.0) * ease + 0.5 * (k % 7) as f32;
+                if let Some(bed) = woods.get_mut(t.form) {
+                    if forms.plain.is_some() && off > plain {
+                        bed.push(Instance {
+                            matrix: t.at,
+                            tint: t.tint,
+                        });
+                        continue;
+                    }
+                }
                 let many = Many {
                     image: Some(self.id(WOODS[*sort % WOODS.len()])),
                     gloss: 0.12,
@@ -517,10 +649,14 @@ impl Place {
                         tint: t.tint,
                     }],
                 };
-                forms.each(off + SOONER * ease, COARSE, &mut |(id, fuel)| {
-                    left.spends(THING + INSTANCE + fuel);
-                    f.many(id, &many)
-                })?;
+                forms.each(
+                    off / self.close + SOONER * ease,
+                    COARSE,
+                    &mut |(id, fuel)| {
+                        left.spends(THING + INSTANCE + fuel);
+                        f.many(id, &many)
+                    },
+                )?;
                 continue;
             }
             // As large as it is in a window 690 pixels high.
@@ -540,6 +676,24 @@ impl Place {
                     tint: t.tint.map(|v| (light * v).min(2.0)),
                 });
             }
+        }
+        for ((sort, forms), instances) in self.wood.iter().zip(&woods) {
+            let Some((id, fuel)) = forms.plain.filter(|_| !instances.is_empty()) else {
+                continue;
+            };
+            left.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
+            f.many(
+                id,
+                &Many {
+                    image: Some(self.id(WOODS[*sort % WOODS.len()])),
+                    gloss: 0.12,
+                    unlit: false,
+                    casts: true,
+                    receives: true,
+                    lined: false,
+                    instances,
+                },
+            )?;
         }
         for (k, instances) in beds.iter().enumerate().filter(|b| !b.1.is_empty()) {
             let Some(((id, fuel), _)) = self.stones.get(k) else {
@@ -567,13 +721,16 @@ impl Place {
         let fuel = left.left();
         self.thrift.set(left);
         let image = self.id(PLANTS);
+        // Where nothing grows but tufts in the rock's cracks they are not
+        // missed a little way off.
+        let best = if self.close < 1.0 { 0.6 } else { 1.0 };
         self.meadow
-            .draws(f, sight, eye, image, (self.dt, fuel, 1.0))
+            .draws(f, sight, eye, image, (self.dt, fuel, best))
     }
 
     /// The water at `now` seconds, and the clouds and the sun behind it: after
     /// everything that is solid, before the page's own glass.
-    pub fn waters(&self, f: &mut Frame, now: f32) -> Result<(), VyError> {
+    pub fn waters(&self, f: &mut Frame, sight: &Sight, now: f32) -> Result<(), VyError> {
         for (id, colour, waves) in &self.waters {
             f.water(
                 *id,
@@ -585,6 +742,20 @@ impl Place {
                 },
             )?;
         }
-        self.sky.glass(f, &self.heaven(), now)
+        self.sky.glass(f, &self.heaven(), now)?;
+        self.built.glass(f, sight, self.id(BED))?;
+        if self.built.none() {
+            return Ok(());
+        }
+        // What floats in the air is lit by all of the sky and some of the sun.
+        let light = self.light();
+        let lit = core::array::from_fn(|k| {
+            1.1 * light.sky[k] + 0.5 * light.ground[k] + 0.45 * light.sun[k]
+        });
+        let image = self.built.weather();
+        let air = (now, light.wind, lit);
+        self.weather.draws(f, sight, image, air, &self.lamps, &|p| {
+            self.ground.height(p)
+        })
     }
 }

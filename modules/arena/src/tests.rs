@@ -1684,6 +1684,7 @@ fn review_0051_what_is_to_be_heard_is_held_to_what_a_frame_may_play() {
 fn what_was_to_be_heard_while_hidden_is_not_played_later() {
     use vy_sdk::{App, Event, Window};
     vy_sdk::mock::reset();
+    crate::skar_tests::hand_over();
     let mut page = crate::Page::init(
         Window {
             width: 1280.0,
@@ -1882,6 +1883,7 @@ const H: f32 = 800.0;
 impl Table {
     fn new() -> Table {
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.net = true;
             h.caps.storage = true;
@@ -1901,6 +1903,7 @@ impl Table {
     /// under the page's key.
     fn with_store(bytes: &[u8]) -> Table {
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.net = true;
             h.caps.storage = true;
@@ -2642,7 +2645,7 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     t.escape_from_lock();
     assert!(t.page.paused);
     // A click beside the menu goes back too.
-    t.click(W - 4.0, 4.0);
+    t.click(4.0, H - 4.0);
     assert!(t.page.menu_shown().is_none() && t.locked);
     // A client that will not lock the mouse now: no menu in the way, and
     // the next click asks again.
@@ -2727,6 +2730,7 @@ fn review_0052_what_is_kept_is_taken_up_and_rubbish_in_the_store_is_not() {
     assert!(again.refused.is_empty());
     // A page that may keep nothing goes on as if nothing were kept.
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| h.caps.net = true);
     let mut none = Table::open();
     none.page.menu.sense_step(false);
@@ -4517,6 +4521,7 @@ fn review_0054_rubbish_in_the_kept_keys_sets_no_key_that_may_not_be() {
             b[1] = act::ACTS as u8;
         }
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.storage = true;
             h.state.insert(b"arena-keys".to_vec(), b.clone());
@@ -5083,6 +5088,7 @@ fn review_0055_a_fire_key_set_by_the_player_is_kept() {
         }
     }
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| {
         h.caps.storage = true;
         h.state.insert(b"arena-keys".to_vec(), b.clone());
@@ -5366,6 +5372,82 @@ fn alone_in_town(w: f32, h: f32) -> Table {
     });
     t.frames(2);
     t
+}
+
+/// Skärgården in its own dress (Arena 36), played from the menu on: the page
+/// goes into a room there, is drawn, walks, shoots, takes the flag and brings it
+/// home, a weapon dropped in the sea floats, the gulls are heard, and the
+/// client refuses nothing of it.
+#[test]
+fn the_archipelago_is_played_in_its_own_dress() {
+    let map = (0..arena_rules::maps::MAPS.len())
+        .find(|&k| crate::skar::on(k))
+        .unwrap() as u8;
+    let mut t = Table::new();
+    t.frames(70);
+    t.page.menu.show_setup(Setup {
+        mode: mode::FLAG,
+        map,
+        ..Setup::DEFAULT
+    });
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live && t.page.client.world.map == map);
+    t.click(W / 2.0, H / 2.0);
+    assert!(t.locked);
+    let mut waited = 0;
+    while !t.page.three.ready(usize::from(map)) {
+        t.frames(1);
+        waited += 1;
+        assert!(waited < 150, "the map is there in two seconds and a half");
+    }
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    let me = t.slot();
+    for j in (0..arena_rules::SLOTS).filter(|&j| j != me) {
+        t.room().fig[j].mind.think_at = i64::MAX;
+    }
+    // It walks the way it looks.
+    let stands = |t: &mut Table| {
+        let room = t.room();
+        room.fig[me].body(room.t).p
+    };
+    let from = stands(&mut t);
+    mock::with(|h| h.keys_down = vec![crate::KEY_W]);
+    t.frames(60);
+    mock::with(|h| h.keys_down.clear());
+    let to = stands(&mut t);
+    let far = f64::from(to.0 - from.0).hypot(f64::from(to.1 - from.1)) / f64::from(M);
+    assert!(far > 2.0, "{far:.1} m in a second");
+    // The place is in the list: its ground, its trees and its water.
+    t.keep_ops = true;
+    t.frames(1);
+    let many = |t: &Table, what: fn(&Op) -> bool| t.last_ops.iter().filter(|o| what(o)).count();
+    assert!(many(&t, |o| matches!(o, Op::Mesh { .. })) > 20);
+    assert!(many(&t, |o| matches!(o, Op::Many { .. })) > 5);
+    assert!(many(&t, |o| matches!(o, Op::Water { .. })) > 0);
+    // A shot.
+    let left = t.page.client.rounds().0;
+    t.click(W / 2.0, H / 2.0);
+    t.frames(20);
+    assert!(t.page.client.rounds().0 < left, "a shot was fired");
+    // The flag, and home with it.
+    let flag = t.room().flag.p;
+    t.room().place_on(me, (flag.0, flag.1), flag.2 + M / 2, 0);
+    t.frames(250);
+    assert_eq!(usize::from(t.room().flag.by), me, "the flag is carried");
+    let team = t.room().fig[me].team;
+    let side = t.room().side(team);
+    let home = t.room().the_map().spawn(side, 2);
+    let won = t.room().score[usize::from(team)];
+    t.room().place_on(me, home, M, 0);
+    t.frames(60);
+    assert_eq!(t.room().score[usize::from(team)], won + 1);
+    // The gulls and the swell were made, and are heard.
+    assert!(!t.page.airs.work());
+    assert!(mock::with(|h| !h.plays.is_empty()));
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
 }
 
 /// The menu has five games, the last one standing third, with Staden
@@ -6033,6 +6115,7 @@ fn review_0059_no_skirt_lies_past_the_floor_in_the_open() {
 #[test]
 fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
     vy_sdk::mock::reset();
+    crate::skar_tests::hand_over();
     let mut three = crate::three::Three::new();
     let mut frames = 0;
     while !three.ready(0) {
@@ -7931,8 +8014,11 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
     });
     let places = t.page.menu.places(800.0, 600.0, crate::menu::Shown::Start);
     let list = places.list;
+    // (A list beside the games does not show them all.)
     let starts: Vec<f32> = (0..5)
-        .map(|k| list.x + 12.0 + crate::menu::column_x(list.w, k))
+        .map(|k| (k, crate::menu::column_x(list.w, k)))
+        .filter(|(k, x)| *k == 0 || *x > 0.0)
+        .map(|(_, x)| list.x + 12.0 + x)
         .collect();
     let mut over = Vec::new();
     let mut cells = 0;
@@ -7964,7 +8050,8 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
             }
         }
     }
-    assert!(cells >= 4 * 5, "{cells} cells");
+    // (The room, its game and its players, beside the games at this width.)
+    assert!(cells >= 4 * 3, "{cells} cells");
     assert!(over.is_empty(), "{over:?}");
 }
 
@@ -8460,7 +8547,8 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // (And a little more since Arena 19: the knife's twelve takes, and the
     // page begins on Kanalen; and since Arena 20 the sprint's fourteen;
     // and since Arena 21 and 22 a bike's and what breaks, twelve.)
-    assert!((280..=570).contains(&frames), "{frames} frames");
+    // (And since Arena 37 what lies behind the menu is made before them.)
+    assert!((280..=680).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.
@@ -8548,7 +8636,7 @@ fn review_0066_with_the_music_off_or_not_made_a_round_ends_with_the_game_s_own_s
         };
         // The game's own sounds are made; then, with the music on, the
         // client warns every other second from here on.
-        review_0066_until(&mut t, 450, |t| t.page.bank.done());
+        review_0066_until(&mut t, 540, |t| t.page.bank.done());
         let warn = |t: &mut Table| {
             if !off && t.frames.is_multiple_of(100) {
                 t.page.event(Event::Budget {
@@ -8658,7 +8746,7 @@ fn review_0066_the_menu_s_tune_begins_at_the_first_press() {
 fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
     let mut t = Table::new();
     let held = || mock::with(|h| h.sounds.len());
-    review_0066_until(&mut t, 450, |t| t.page.bank.done());
+    review_0066_until(&mut t, 540, |t| t.page.bank.done());
     let takes = t.page.bank.takes();
     assert_eq!(held(), takes);
     // In the menu: a part every ten frames.
@@ -9280,9 +9368,12 @@ fn review_0066_the_music_changes_nothing_that_is_drawn() {
         // And every model: the agents' parts as seen from far off come
         // after the music, and a figure is drawn with them once they are
         // up (granskning 0087, fynd 1).
-        while !t.page.three.all_built(0) {
+        while !t.page.three.all_built(usize::from(crate::skar::behind())) {
             t.frames(1);
         }
+        // (Behind the menu no other map is made, Arena 37: a room makes its
+        // own when there is room for it, which the music takes some of.)
+        while t.page.three.build(0, true).unwrap() {}
         t.enter_a_room();
         let me = t.slot();
         let (mut drawn, mut played) = (Vec::new(), Vec::new());
@@ -10315,7 +10406,7 @@ fn a_frame_lays_how_light_falls_and_the_reliefs() {
     let mut t = Table::new();
     t.enter_a_room();
     t.keep_ops = true;
-    t.frames(60);
+    t.frames(160);
     let ops = &t.last_ops;
     let at = |want: fn(&Op) -> bool| ops.iter().position(want);
     let shade = at(|o| matches!(o, Op::Shade(_))).expect("a SHADE");
@@ -10334,7 +10425,13 @@ fn a_frame_lays_how_light_falls_and_the_reliefs() {
             _ => unreachable!(),
         })
         .collect();
-    assert_eq!(reliefs.len(), crate::three::RELIEFS.len());
+    // The page's own, then those of the hands and of what they hold.
+    let own = t.page.three.hands.images();
+    assert!(!own.is_empty(), "the hands are not in view yet");
+    assert_eq!(reliefs.len(), crate::three::RELIEFS.len() + own.len());
+    for ((image, _), [want, _]) in reliefs[crate::three::RELIEFS.len()..].iter().zip(&own) {
+        assert_eq!(*image, i32::from(want.0));
+    }
     for ((image, depth), (want_image, want_depth)) in reliefs.iter().zip(crate::three::RELIEFS) {
         assert_eq!((*image, *depth), (i32::from(want_image), want_depth));
     }
