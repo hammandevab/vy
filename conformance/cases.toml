@@ -15899,3 +15899,131 @@ resources = [
   {path = "modules/glantan/res/dimhjort-huvud-yta.webp", w = 512, h = 512},
   {path = "modules/glantan/res/dimhjort.vyt"},
 ]
+
+# vinterbyn: Vinterbyn på sajten (modules/vinterbyn): snö, natt, norrsken och lysande fönster ur ett recept på en sida. Fallet går några
+# steg in mot byn; på telefon ses den frusna sjön.
+
+[[case]]
+name = "vinterbyn-1280x800@1"
+module = "vinterbyn"
+width = 1280
+height = 800
+scale = 1
+frames = 420
+semantic = "vinterbyn"
+resources = [
+  {path = "modules/kullen/res/hjalte.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte.vyt"},
+  {path = "modules/kullen/res/svard.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/svard-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/svard.vyt"},
+  {path = "modules/vinterbyn/res/plats.bin"},
+  {path = "modules/vinterbyn/res/mark.bin"},
+  {path = "modules/kullen/res/orter.bin"},
+  {path = "modules/vinterbyn/res/trad.bin"},
+  {path = "modules/vinterbyn/res/sten.bin"},
+  {path = "modules/vinterbyn/res/vaxter.bin"},
+  {path = "modules/vinterbyn/res/himmel.bin"},
+  {path = "modules/vinterbyn/res/sno.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/trampad.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/is.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/is-yta.webp", w = 8, h = 8},
+  {path = "modules/kullen/res/berg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/orter.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/block.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/klippa.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/ek.webp", w = 4, h = 4},
+  {path = "modules/vinterbyn/res/bjork-kal.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/ronn.webp", w = 4, h = 4},
+  {path = "modules/vinterbyn/res/tall-sno.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/gran-sno.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-0.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-1.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-2.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-3.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-4.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-5.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-topp.webp", w = 512, h = 512},
+  {path = "modules/vinterbyn/res/himmel-berg.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-moln-0.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-moln-1.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-moln-2.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
+  {path = "modules/vinterbyn/res/bygg.bin"},
+  {path = "modules/vinterbyn/res/snar.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/kort.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/panel.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/virke.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/tak.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/syn.bin"},
+  {path = "modules/vinterbyn/res/vader.webp", w = 1024, h = 1024},
+]
+events = [
+  {kind = "key_down", code = 26, after_frames = 330},
+  {kind = "key_up", code = 26, after_frames = 60},
+]
+
+[[case]]
+name = "vinterbyn-844x390@2"
+module = "vinterbyn"
+width = 844
+height = 390
+scale = 2
+frames = 400
+resources = [
+  {path = "modules/kullen/res/hjalte.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte-tyg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/hjalte.vyt"},
+  {path = "modules/kullen/res/svard.webp", w = 512, h = 512},
+  {path = "modules/kullen/res/svard-yta.webp", w = 256, h = 256},
+  {path = "modules/kullen/res/svard.vyt"},
+  {path = "modules/vinterbyn/res/plats.bin"},
+  {path = "modules/vinterbyn/res/mark.bin"},
+  {path = "modules/kullen/res/orter.bin"},
+  {path = "modules/vinterbyn/res/trad.bin"},
+  {path = "modules/vinterbyn/res/sten.bin"},
+  {path = "modules/vinterbyn/res/vaxter.bin"},
+  {path = "modules/vinterbyn/res/himmel.bin"},
+  {path = "modules/vinterbyn/res/sno.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/trampad.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/is.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/is-yta.webp", w = 8, h = 8},
+  {path = "modules/kullen/res/berg.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/orter.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/block.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/klippa.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/ek.webp", w = 4, h = 4},
+  {path = "modules/vinterbyn/res/bjork-kal.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/ronn.webp", w = 4, h = 4},
+  {path = "modules/vinterbyn/res/tall-sno.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/gran-sno.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-0.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-1.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-2.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-3.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-4.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-5.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-topp.webp", w = 512, h = 512},
+  {path = "modules/vinterbyn/res/himmel-berg.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-moln-0.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-moln-1.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/himmel-moln-2.webp", w = 1024, h = 1024},
+  {path = "modules/kullen/res/gnista.png", w = 64, h = 64},
+  {path = "modules/vinterbyn/res/bygg.bin"},
+  {path = "modules/vinterbyn/res/snar.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/kort.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/panel.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/virke.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/tak.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/syn.bin"},
+  {path = "modules/vinterbyn/res/vader.webp", w = 1024, h = 1024},
+]
+events = [
+  {kind = "key_down", code = 80, after_frames = 320},
+  {kind = "key_up", code = 80, after_frames = 40},
+]

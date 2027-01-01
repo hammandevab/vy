@@ -170,6 +170,9 @@ pub struct Place {
 
 /// The steps it is built in; each takes one frame or more.
 const STEPS: usize = 10;
+/// How many lanterns are lit at once: a list has room for sixteen lights, and
+/// two are left for the page's own.
+const MOST_LAMPS: usize = 14;
 
 impl Bed for Ground {
     fn height(&self, p: V2) -> f32 {
@@ -265,7 +268,8 @@ impl Place {
         self.still
     }
 
-    /// Lights the eight lanterns nearest `eye`: right after the look.
+    /// Lights the lanterns nearest `eye`, and the last of them less, so that
+    /// none goes out at once: right after the look.
     pub fn lights(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
         let off = |l: &&Lamp| {
             let d = [l.at[0] - eye[0], l.at[1] - eye[1], l.at[2] - eye[2]];
@@ -273,7 +277,13 @@ impl Place {
         };
         let mut near: Vec<&Lamp> = self.lamps.iter().filter(|l| off(l) < 1_600.0).collect();
         near.sort_by(|a, b| off(a).total_cmp(&off(b)));
-        near.iter().take(8).try_for_each(|l| f.light(l))
+        // The first that has no room, or so far off that it lights nothing.
+        let end = near.get(MOST_LAMPS).map_or(1_600.0, off);
+        near.iter().take(MOST_LAMPS).try_for_each(|l| {
+            let much = ((1.0 - off(l) / end) * 4.0).clamp(0.0, 1.0);
+            let color = l.color.map(|v| v * much);
+            f.light(&Lamp { color, ..**l })
+        })
     }
 
     fn on(&self, p: V2, y: f32) -> V3 {
@@ -521,6 +531,10 @@ impl Place {
             (FIR, 0.4),
             (PINE, 0.4),
         ] {
+            // What lies on the ice is seen through, and not cut out.
+            if image == BED && self.still.is_some() {
+                continue;
+            }
             f.cut(&Cut {
                 image: self.id(image),
                 edge,
@@ -729,11 +743,12 @@ impl Place {
         // What floats in the air is lit by all of the sky and some of the sun.
         let light = self.light();
         let lit = core::array::from_fn(|k| {
-            0.55 * light.sky[k] + 0.25 * light.ground[k] + 0.22 * light.sun[k]
+            1.1 * light.sky[k] + 0.5 * light.ground[k] + 0.45 * light.sun[k]
         });
         let image = self.built.weather();
         let air = (now, light.wind, lit);
-        self.weather
-            .draws(f, sight, image, air, &|p| self.ground.height(p))
+        self.weather.draws(f, sight, image, air, &self.lamps, &|p| {
+            self.ground.height(p)
+        })
     }
 }

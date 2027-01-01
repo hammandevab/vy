@@ -126,6 +126,8 @@ impl Page {
         let figure = Figure::of(body.painted(&[HERO_IMAGE, HERO_CLOTH]));
         let ground = self.place.ground();
         self.cam = Follow::new(ground.yaw());
+        // There is much to see over the roofs.
+        self.cam.pitch = -0.04;
         let mut fight = Fighter::new();
         fight.yaw = ground.yaw();
         self.hero = Some(Hero {

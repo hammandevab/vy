@@ -382,18 +382,16 @@ impl Sky {
         &self,
         f: &mut Frame,
         night: Night,
-        glow: ResourceId,
         now: f32,
     ) -> Result<(), VyError> {
         let mut glass = Glass::new(place([0.0; 3], 0.0), 1.0);
-        (glass.additive, glass.image) = (true, Some(glow));
+        (glass.additive, glass.image) = (true, self.weather);
         for (k, id) in self.stars.iter().enumerate() {
             let k = k as f32;
             let twinkle = 0.86 + 0.14 * sin((1.7 + 0.6 * k) * now + 2.1 * k);
             glass.tint = [1.5 * night.stars * twinkle; 3];
             f.glass(*id, &glass)?;
         }
-        glass.image = self.weather;
         // The disc is bright but not white, or nothing is seen on it.
         let shine = [[0.95, 0.97, 1.0], [0.035, 0.045, 0.06]];
         for (id, tint) in self.moon.iter().zip(shine) {
@@ -417,7 +415,7 @@ impl Sky {
     /// The clouds at `now` seconds, and the sun: the first of the glass.
     pub fn glass(&self, f: &mut Frame, images: &SkyImages, now: f32) -> Result<(), VyError> {
         if let Some(night) = self.light.night {
-            self.shines(f, night, images.glow, now)?;
+            self.shines(f, night, now)?;
         }
         let mut glass = Glass::new(place([0.0; 3], (self.light.drift * now) % TAU), 1.0);
         glass.tint = [self.light.bowl; 3];

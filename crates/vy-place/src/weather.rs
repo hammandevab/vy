@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use super::number;
 use vy_sdk::error::VyError;
 use vy_sdk::frame::Frame;
-use vy_sdk::m3::{Spark, Sparks};
+use vy_sdk::m3::{Light as Lamp, Spark, Sparks};
 use vy_sdk::math::{floor, sin, sqrt};
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::sight::Sight;
@@ -36,11 +36,15 @@ const ROOM: V3 = [22.0, 11.0, 22.0];
 /// A puff of smoke lives so long, seconds, and a chimney sends up so many a
 /// second.
 const LIVES: f32 = 9.0;
-const PACE: f32 = 3.2;
+const PACE: f32 = 5.0;
 /// How far off a glint is seen, metres, and how wide the squares are that may
 /// have one.
 const NEAR: f32 = 7.0;
 const SQUARE: f32 = 0.42;
+/// As bright as a flake may be, and from what reach on a light is a lantern and
+/// not what comes out through a window.
+const LIT: f32 = 1.2;
+const FAR_LAMP: f32 = 5.0;
 
 /// What a place has in the air, out of `plats.bin`.
 #[derive(Default)]
@@ -98,6 +102,7 @@ impl Weather {
         sight: &Sight,
         image: ResourceId,
         (now, wind, light): (f32, f32, V3),
+        lamps: &[Lamp],
         height: &dyn Fn([f32; 2]) -> f32,
     ) -> Result<(), VyError> {
         let look = |tint: V3, additive: bool| Sparks {
@@ -131,9 +136,26 @@ impl Weather {
             }
         }
         if self.falls > 0.0 {
-            self.flakes(&mut all, sight, now, wind);
+            // A lantern has a shine about it where the air is full of snow.
+            let far = |l: &&Lamp| l.reach > FAR_LAMP && sight.sees(l.at, 1.0);
+            all.extend(lamps.iter().filter(far).map(|l| Spark {
+                at: l.at,
+                size: 2.1,
+                rgba: [255, 176, 96, (90.0 + 130.0 * self.falls) as u8],
+                cell: SPOT,
+                turn: 0,
+            }));
             if !all.is_empty() {
-                f.sparks(&look(light.map(|v| 1.25 * v), false), &all)?;
+                f.sparks(&look([0.16; 3], true), &all)?;
+                all.clear();
+            }
+            let near: Vec<&Lamp> = lamps
+                .iter()
+                .filter(|l| (0..3).all(|k| (l.at[k] - eye[k]).abs() < 0.5 * ROOM[k] + l.reach))
+                .collect();
+            self.flakes(&mut all, sight, (now, wind, light), &near);
+            if !all.is_empty() {
+                f.sparks(&look([LIT; 3], false), &all)?;
             }
         }
         Ok(())
@@ -141,7 +163,13 @@ impl Weather {
 
     /// The flakes about the eye: each has its place in a box that is laid again
     /// and again over the world, and falls and swings in it.
-    fn flakes(&self, all: &mut Vec<Spark>, sight: &Sight, now: f32, wind: f32) {
+    fn flakes(
+        &self,
+        all: &mut Vec<Spark>,
+        sight: &Sight,
+        (now, wind, light): (f32, f32, V3),
+        lamps: &[&Lamp],
+    ) {
         let eye = sight.eye();
         for k in 0..(self.falls * MOST as f32) as u32 {
             let c = |i: u32| chance(8 * k + i);
@@ -168,10 +196,21 @@ impl Weather {
             // It comes and goes at the box's walls, and not all at once.
             let edge = (0..3).fold(0.0f32, |m, i| m.max((2.0 * d[i] / ROOM[i]).abs()));
             let seen = ((1.0 - edge) * 5.0).min(1.0) * ((off - 0.7) * 1.4).min(1.0);
+            // It is lit by the sky, and by the lanterns it falls past.
+            let mut lit = light;
+            for l in lamps {
+                let d2 = (0..3)
+                    .map(|i| (l.at[i] - at[i]) * (l.at[i] - at[i]))
+                    .sum::<f32>();
+                let much = (1.0 - d2 / (l.reach * l.reach)).max(0.0);
+                let much = 0.30 * much * much / (0.3 + d2);
+                lit = core::array::from_fn(|i| lit[i] + much * l.color[i]);
+            }
+            let [r, g, b] = lit.map(|v| (255.0 * sqrt((v / LIT).min(1.0))) as u8);
             all.push(Spark {
                 at,
                 size: 0.030 + 0.042 * heavy * heavy,
-                rgba: [255, 255, 255, (225.0 * seen) as u8],
+                rgba: [r, g, b, (225.0 * seen) as u8],
                 cell: FLAKES + (k % 4) as u8,
                 turn: ((c(7) + 0.05 * now * (c(6) - 0.5)) * 65_536.0) as i64 as u16,
             });
@@ -195,7 +234,7 @@ impl Weather {
                 from[1] + 0.05 + rise,
                 from[2] + 0.48 * drift - 0.88 * curl + 0.35 * t * (c(2) - 0.5),
             ];
-            let size = 0.34 + 2.5 * t * (1.2 - 0.3 * t) * (0.8 + 0.4 * c(3));
+            let size = 0.46 + 2.7 * t * (1.2 - 0.3 * t) * (0.8 + 0.4 * c(3));
             if !sight.sees(at, size) {
                 continue;
             }
@@ -206,7 +245,7 @@ impl Weather {
             all.push(Spark {
                 at,
                 size,
-                rgba: [236, 236, red.max(200), (150.0 * thick) as u8],
+                rgba: [236, 236, red.max(200), (112.0 * thick) as u8],
                 cell: PUFFS + (born.rem_euclid(6)) as u8,
                 turn: ((c(4) + 0.03 * age * (c(5) - 0.5)) * 65_536.0) as i64 as u16,
             });
