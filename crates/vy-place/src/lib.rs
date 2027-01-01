@@ -185,6 +185,19 @@ impl Opening {
     }
 }
 
+/// Some of the corners of the model `b`, evenly through it: where it lies.
+fn strewn(b: &[u8], most: usize) -> Vec<V3> {
+    const HEAD: usize = 48;
+    const TIGHT: usize = 16;
+    let n = word(b, 0) as usize;
+    let h: [f32; 6] = core::array::from_fn(|k| number(b, 8 + 4 * k));
+    let corners = b.get(HEAD..).unwrap_or_default().chunks_exact(TIGHT);
+    let each = n.div_ceil(most.max(1)).max(1);
+    let at =
+        |c: &[u8]| core::array::from_fn(|k| h[k] + h[3 + k] * half(c, 2 * k) * (1.0 / 65_535.0));
+    corners.take(n).step_by(each).map(at).collect()
+}
+
 /// What so many triangles cost.
 fn fuel(triangles: usize) -> f32 {
     thrift::TRIANGLE * triangles as f32

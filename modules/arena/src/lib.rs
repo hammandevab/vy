@@ -982,7 +982,7 @@ impl Page {
     /// gulls, never so many voices that the game's own have no room, and less
     /// with ringing ears.
     fn play_airs(&mut self, yaw: f32, now: i64) {
-        let here = self.client.live && skar::on(usize::from(self.client.world.map));
+        let here = self.client.live && skar::at_sea(usize::from(self.client.world.map));
         if !here || self.voices.len() > VOICES / 2 {
             return;
         }
@@ -3340,7 +3340,7 @@ fn team_style(s: &Styles, team: u8) -> StyleId {
 const BESIDE: u32 = 1_500_000;
 
 /// What is kept besides in a frame that loads what can wait: one that sees
-/// far, as from the town's tower, takes more than [`skar::taken`] reckons.
+/// far, as from the town's tower, takes more than [`skar::Skar::taken`] reckons.
 const GENTLY: u32 = 1_500_000;
 
 impl App for Page {
@@ -3493,20 +3493,25 @@ impl App for Page {
         // is seen only near (`Teams`) comes after.
         if calm && !self.three.hands.ready() {
             let map_too = if self.three.ready(map) { 0 } else { BESIDE };
-            let spent = skar::taken(map, drawn) + map_too;
+            let spent = self.three.skar.taken(map, drawn) + map_too;
             self.three.hands.loads(spent)?;
         } else if calm && !self.three.teams.ready() {
             let map_too = if self.three.ready(map) { 0 } else { BESIDE };
-            self.three.teams.loads(skar::taken(map, drawn) + map_too)?;
+            let spent = self.three.skar.taken(map, drawn) + map_too;
+            self.three.teams.loads(spent)?;
         }
         if calm {
             let bikes = self.client.race() && !self.three.bikes_ready();
             if !self.three.ready(map) || !self.three.nades_ready() || bikes {
                 self.three.build(map, !playing)?;
-            } else if self.three.teams.loads(skar::taken(map, drawn) + GENTLY)? {
+            } else if self
+                .three
+                .teams
+                .loads(self.three.skar.taken(map, drawn) + GENTLY)?
+            {
                 // (What is seen of the two teams' figures near, a little a
                 // frame: they are seen in their simpler shapes until then.)
-            } else if dressed && self.client.live && self.airs.work() {
+            } else if dressed && self.client.live && skar::at_sea(map) && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
             } else if dressed && self.client.live && self.three.hold {
                 // (A take handed over is dear: not while several are in
@@ -3594,7 +3599,7 @@ impl App for Page {
         } else {
             eye.at
         };
-        self.three.skar.frames(0.001 * dt, seen, drawn, more);
+        self.three.skar.frames(map, 0.001 * dt, seen, (drawn, more));
         vy_sdk::span!("sound");
         self.play_music(now);
         self.play_cues(&eye, now);

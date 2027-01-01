@@ -14,7 +14,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Block | `block` | `storage` 512 KB | 22 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 89 filer om 12,9 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 4,8 MB och 131 filer om 21 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 608 KB, 41 bilder, 15 modeller och platsens ljud om 16 MB, och samma regelmodul på servern |
 | Gläntan | `glantan` | inga | 304 KB, 35 bilder och 12 filer om 12 MB med ljudet, de flesta Kullens |
@@ -584,7 +584,9 @@ sista del, så att ingen ser igenom den, inte ens på snedden, och tornets utsik
 över bröstvärnet, så att ingen hoppar ut på skogen. Den sista ringen hamnar alltid där man kan stå. Där cyklarna står på Staden står tio par
 skidor, och den som tar ett par åker skidor som man cyklar, i samma fart, med stavarna i händerna
 (trådens version 28; `docs/notes/arena-30.md`). Skidorna glider i snön varje stavtag, som på
-Lavinen, och låter inte som cykeldäck (Arena 34).
+Lavinen, och låter inte som cykeldäck (Arena 34). Från Arena 38 har Fjället en egen dräkt, som Skärgården: en klar eftermiddag i februari,
+sprucken klippa med snö på avsatserna, istappar och granar på krönet, hus i panel och virke och en linbana, allt gjort av reglernas egna klossar
+(`recept/fjallet.toml` i smedjan, `docs/notes/arena-38.md`). Reglerna är orörda.
 
 **Skärgården** (Arena 31). En bana för Flaggan, 88 × 60 meter, en skärgård en sommarkväll: havet en
 hand djupt överallt mellan öar av granit som står en, två och tre meter upp ur det, under täta
@@ -1123,7 +1125,11 @@ honom och tangenterna. Själva platsen är inte skriven i den, utan gjord av ett
 handboken heter `docs/PLATS.md` i smedjan.
 
 Skogen är 165 träd och 317 stenar. När de som syns blir för dyra ritas de enklare på håll, så att en bildruta kostar högst omkring 5,4
-miljoner (`vy_sdk::thrift`). Fallet: `glantan-1280x800@1`.
+miljoner (`vy_sdk::thrift`). Bäcken speglar det som står vid den (`MIRROR` i den höjd vattnet har närmast ögat). Fallet: `glantan-1280x800@1`.
+
+Ljudet är ett anrop till (`vy_place::Heard`): vind och sus från två håll, bäcken där den rinner, mesar och en hackspett på olika ställen, och
+steg efter vad man går på. Allt är räknat av `platsljud.py` i smedjan, och `vy-cli sound glantan-1280x800@1 --headphones --out fil.wav` gör det
+till en fil att lyssna på.
 
 Ljudet är ett anrop till (`vy_place::Heard`): vind och sus från två håll, bäcken där den rinner, mesar och en hackspett på olika ställen, och
 steg efter vad man går på. Allt är räknat av `platsljud.py` i smedjan, och `vy-cli sound glantan-1280x800@1 --headphones --out fil.wav` gör det
