@@ -782,6 +782,7 @@ impl Menu {
     }
 
     /// Where everything is in a window of `ww` by `wh`.
+    #[inline(never)]
     pub fn places(&self, ww: f32, wh: f32, shown: Shown) -> Places {
         let start = shown == Shown::Start;
         let up = self.up(shown);
@@ -937,6 +938,7 @@ impl Menu {
     /// The tab to play, between `left` and `right`, `under` and `foot`: the
     /// games down the left with what the chosen one is and the way into it,
     /// and at the right the rooms where people play.
+    #[inline(never)]
     fn places_play(
         &self,
         p: &mut Places,
@@ -1004,6 +1006,7 @@ impl Menu {
 
     /// Where the tab of the keys has each act's two places, and the
     /// button that sets them all as from the beginning, in `p`'s panel.
+    #[inline(never)]
     fn key_places(p: &Places) -> ([[Rect; 2]; keys::act::ACTS], Rect) {
         let panel = p.panel;
         let (cols, half, pad) = key_columns(panel.w);
@@ -1054,6 +1057,7 @@ impl Menu {
     }
 
     /// Hand `event` to the menu; what the player did with it.
+    #[inline(never)]
     pub fn event(&mut self, ui: &mut Input<'_>, p: &Places, shown: Shown) -> Act {
         let mut act = Act::Nothing;
         // The bar first: the name or the way back and out, then the tabs.
@@ -1228,6 +1232,7 @@ impl Menu {
     /// not in a room, or what it is doing), `code` the room's code and
     /// `plays` what the room plays, for one who is not its host.
     #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
     pub fn draw(
         &mut self,
         f: &mut Frame,
@@ -1318,6 +1323,7 @@ impl Menu {
 
     /// The bar along the top: the game's name, the tabs, and the player's name
     /// or the way back into the game and out of the room.
+    #[inline(never)]
     fn draw_bar(&mut self, f: &mut Frame, p: &Places, shown: Shown) -> Result<(), VyError> {
         let t = &self.theme;
         f.rect(p.bar, 0.0, BAR)?;
@@ -1386,6 +1392,7 @@ impl Menu {
     }
 
     /// What the page has to say, at the window's foot and over all else.
+    #[inline(never)]
     fn draw_said(&self, f: &mut Frame, p: &Places, said: &str) -> Result<(), VyError> {
         if said.is_empty() {
             return Ok(());
@@ -1401,6 +1408,7 @@ impl Menu {
 
     /// The tab to play: the games, what the chosen one is, the way into it,
     /// and the rooms where people play.
+    #[inline(never)]
     fn draw_play(&mut self, f: &mut Frame, p: &Places) -> Result<(), VyError> {
         let t = &self.theme;
         let game = self.mode.selected.min(GAMES.len() - 1);
@@ -1457,6 +1465,7 @@ impl Menu {
     }
 
     /// The rooms where people play, with how many there are and play in them.
+    #[inline(never)]
     fn draw_rooms(&mut self, f: &mut Frame, p: &Places) -> Result<(), VyError> {
         let t = &self.theme;
         let r = p.panel;
@@ -1515,6 +1524,7 @@ impl Menu {
     /// The tab of a room: in the start menu a room of one's own to make
     /// or go into by its code; in the pause menu what the room plays,
     /// which its host may change.
+    #[inline(never)]
     fn draw_room(
         &mut self,
         f: &mut Frame,
@@ -1617,6 +1627,7 @@ impl Menu {
     }
 
     /// The tab of the settings, and at its foot the keys as they are set.
+    #[inline(never)]
     fn draw_settings(&self, f: &mut Frame, p: &Places, no_lock: bool) -> Result<(), VyError> {
         let t = &self.theme;
         let label =
@@ -1688,6 +1699,7 @@ impl Menu {
     }
 
     /// The tab of the keys: each act, with its two places.
+    #[inline(never)]
     fn draw_keys(&mut self, f: &mut Frame, p: &Places) -> Result<(), VyError> {
         let t = &self.theme;
         let (boxes, reset) = Self::key_places(p);

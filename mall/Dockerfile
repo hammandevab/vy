@@ -14,7 +14,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git clang llvm \
     && rm -rf /var/lib/apt/lists/* \
     && rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
-ARG VY=67b970538493029a6b357b9c9ab3d0662d38b0fd
+ARG VY=014f554ed3515e4a72efab097152653550000291
 WORKDIR /vy
 RUN git init -q . \
     && for paus in 5 20 60 0; do \

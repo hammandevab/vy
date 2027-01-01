@@ -1557,6 +1557,7 @@ impl Client {
     /// too) has in front of it, near enough, with nothing between the
     /// one's eyes and the other's chest. One seen stays seen on the map
     /// for [`SPOT_KEEP_MS`]. Where everyone is on their own nobody is.
+    #[inline(never)]
     pub fn spot(&mut self, now: i64, room: i64) {
         if now < self.spotted_at.saturating_add(SPOT_EVERY_MS) {
             return;
@@ -1632,6 +1633,7 @@ impl Client {
     /// the figure has not begun anything else since and is still in; and
     /// the village's answer to each salvo that has ended, from where it
     /// was fired.
+    #[inline(never)]
     fn hear_later(&mut self, now: i64, room: i64) {
         // Each fire is heard burning, a play every 1.7 s of its two.
         let fires = self.world.fires;
@@ -1703,6 +1705,7 @@ impl Client {
     /// along `d` reaching `reach`, as the room finds whom a blow lands on
     /// (`arena_rules::KNIFE_CONE`): its chest or head within the reach,
     /// not more than about 32 degrees off, with nothing between.
+    #[inline(never)]
     fn someone_in_swing(&self, room: i64, eye: shot::V, d: (i32, i32, i32), reach: i32) -> bool {
         let ground = self.ground();
         (0..SLOTS).any(|j| {
@@ -2256,6 +2259,7 @@ impl Client {
     /// The zone game's sounds: a tick each second for those who take a
     /// zone, and a call for those who defend when one begins to be
     /// taken, and again every few seconds while it is.
+    #[inline(never)]
     fn zones_heard(&mut self, now: i64) {
         let w = &self.world;
         let on = w.setup.mode == mode::ZONES && w.phase == Phase::Play;
@@ -2363,6 +2367,7 @@ impl Client {
 
     /// The tyres of a bike rolling on by itself heard where it is drawn,
     /// as a rider's are, the slower the seldomer and the softer.
+    #[inline(never)]
     fn hear_rolling(&mut self, now: i64, room: i64) {
         let w = &self.world;
         let rolling: Vec<(usize, u16, i32)> = (0..w.n_nades.min(nade::NADES))
@@ -2395,6 +2400,7 @@ impl Client {
     /// Explosive set beeps: once a second, and five times a second in its
     /// last (Arena 27). The beeps are the room's moments, so each is heard
     /// once whatever the frames.
+    #[inline(never)]
     fn hear_c4(&mut self, room: i64) {
         let w = &self.world;
         let set: Vec<(usize, u16, i64)> = (0..w.n_nades.min(nade::NADES))
@@ -2818,6 +2824,7 @@ impl Client {
 
     /// Let go of what has shown long enough, and take the grenades in
     /// the air on.
+    #[inline(never)]
     pub fn age(&mut self, now: i64, dt: f32) {
         // An explosion is over when its time is, whatever the room says
         // or does not say meanwhile: it is drawn by its age.
@@ -2919,6 +2926,7 @@ impl Client {
         blocks
     }
 
+    #[inline(never)]
     fn pick_blocks(&self, at: i64, b: &mut Body, w: &Want) -> Blocks {
         let map = self.ground();
         let mut others = [(0u8, Body::REST, Course::EMPTY, None, None); SLOTS];

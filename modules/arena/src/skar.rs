@@ -267,6 +267,7 @@ impl Airs {
 
     /// What is to be heard at `now` by one who looks `yaw`, at `volume`:
     /// when each that began is over is put in `voices`.
+    #[inline(never)]
     pub fn play(&mut self, now: i64, yaw: f32, volume: f32, voices: &mut Vec<i64>) {
         // (After a while away they begin again, and do not catch up.)
         for next in &mut self.next {

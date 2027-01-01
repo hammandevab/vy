@@ -385,7 +385,15 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     newest.sort();
     assert_eq!(
         newest,
-        ["arena", "brev", "glantan", "kullen", "lagret", "ljud"]
+        [
+            "arena",
+            "brev",
+            "glantan",
+            "kullen",
+            "lagret",
+            "ljud",
+            "vinterbyn"
+        ]
     );
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;
@@ -754,7 +762,7 @@ echo "vy-cli $*" >> "$(dirname "$0")/asked.log"
     let want = |page: &str| match page {
         "hopp3d" => Some("1000".to_string()),
         "arena" => Some("6".to_string()),
-        "kullen" | "glantan" => Some("260".to_string()),
+        "kullen" | "glantan" | "vinterbyn" => Some("260".to_string()),
         _ => None,
     };
     // The origin each package was built for, by page: only a page with

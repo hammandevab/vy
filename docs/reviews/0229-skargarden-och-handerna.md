@@ -1,4 +1,4 @@
-# #185 – Arenas Skärgården i ny dräkt, egna händer, tre nya vapen och ny meny
+# #186 (först #185) – Arenas Skärgården i ny dräkt, egna händer, tre nya vapen och ny meny
 
 Granskad gren: **arena-skar**. Granskaren skrev inte banan, händerna eller platsernas hus, men rättade fynd 1 och 2, bytte första sidans lista och
 skrev menyn. Menyn är därför granskad för sig av en annan agent, sist på sidan.
@@ -52,5 +52,7 @@ en egen ruta. Pausmenyn har samma list. Bakom menyn byggs bara första banan, de
 13. *Litet, rättat:* "sex cyklar" stämmer inte på Lavinen, där man åker skidor och släde. Det heter "sex lag om två".
 14. *Litet, kvar:* försvinner det valda rummet ur listan gör Enter ingenting förrän man klickar någon annanstans.
 15. *Litet, kvar:* fönster smalare än 360 eller lägre än 390 punkter är inte prövade.
+16. *Medel, rättat, hittat av byggservern:* sidans största funktion hade 1 704 förgreningar, och provet vill ha högst en tredjedel av klientens gräns, 1 365. Klienten hade
+    tagit emot sidan. Delarna hålls nu isär (`inline(never)`).
 
 **Bränsle.** 1 500 bilder i menyn: som mest 5,3 miljoner av 8, medan allt byggs. Förut 9,6.

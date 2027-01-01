@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 mod built;
 mod meadow;
 pub mod sky;
+mod weather;
 mod whole;
 
 pub use built::BUILT_FILES;

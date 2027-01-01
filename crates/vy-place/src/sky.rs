@@ -43,6 +43,17 @@ pub struct Light {
     pub shafts: f32,
     /// How hard it blows: 1 is an evening by the sea.
     pub wind: f32,
+    /// What is seen when the sun is down; `sun_at` is the moon then.
+    pub night: Option<Night>,
+}
+
+/// The sky of a dusk or a night (`smide/natt.py`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Night {
+    /// How bright the stars are, 0 to 1.
+    pub stars: f32,
+    /// How bright the northern lights are, 0 to 1.
+    pub aurora: f32,
 }
 
 impl Default for Light {
@@ -60,6 +71,7 @@ impl Default for Light {
             shine: 0.16,
             shafts: 0.0,
             wind: 1.0,
+            night: None,
         }
     }
 }
@@ -87,6 +99,10 @@ impl Light {
             // Two that came later: a sky without them has none and as before.
             shafts: n(24),
             wind: if b.len() < 104 { 1.0 } else { n(25) },
+            night: (n(26) > 0.0).then(|| Night {
+                stars: n(27).clamp(0.0, 4.0),
+                aurora: n(29).clamp(0.0, 4.0),
+            }),
         })
     }
 
@@ -248,6 +264,34 @@ fn face(d: V3) -> Model {
     m
 }
 
+/// The moon, a square that faces the middle with its picture, and one with its
+/// shine round it. The pictures are cells of `vader.webp`.
+fn moon(d: V3, which: usize) -> Model {
+    let mut m = Model::new();
+    let side = unit([d[2], 0.0, -d[0]]);
+    let up = vy_sdk::space::cross(d, side);
+    let (wide, cell) = [(8.6, super::weather::MOON), (70.0, super::weather::SPOT)][which];
+    let [left, top] = super::weather::corner(cell);
+    grid(&mut m, 1, 1, |u, v| {
+        let (x, y) = (wide * (2.0 * u - 1.0), wide * (1.0 - 2.0 * v));
+        let p = [0, 1, 2].map(|k| SUN * d[k] + x * side[k] + y * up[k]);
+        let uv = [left + 0.25 * u, top + 0.25 * v];
+        (p, d.map(|v| -v), uv, [255; 3])
+    });
+    m
+}
+
+/// How many ways each curtain of northern lights has to hang: the page glides
+/// from one to the next (`MONSTER` in `smide/natt.py`).
+const HANGS: usize = 4;
+
+/// How much of its way `k` a curtain hangs in at `turn` of its round: two of
+/// them share it, and together they are as bright all the time.
+fn hang(turn: f32, k: usize) -> f32 {
+    let c = vy_sdk::math::cos(TAU * (turn - k as f32 / HANGS as f32));
+    c.max(0.0) * c.max(0.0)
+}
+
 /// The sky, out of `himmel.bin` and its pictures.
 #[derive(Default)]
 pub struct Sky {
@@ -258,6 +302,12 @@ pub struct Sky {
     clouds: Vec<ModelId>,
     hills: Vec<ModelId>,
     sun: Option<ModelId>,
+    /// A night's: the moon and its shine, the stars in groups that twinkle each
+    /// on its own, and each curtain in all its ways to hang.
+    moon: Vec<ModelId>,
+    stars: Vec<ModelId>,
+    curtains: Vec<ModelId>,
+    weather: Option<ResourceId>,
 }
 
 impl Sky {
@@ -273,6 +323,11 @@ impl Sky {
         })
     }
 
+    /// The picture of what is in the air (`vader.webp`), for a night's moon.
+    pub fn weather(&mut self, image: ResourceId) {
+        self.weather = Some(image);
+    }
+
     /// The light it gives.
     pub fn light(&self) -> &Light {
         &self.light
@@ -285,11 +340,21 @@ impl Sky {
             self.bowl.push(up(piece(self.bowl.len()))?);
         } else if self.clouds.len() < SIDES {
             self.clouds.push(up(heap(self.clouds.len()))?);
-        } else if self.sun.is_none() {
+        } else if self.light.night.is_none() && self.sun.is_none() {
             self.sun = Some(up(face(self.light.sun_at))?);
-        } else if let Some((_, b)) = self.pack.get(1 + self.hills.len()) {
+        } else if self.light.night.is_some() && self.moon.len() < 2 {
+            self.moon
+                .push(up(moon(self.light.sun_at, self.moon.len()))?);
+        } else if let Some((sort, b)) = self
+            .pack
+            .get(1 + self.hills.len() + self.stars.len() + self.curtains.len())
+        {
             if let Some(((id, _), _)) = self.opening.goes_on(b)? {
-                self.hills.push(id);
+                match sort {
+                    2 => self.stars.push(id),
+                    3 => self.curtains.push(id),
+                    _ => self.hills.push(id),
+                }
             }
         } else {
             self.pack = Pack::default();
@@ -312,8 +377,41 @@ impl Sky {
         Ok(())
     }
 
+    /// What shines at night, at `now` seconds, behind the clouds.
+    fn shines(&self, f: &mut Frame, night: Night, now: f32) -> Result<(), VyError> {
+        let mut glass = Glass::new(place([0.0; 3], 0.0), 1.0);
+        (glass.additive, glass.image) = (true, self.weather);
+        for (k, id) in self.stars.iter().enumerate() {
+            let k = k as f32;
+            let twinkle = 0.86 + 0.14 * sin((1.7 + 0.6 * k) * now + 2.1 * k);
+            glass.tint = [1.5 * night.stars * twinkle; 3];
+            f.glass(*id, &glass)?;
+        }
+        // The disc is bright but not white, or nothing is seen on it.
+        let shine = [[0.95, 0.97, 1.0], [0.035, 0.045, 0.06]];
+        for (id, tint) in self.moon.iter().zip(shine) {
+            glass.tint = tint;
+            f.glass(*id, &glass)?;
+        }
+        glass.image = None;
+        for (k, id) in self.curtains.iter().enumerate() {
+            let which = (k / HANGS) as f32;
+            let much = hang(0.021 * now + 0.37 * which, k % HANGS);
+            if much < 0.004 {
+                continue;
+            }
+            let breath = 0.82 + 0.18 * sin(0.23 * now + 2.4 * which);
+            glass.tint = [0.20 * night.aurora * much * breath; 3];
+            f.glass(*id, &glass)?;
+        }
+        Ok(())
+    }
+
     /// The clouds at `now` seconds, and the sun: the first of the glass.
     pub fn glass(&self, f: &mut Frame, images: &SkyImages, now: f32) -> Result<(), VyError> {
+        if let Some(night) = self.light.night {
+            self.shines(f, night, now)?;
+        }
         let mut glass = Glass::new(place([0.0; 3], (self.light.drift * now) % TAU), 1.0);
         glass.tint = [self.light.bowl; 3];
         for (k, id) in self.clouds.iter().enumerate() {
