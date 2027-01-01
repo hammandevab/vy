@@ -49,6 +49,7 @@ impl Desk {
         store: std::collections::BTreeMap<Vec<u8>, Vec<u8>>,
     ) -> Desk {
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.state = store;
             h.caps.net = net;
@@ -396,6 +397,7 @@ fn review_0083_a_press_in_play_raises_no_question() {
 #[test]
 fn review_0083_a_refused_open_is_tried_once_more_and_then_no_more() {
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| {
         h.caps.net = true;
         h.caps.identity = true;
@@ -465,6 +467,7 @@ fn review_0083_the_account_begins_when_the_net_is_granted() {
 #[test]
 fn review_0083_a_forgotten_session_is_opened_again_once_without_asking() {
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| {
         h.caps.net = true;
         h.caps.identity = true;
@@ -517,6 +520,7 @@ fn review_0083_a_forgotten_session_is_opened_again_once_without_asking() {
 #[test]
 fn review_0083_no_blob_from_the_server_puts_the_settings_out_of_range() {
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| {
         h.caps.storage = true;
     });

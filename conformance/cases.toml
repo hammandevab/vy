@@ -2157,6 +2157,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 semantic = "arena"
 
@@ -2241,6 +2243,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/list", hex = "0503555431060a020000020402010a0407055349535431040a020202020100000a0609044b415454030a02000001020100030003045a4f4e31020a020101010100000a080a035554320a0a020000030704020a0006"},
@@ -2331,6 +2335,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 
 [[case]]
@@ -2413,6 +2419,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 semantic = "arena-nekad"
 events = [
@@ -2500,6 +2508,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 semantic = "arena-kop"
 fetch = [
@@ -2594,6 +2604,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -2686,6 +2698,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -2779,6 +2793,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -2871,6 +2887,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -2964,6 +2982,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3056,6 +3076,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3148,6 +3170,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3240,6 +3264,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3332,6 +3358,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3425,6 +3453,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3519,6 +3549,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3616,6 +3648,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3708,6 +3742,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3800,6 +3836,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3893,6 +3931,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -3985,6 +4025,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4077,6 +4119,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4169,6 +4213,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4261,6 +4307,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4353,6 +4401,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4445,6 +4495,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4537,6 +4589,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4629,6 +4683,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4721,6 +4777,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4813,6 +4871,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4905,6 +4965,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -4996,6 +5058,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 semantic = "arena-tangenter"
 events = [
@@ -5083,6 +5147,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 events = [
   {kind = "pointer_down", x = 100, y = 244, after_frames = 3},  # fliken Eget rum
@@ -5169,6 +5235,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 events = [
   {kind = "pointer_down", x = 80, y = 288, after_frames = 3},  # fliken Inställningar
@@ -5255,6 +5323,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 events = [
   {kind = "pointer_down", x = 640, y = 150, after_frames = 3},  # ett tryck i sidan: sedan får den spela (SPEC-F.2.5)
@@ -5342,6 +5412,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5435,6 +5507,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5527,6 +5601,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5619,6 +5695,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5711,6 +5789,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5804,6 +5884,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5897,6 +5979,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -5990,6 +6074,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6083,6 +6169,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6176,6 +6264,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6270,6 +6360,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6363,6 +6455,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6457,6 +6551,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6551,6 +6647,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6643,6 +6741,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6735,6 +6835,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6827,6 +6929,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -6920,6 +7024,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7013,6 +7119,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7106,6 +7214,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7199,6 +7309,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7291,6 +7403,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7385,6 +7499,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7478,6 +7594,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7571,6 +7689,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7666,6 +7786,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7759,6 +7881,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7852,6 +7976,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -7945,6 +8071,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8037,6 +8165,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8130,6 +8260,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8223,6 +8355,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8316,6 +8450,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8409,6 +8545,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8502,6 +8640,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8595,6 +8735,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8687,6 +8829,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8780,6 +8924,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8873,6 +9019,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -8966,6 +9114,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9058,6 +9208,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9150,6 +9302,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9242,6 +9396,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9334,6 +9490,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9426,6 +9584,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9518,6 +9678,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9610,6 +9772,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9702,6 +9866,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9794,6 +9960,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9886,6 +10054,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -9978,6 +10148,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10070,6 +10242,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10162,6 +10336,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10254,6 +10430,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10346,6 +10524,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10438,6 +10618,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10530,6 +10712,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10622,6 +10806,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10634,12 +10820,12 @@ events = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-skargarden"                # flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren på sin hemö en meter över havet, blicken österut mot hällen upp på mellanön, klippan där och tallarna på båda sidor
+name = "arena-1280x800@1-skargarden"                # flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren på sin hemö en meter över havet, blicken österut mot hällen upp på mellanön, klippan där och snåren och martallarna på båda sidor
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 500
+frames = 260
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
@@ -10714,6 +10900,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10726,12 +10914,12 @@ events = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-skargardengrottan"         # flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i sundet norr om mellanön, i vattnet, blicken österut in i grottan under åsen
+name = "arena-1280x800@1-skargardengrottan"         # flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren i sundet norr om mellanön, i vattnet, blicken österut in i grottan under åsen
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 500
+frames = 260
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
@@ -10806,6 +10994,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10818,12 +11008,12 @@ events = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-skargardenflaggan"         # flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i vattnet utanför båthusets norra dörr, blicken mot nordost över skäret med flaggan i ringen av fyra rösen
+name = "arena-1280x800@1-skargardenflaggan"         # flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren i vattnet utanför båthusets norra dörr, blicken mot nordost över skäret med flaggan i ringen av fyra rösen
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 500
+frames = 260
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
@@ -10898,6 +11088,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -10910,12 +11102,12 @@ events = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-skargardenboden"           # flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren inne i det röda båthuset vid dörren från bryggan, blicken österut mot båten på golvet, lådorna med fisk vid dörren mot mitten till vänster
+name = "arena-1280x800@1-skargardenboden"           # flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren inne i det röda båthuset vid dörren från bryggan, blicken österut mot båten på golvet, lådorna med fisk vid dörren mot mitten till vänster
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 500
+frames = 260
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
@@ -10990,6 +11182,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11002,12 +11196,12 @@ events = [
 ]
 
 [[case]]
-name = "arena-1280x800@1-skargardenstugan"          # flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, tallarna bakom
+name = "arena-1280x800@1-skargardenstugan"          # flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, martallarna bakom
 module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 500
+frames = 260
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
@@ -11082,6 +11276,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11174,6 +11370,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11266,6 +11464,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11358,6 +11558,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11450,6 +11652,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11542,6 +11746,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -11634,6 +11840,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11726,6 +11934,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11818,6 +12028,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -11910,6 +12122,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -12003,6 +12217,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12095,6 +12311,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12187,6 +12405,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12279,6 +12499,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12371,6 +12593,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12463,6 +12687,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12555,6 +12781,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12647,6 +12875,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12739,6 +12969,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12831,6 +13063,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111000450524f56"},
@@ -12923,6 +13157,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -13015,6 +13251,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 fetch = [
   {url = "http://localhost:8080/_vy/room/arena/join", hex = "11111111111111111111111111111111010450524f56"},
@@ -13108,6 +13346,8 @@ resources = [
   {path = "modules/arena/res/skar/virke.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/tak.webp", w = 1024, h = 1024},
   {path = "modules/arena/res/skar/syn.bin"},
+  {path = "modules/arena/res/skar/mas.qoa"},
+  {path = "modules/arena/res/skar/vagor.qoa"},
 ]
 semantic = "arena-paus"
 fetch = [

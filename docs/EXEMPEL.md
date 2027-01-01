@@ -53,7 +53,7 @@ visar i en webbläsare hur många rum och spelare den har.
 Sidor som kräver ABI 1.1 (`hopp3d` och referenssidan `sprites`) är med på
 sajten sedan v0.4.0, den första klient som har 1.1, och `arena` sedan v0.5.0; sedan v0.6.0 kräver
 `arena` ABI 1.3, för ljudet, och från Arena 16 ABI 1.5, för ljuset och glaset, som v0.9.0
-har. Med motor 2 kräver den ABI 1.6, för skugga i vrår, relief och bildens färg, som v0.9.0 har.
+har. Med motor 2 krävde den ABI 1.6, för skugga i vrår, relief och bildens färg, och från Arena 36 ABI 1.10, för Skärgårdens vatten, växter och rådata, som v0.9.0 har.
 Med v0.9.0 kom också `brev` (ABI 1.8), `lagret` (1.9), `ljud` och `kullen` (1.10).
 En äldre klient visar deras reservtext. Ett
 paket går också att bygga själv och öppna som en fil:
@@ -597,8 +597,13 @@ genom en annan runt ett hörn. Hällar söder om bryggan leder runt båthuset ti
 både över och under. Varje väg svänger innan den öppnar sig mot nästa plats. Den längsta fria
 siktlinjen, öga mot öga, är under 32 meter, som på Djungeln, och ingen linje på 20 meter eller mer
 når en hemö (`tests31`). Bottarna tar flaggan var den än ligger på deras vägar och bär hem den, och
-ingen fastnar i vattnet mellan klipporna. Nytt är granit, tallar och röda bräder, havet som golv
-och en sommarkväll med låg sol över havet (trådens version 29; `docs/notes/arena-31.md`).
+ingen fastnar i vattnet mellan klipporna (trådens version 29; `docs/notes/arena-31.md`).
+
+Från Arena 36 har Skärgården en egen dräkt, med samma regler: släta hällar med lavar och en mörk rand i vattenbrynet, täta snår
+av en och ung tall med martallar som reser sig ur dem, vatten med stenbotten, tång i vikarna, en röd stuga med tegeltak, ett båthus, en bod och
+bryggor på stenkistor, och svaga måsskrik. Allt kommer ur ett recept (`recept/skargarden.toml` i vy2) som läser banans klossar ur reglerna
+(`tools/banfacit`), och ritas av `crates/vy-place` genom `src/skar.rs`. `skar_tests` drar 120 000 blickar mellan platser där man kan stå, också
+i hopp, och kräver att bilden skymmer den som reglerna skymmer och ingen annan, utom en kant på tolv centimeter (`docs/notes/arena-36.md`).
 
 **Racet** (Arena 32). Sex cyklar med två på var, åtta varv på **Virveln**, och den som först
 går i mål vinner. Föraren styr med musen och W, hoppar med Mellanslag och boostar med V, en boost

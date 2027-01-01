@@ -22,6 +22,7 @@ fn review_0100_keys_kept_before_the_mines_take_8_only_where_it_is_free() {
             }
         }
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.storage = true;
             h.state.insert(b"arena-keys".to_vec(), b.clone());
@@ -39,6 +40,7 @@ fn review_0100_keys_kept_before_the_mines_take_8_only_where_it_is_free() {
     assert_eq!(k.act_of(0x25), Some(act::KNIFE), "the player's 8 stays");
     assert_eq!(k.set[act::MINE], [NONE, NONE], "and the mine has none");
     mock::reset();
+    crate::skar_tests::hand_over();
 }
 
 /// Fynd 6. The shop has five rows a group since the mines: in a window

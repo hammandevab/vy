@@ -2220,6 +2220,7 @@ impl Three {
         }
 
         // The other figures.
+        vy_sdk::span!("figures");
         for i in 0..SLOTS {
             let fig = &c.world.fig[i];
             if !fig.present || i == usize::from(c.you) {
@@ -2251,6 +2252,7 @@ impl Three {
             self.figure(f, c, i, v)?;
         }
 
+        vy_sdk::span!("shots and things");
         // What shots leave: marks, puffs of blood, lines of light. They
         // are small, but the client charges a mesh the box in the window
         // about each of its triangles (SPEC-9.3.3): a line of light that
@@ -2452,6 +2454,7 @@ impl Three {
         self.mines(f, c, v)?;
         self.fires(f, c, v)?;
 
+        vy_sdk::span!("hands");
         // The player's own weapon, last: in front of everything near;
         // and the shop's picture, in front of that.
         if c.alive() {
@@ -5296,6 +5299,8 @@ pub(crate) mod tests {
             // (A shape of a prop that a map has none of is no model of
             // its own: it counts as done.)
             .filter(|j| !matches!(*j, Job::Prop(k, s) if !props::uses(&MAPS[k], s)))
+            // (And a map in its own dress is its floor alone.)
+            .filter(|j| matches!(j, Job::Floor(_)) || !j.map().is_some_and(crate::skar::on))
             .count()
     }
     use super::*;

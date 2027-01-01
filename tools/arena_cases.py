@@ -13,9 +13,9 @@ def moment(seed, ms, how=()):
 
 # Skärgården's own (`modules/arena/src/skar.rs`), as `smide/ny_plats.py` of the vy2 repository lists a place's files (`FILER`, then
 # `BYGGDA`): what lies under `skar` is made by `recept/skargarden.toml` there, and the rest is Kullen's.
-KULLEN = {"orter.bin": 0, "berg.webp": 1024, "orter.webp": 1024, "tall.webp": 1024, "gnista.png": 64}
+KULLEN = {"orter.bin": 0, "berg.webp": 1024, "tall.webp": 1024, "gnista.png": 64}
 SKAR = {"plats.bin": 0, "mark.bin": 0, "orter.bin": 0, "trad.bin": 0, "sten.bin": 0, "vaxter.bin": 0, "himmel.bin": 0, "hall.webp": 1024,
-        "stig.webp": 4, "havsbotten.webp": 1024, "badd-yta.webp": 4, "berg.webp": 1024, "orter.webp": 1024, "block.webp": 4, "klippa.webp": 4,
+        "stig.webp": 4, "havsbotten.webp": 1024, "badd-yta.webp": 4, "berg.webp": 1024, "orter.webp": 512, "block.webp": 4, "klippa.webp": 4,
         "ek.webp": 4, "bjork.webp": 4, "ronn.webp": 4, "tall.webp": 1024, "gran.webp": 4, **{f"himmel-{k}.webp": 1024 for k in range(6)},
         "himmel-topp.webp": 512, "himmel-berg.webp": 1024, **{f"himmel-moln-{k}.webp": 1024 for k in range(3)}, "gnista.png": 64,
         "bygg.bin": 0, "snar.webp": 1024, "kort.webp": 1024, "panel.webp": 1024, "virke.webp": 1024, "tak.webp": 1024, "syn.bin": 0}
@@ -23,6 +23,7 @@ FILES = [(f"modules/arena/res/{x}.webp", "image/webp", 512, 512) for x in RES]
 for x, w in SKAR.items():
     where = "modules/kullen/res" if x in KULLEN else "modules/arena/res/skar"
     FILES.append((f"{where}/{x}", "image/" + x.rsplit(".", 1)[1] if w else "application/octet-stream", w, w))
+FILES += [(f"modules/arena/res/skar/{x}.qoa", "application/octet-stream", 0, 0) for x in ("mas", "vagor")]
 res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
 lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 
@@ -299,15 +300,15 @@ cases = [
          events=IN),
     case("arena-1280x800@1-fjalletuthyrning", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren på platån vid skiduthyrningen, blicken västerut mot två par skidor som ligger i snön framför boden med stavarna över sig", 1280, 800, 169, 3, 8000, how=["map:6", "at:-30,130,49152,35"],
          events=IN),
-    case("arena-1280x800@1-skargarden", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren på sin hemö en meter över havet, blicken österut mot hällen upp på mellanön, klippan där och tallarna på båda sidor", 1280, 800, 169, 3, 8000, how=["map:7", "at:-370,0,16384,10"],
+    case("arena-1280x800@1-skargarden", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren på sin hemö en meter över havet, blicken österut mot hällen upp på mellanön, klippan där och snåren och martallarna på båda sidor", 1280, 800, 250, 3, 8000, how=["map:7", "at:-370,0,16384,10"],
          events=IN),
-    case("arena-1280x800@1-skargardengrottan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i sundet norr om mellanön, i vattnet, blicken österut in i grottan under åsen", 1280, 800, 169, 3, 8000, how=["map:7", "at:-300,160,16384,0"],
+    case("arena-1280x800@1-skargardengrottan", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren i sundet norr om mellanön, i vattnet, blicken österut in i grottan under åsen", 1280, 800, 250, 3, 8000, how=["map:7", "at:-300,160,16384,0"],
          events=IN),
-    case("arena-1280x800@1-skargardenflaggan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren i vattnet utanför båthusets norra dörr, blicken mot nordost över skäret med flaggan i ringen av fyra rösen", 1280, 800, 169, 3, 8000, how=["map:7", "at:-110,-40,8192,0"],
+    case("arena-1280x800@1-skargardenflaggan", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren i vattnet utanför båthusets norra dörr, blicken mot nordost över skäret med flaggan i ringen av fyra rösen", 1280, 800, 250, 3, 8000, how=["map:7", "at:-110,-40,8192,0"],
          events=IN),
-    case("arena-1280x800@1-skargardenboden", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren inne i det röda båthuset vid dörren från bryggan, blicken österut mot båten på golvet, lådorna med fisk vid dörren mot mitten till vänster", 1280, 800, 169, 3, 8000, how=["map:7", "at:-150,-90,16384,5"],
+    case("arena-1280x800@1-skargardenboden", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren inne i det röda båthuset vid dörren från bryggan, blicken österut mot båten på golvet, lådorna med fisk vid dörren mot mitten till vänster", 1280, 800, 250, 3, 8000, how=["map:7", "at:-150,-90,16384,5"],
          events=IN),
-    case("arena-1280x800@1-skargardenstugan", "flaggan på Skärgården (frö 3, 8 s, Arena 31): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, tallarna bakom", 1280, 800, 169, 3, 8000, how=["map:7", "at:-160,80,45056,20"],
+    case("arena-1280x800@1-skargardenstugan", "flaggan på Skärgården (frö 3, 8 s, Arena 31, i egen dräkt från Arena 36): spelaren uppe på mellanön två meter över havet, blicken mot västsydväst mot den röda stugans norra dörr och hörnbräder, martallarna bakom", 1280, 800, 250, 3, 8000, how=["map:7", "at:-160,80,45056,20"],
          events=IN),
     case("arena-1280x800@1-virveln", "racet på Virveln (frö 3, 4 s, Arena 32): spelaren kör den första cykeln på startgriden på framrakan, ljusen släcks om två sekunder, de andra cyklarna bredvid och framför", 1280, 800, 169, 3, 4000, how=["map:8", "seat:1"],
          events=IN),

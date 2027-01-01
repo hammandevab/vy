@@ -104,6 +104,10 @@ const SPECK: f32 = 10.0;
 const CRAGS: usize = 2;
 const DARKER: f32 = 1.3;
 const SHADES: f32 = 0.6;
+/// From how far off it is one model of a few hundred triangles, where the
+/// place has those (one whose crowns never come near), and from how far off at
+/// least when there is least fuel for it.
+const PLAIN: (f32, f32) = (24.0, 9.0);
 /// How much sooner a tree is plain, metres, where there is least fuel for it
 /// ([`Thrift::ease`]).
 const SOONER: f32 = 8.0;
@@ -321,6 +325,9 @@ impl Place {
                 }
                 if let Some((_, forms)) = self.wood.last_mut() {
                     if forms.grows(&tree)? {
+                        if self.close < 1.0 {
+                            forms.simplifies(&tree)?;
+                        }
                         *done += 1;
                     }
                 }
@@ -517,6 +524,7 @@ impl Place {
         left.begins(self.dt, REST + self.laid.get() + self.figures);
         let ease = left.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
+        let mut woods: Vec<Vec<Instance>> = vec![Vec::new(); self.wood.len()];
         let parts = self.built.seen.from(eye);
         for (k, t) in self.things.iter().enumerate() {
             if t.hides.is_some_and(|k| self.veil.left(k) < 0.5)
@@ -534,6 +542,17 @@ impl Place {
                 let Some((sort, forms)) = self.wood.get(t.form) else {
                     continue;
                 };
+                // (Not all at once: each has its own place to go over.)
+                let plain = PLAIN.0 + (PLAIN.1 - PLAIN.0) * ease + 0.5 * (k % 7) as f32;
+                if let Some(bed) = woods.get_mut(t.form) {
+                    if forms.plain.is_some() && off > plain {
+                        bed.push(Instance {
+                            matrix: t.at,
+                            tint: t.tint,
+                        });
+                        continue;
+                    }
+                }
                 let many = Many {
                     image: Some(self.id(WOODS[*sort % WOODS.len()])),
                     gloss: 0.12,
@@ -570,6 +589,24 @@ impl Place {
                 });
             }
         }
+        for ((sort, forms), instances) in self.wood.iter().zip(&woods) {
+            let Some((id, fuel)) = forms.plain.filter(|_| !instances.is_empty()) else {
+                continue;
+            };
+            left.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
+            f.many(
+                id,
+                &Many {
+                    image: Some(self.id(WOODS[*sort % WOODS.len()])),
+                    gloss: 0.12,
+                    unlit: false,
+                    casts: true,
+                    receives: true,
+                    lined: false,
+                    instances,
+                },
+            )?;
+        }
         for (k, instances) in beds.iter().enumerate().filter(|b| !b.1.is_empty()) {
             let Some(((id, fuel), _)) = self.stones.get(k) else {
                 break;
@@ -596,8 +633,11 @@ impl Place {
         let fuel = left.left();
         self.thrift.set(left);
         let image = self.id(PLANTS);
+        // Where nothing grows but tufts in the rock's cracks they are not
+        // missed a little way off.
+        let best = if self.close < 1.0 { 0.6 } else { 1.0 };
         self.meadow
-            .draws(f, sight, eye, image, (self.dt, fuel, 1.0))
+            .draws(f, sight, eye, image, (self.dt, fuel, best))
     }
 
     /// The water at `now` seconds, and the clouds and the sun behind it: after

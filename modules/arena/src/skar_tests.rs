@@ -211,6 +211,10 @@ fn leafy() -> Vec<[P3; 3]> {
             });
             let (x, z) = (f32::from(s[6] as i8) / 127.0, f32::from(s[7] as i8) / 127.0);
             let out_ = [x, 1.0 - x.abs() - z.abs(), z];
+            // Weed that lies on the water hides nobody.
+            if out_[1] > 0.9 {
+                continue;
+            }
             let high = f32::from(s[9]) / 200.0;
             // A card as wide as it is high, out of the wall as `Shoots` has it.
             let n = (out_[0] * out_[0] + out_[2] * out_[2]).sqrt().max(1e-3);

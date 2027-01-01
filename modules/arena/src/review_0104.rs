@@ -30,6 +30,7 @@ struct Desk {
 impl Desk {
     fn new() -> Desk {
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.net = true;
             h.caps.storage = true;
