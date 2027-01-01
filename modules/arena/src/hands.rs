@@ -101,8 +101,12 @@ fn elbows(asset: &Asset<'_>, world: &mut [M34], at: &M34, eye: &M34) {
         let way = sub(wrist, elbow);
         let far = libm::sqrtf(dot(way, way));
         let z = toward(way, [0.0, 0.0, 1.0]);
-        let up = [m[1], m[5], m[9]];
-        let y = toward(sub(up, z.map(|v| v * dot(up, z))), [0.0, 1.0, 0.0]);
+        // The shortest turn from the hand's own way: no sleeve spins when
+        // the wrist is bent.
+        let (up, ahead) = ([m[1], m[5], m[9]], [m[2], m[6], m[10]]);
+        let share = dot(up, z) / (1.0 + dot(ahead, z)).max(0.05);
+        let y: V3 = core::array::from_fn(|k| up[k] - share * (ahead[k] + z[k]));
+        let y = toward(sub(y, z.map(|v| v * dot(y, z))), [0.0, 1.0, 0.0]);
         let x = cross(y, z);
         let long = ((far - SHORT) / FORE).clamp(1.0, 1.7);
         world[fore] = core::array::from_fn(|k| match (k / 4, k % 4) {
@@ -456,6 +460,52 @@ mod tests {
                     end[2] < 0.05 || end[1] / end[2] < -0.72,
                     "{side} ends at {end:?}"
                 );
+            }
+        }
+    }
+
+    /// No sleeve spins about itself: seen from one frame to the next it turns
+    /// round its own length no faster than an arm can, while its wrist is in
+    /// view.
+    #[test]
+    fn no_sleeve_spins() {
+        let arms = arms();
+        let eye = vy_sdk::m3::Mesh::IDENTITY;
+        let mut at = eye;
+        (at[3], at[7], at[11]) = (0.14, -0.16, 0.42);
+        for (k, clip) in arms.clips.iter().enumerate() {
+            for side in ["Left", "Right"] {
+                let of = |part: &str| arms.node(&format!("{side}{part}")).unwrap();
+                let (fore, hand) = (of("Fore"), of("Hand"));
+                let mut was: Option<(V3, V3)> = None;
+                let mut most = (0.0f32, 0.0f32);
+                for i in 0..(clip.duration * 60.0) as usize {
+                    let t = i as f32 / 60.0;
+                    let mut pose = arms.rest();
+                    arms.sample(k, t, &mut pose);
+                    let mut world = arms.world(&pose);
+                    elbows(&arms, &mut world, &at, &eye);
+                    let (f, h) = (&world[fore], &world[hand]);
+                    let wrist = point(&at, [h[3], h[7], h[11]]);
+                    let seen = wrist[2] > 0.05 && wrist[1] / wrist[2] > -0.62;
+                    let (y, z) = (
+                        toward([f[1], f[5], f[9]], [0.0; 3]),
+                        toward([f[2], f[6], f[10]], [0.0; 3]),
+                    );
+                    if let Some((y0, z0)) = was.filter(|_| seen) {
+                        // Where the sleeve's upper side would be had it only
+                        // followed the arm.
+                        let share = dot(y0, z) / (1.0 + dot(z0, z));
+                        let kept: V3 = core::array::from_fn(|c| y0[c] - share * (z0[c] + z[c]));
+                        let turned = libm::acosf(dot(kept, y).clamp(-1.0, 1.0)).to_degrees();
+                        if turned > most.0 {
+                            most = (turned, t);
+                        }
+                    }
+                    was = Some((y, z));
+                }
+                std::println!("{} {side}: {:.0} at {:.2} s", clip.name, most.0, most.1);
+                assert!(most.0 < 30.0, "{} {side} {most:?}", clip.name);
             }
         }
     }

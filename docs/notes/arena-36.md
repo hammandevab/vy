@@ -5,7 +5,7 @@ Spelet är detsamma: reglerna (`modules/arena/rules`) och rummet är orörda, oc
 
 ## Vad som byggdes
 
-- **Banan kommer ur ett recept.** `tools/banfacit` skriver ut reglernas klossar som JSON, och `recept/skargarden.toml` i vy2 gör mark, hällar, snår,
+- **Banan kommer ur ett recept.** `tools/banfacit` skriver ut reglernas klossar som JSON, och `recept/skargarden.toml` i smedjan gör mark, hällar, snår,
   vatten, hus, himmel och ljus som står på dem. Inget mått är skrivet av för hand.
 - **Sidan** ritar den med `vy_place::Place` genom `src/skar.rs`. Banan är ett enda jobb i `three.rs` (`Job::Floor`), och `Three::draw` hoppar över de
   andra banornas himmel, golv, väggar och rekvisita där. Rök, bländning, skott, figurer och vapen är som förut.
@@ -53,7 +53,7 @@ Sidan är höjd från ABI 1.6 till 1.10 och får 512 sidor minne i stället för
 
 ## Hur den görs om
 
-`python3 smide/ny_plats.py recept/skargarden.toml …` i vy2 skriver filerna till `modules/arena/res/skar/` och Kullens; `tools/arena_cases.py` har deras
+`python3 smide/ny_plats.py recept/skargarden.toml …` i smedjan skriver filerna till `modules/arena/res/skar/` och Kullens; `tools/arena_cases.py` har deras
 ordning. Ändras banan i `maps.rs`: kör `cargo run --manifest-path tools/banfacit/Cargo.toml -- Skärgården`, lägg filen bredvid receptet, och kör
 `skar_tests`.
 
