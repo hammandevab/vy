@@ -2468,3 +2468,32 @@ fn review_0052_easy_bots_carry_no_grenades_however_long_the_match() {
         assert!(could, "seed {seed}: no bot could have bought one");
     }
 }
+
+/// A room that comes to the flag's game from a map it is not played on opens
+/// on the archipelago, and goes round all of them after that.
+#[test]
+fn the_flag_opens_on_the_archipelago() {
+    use crate::maps::{next_for, opens_on, MAPS, SEA_THEME};
+    for k in 0..MAPS.len() as u8 {
+        let first = opens_on(crate::mode::FLAG, k);
+        assert_eq!(MAPS[usize::from(first)].theme, SEA_THEME, "from {k}");
+    }
+    for game in [crate::mode::OUT, crate::mode::ZONES, crate::mode::LAST] {
+        assert_eq!(opens_on(game, 0), next_for(game, 0));
+    }
+    // So does the room itself, whatever map it was opened on; the next match
+    // is on the next map, and one the host has chosen is the one.
+    for seed in 0..20 {
+        let mut s = State::new();
+        s.open(seed);
+        s.setup.mode = crate::mode::FLAG;
+        s.setup.map = ANY_MAP;
+        s.pick_map();
+        assert_eq!(s.the_map().theme, SEA_THEME, "seed {seed}");
+        let next = next_for(crate::mode::FLAG, s.map);
+        assert_ne!(next, s.map, "the flag has more than one map");
+        s.setup.map = next;
+        s.pick_map();
+        assert_eq!(s.map, next);
+    }
+}
