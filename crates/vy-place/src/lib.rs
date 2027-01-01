@@ -18,12 +18,14 @@ extern crate std;
 use alloc::vec::Vec;
 
 mod built;
+mod heard;
 mod meadow;
 pub mod sky;
 mod weather;
 mod whole;
 
 pub use built::BUILT_FILES;
+pub use heard::{Foot, Heard};
 pub use meadow::{Bed, Meadow, SQUARE};
 pub use vy_rules::place::Ground;
 pub use vy_sdk::thrift;

@@ -32,7 +32,7 @@ for x, w in HANDS.items():
 # What Fjället has of its own (`recept/fjallet.toml`, `MOUNTAIN` in `modules/arena/src/skar.rs`), last of all: the rest it shares with Skärgården.
 FJALL = {"plats.bin": 0, "mark.bin": 0, "trad.bin": 0, "vaxter.bin": 0, "himmel.bin": 0, "sno.webp": 1024, "is-hel.webp": 1024, "is-yta.webp": 8, "gran-sno.webp": 1024,
          **{f"himmel-{k}.webp": 1024 for k in range(6)}, "himmel-topp.webp": 512, "himmel-berg.webp": 1024, **{f"himmel-moln-{k}.webp": 1024 for k in range(3)},
-         "bygg.bin": 0, "granvagg.webp": 1024, "granskott.webp": 1024, "syn.bin": 0, "vader.webp": 1024}
+         "bygg.bin": 0, "granbryn.webp": 1024, "granskott.webp": 1024, "syn.bin": 0, "vader.webp": 1024, "granvagg.webp": 1024}
 for x, w in FJALL.items():
     FILES.append((f"modules/arena/res/fjall/{x}", "image/webp" if w else "application/octet-stream", w, w))
 res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)

@@ -119,7 +119,7 @@ static MOUNTAIN: [u16; (FILES + BUILT_FILES) as usize] = {
         own(22),
         shared(FILES + 3),
         shared(FILES + 4),
-        shared(FILES + 5),
+        own(25),
         own(23),
         own(24),
     ]

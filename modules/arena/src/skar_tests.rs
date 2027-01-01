@@ -86,7 +86,9 @@ impl Dress {
     }
 
     fn map(&self) -> &'static Map {
-        let k = (0..MAPS.len()).find(|&k| MAPS[k].name == self.name).unwrap();
+        let k = (0..MAPS.len())
+            .find(|&k| MAPS[k].name == self.name)
+            .unwrap();
         assert!(skar::on(k));
         &MAPS[k]
     }
@@ -166,7 +168,9 @@ impl Drawn {
         let (mut last, mut first) = (usize::MAX, f32::MAX);
         for k in 0..=steps {
             let s = k as f32 / steps as f32;
-            let cell = |v: f32| ((v / SIDE) as i32 + ACROSS as i32 / 2).clamp(0, ACROSS as i32 - 1) as usize;
+            let cell = |v: f32| {
+                ((v / SIDE) as i32 + ACROSS as i32 / 2).clamp(0, ACROSS as i32 - 1) as usize
+            };
             let c = cell(a[2] + s * d[2]) * ACROSS + cell(a[0] + s * d[0]);
             if c == last {
                 continue;
@@ -251,7 +255,9 @@ fn leafy(d: &Dress) -> Vec<[P3; 3]> {
                 continue;
             }
             let high = f32::from(s[9]) / 200.0;
-            // A card as wide as it is high, out of the wall as `Shoots` has it.
+            let turn = core::f32::consts::PI * f32::from(s[8] as i8) / 127.0;
+            // A card as wide as it is high, out of the wall as `Shoots` has it; and
+            // one that is turned, along the wall.
             let n = (out_[0] * out_[0] + out_[2] * out_[2]).sqrt().max(1e-3);
             let (o, side) = (
                 [out_[0] / n, 0.0, out_[2] / n],
@@ -259,7 +265,10 @@ fn leafy(d: &Dress) -> Vec<[P3; 3]> {
             );
             let at = |a: f32, u: f32| {
                 [0, 1, 2].map(|c| {
-                    p[c] + 0.5 * high * a * side[c] + high * u * (0.36 * o[c] + [0.0, 0.9, 0.0][c])
+                    let up = 0.36 * o[c] + [0.0, 0.9, 0.0][c];
+                    let up = up * turn.cos() + side[c] * turn.sin();
+                    let across = side[c] * turn.cos() - [0.0, 0.9, 0.0][c] * turn.sin();
+                    p[c] + 0.5 * high * a * across + high * u * up
                 })
             };
             out.push([at(-1.0, 0.0), at(1.0, 0.0), at(-1.0, 1.0)]);
@@ -329,11 +338,13 @@ fn places(d: &Dress, step: i32) -> Vec<V> {
             let mut tops: Vec<i32> = Vec::new();
             for z in (0..=high / M).map(|m| m * M) {
                 let top = g.support(p, z);
+                // (Nor with a foot on its edge, on the mountain.)
+                let e = if d.name == SEA.name { 0 } else { M / 2 };
                 let wall = map.solids.iter().any(|s| {
                     s.z1 == top
                         && (bare.contains(&s.look) || s.look == look::GONDOLA)
-                        && (s.x0..s.x1).contains(&p.0)
-                        && (s.y0..s.y1).contains(&p.1)
+                        && (s.x0 - e..s.x1 + e).contains(&p.0)
+                        && (s.y0 - e..s.y1 + e).contains(&p.1)
                 });
                 if top <= high && !wall && !tops.contains(&top) && g.fits(p, top, STAND) {
                     tops.push(top);
@@ -395,6 +406,11 @@ fn differ(d: &Dress, drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P
         if free == stop.is_none() {
             continue;
         }
+        // (A length of the cable is a box in the rules, as high as the cable rises
+        // along it, and has always been drawn as the cable.)
+        if stop.is_none() && only_cable(d, a, b) {
+            continue;
+        }
         let d = [(b.0 - a.0) as f64, (b.1 - a.1) as f64];
         let n = d[0].hypot(d[1]).max(1.0);
         // Each of its ends moved up to so much, one way or the other: a look may pass
@@ -421,6 +437,20 @@ fn differ(d: &Dress, drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P
         }
     }
     out
+}
+
+/// Whether nothing but the cable car's cable is between `a` and `b`.
+fn only_cable(d: &Dress, a: V, b: V) -> bool {
+    let way = ((b.0 - a.0) as i32, (b.1 - a.1) as i32, (b.2 - a.2) as i32);
+    d.map().solids.iter().all(|s| {
+        s.look == look::CABLE
+            || shot::ray_box_through(a, way, s).is_none_or(|(i, _)| {
+                let p = i.at((0, 0, 0), way);
+                let long = |v: (f64, f64, f64)| (v.0 * v.0 + v.1 * v.1 + v.2 * v.2).sqrt();
+                let all = long((way.0.into(), way.1.into(), way.2.into()));
+                long((p.0 as f64, p.1 as f64, p.2 as f64)) >= all
+            })
+    })
 }
 
 fn show(of: &Dress, what: &str, all: &[(P3, P3, f32)]) {
