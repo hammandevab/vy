@@ -1,6 +1,6 @@
 # #186 – Vinterbyn, och vinter och natt i platserna
 
-Granskad gren: **vinterbyn** (bygger på #185). Granskaren skrev inte koden för platserna eller sidan, men valde bilderna och ordningen på första sidan.
+Granskad gren: **vinterbyn** (med Skärgården, 0229). Granskaren skrev inte koden för platserna eller sidan, men valde bilderna och ordningen på första sidan.
 
 **Dom.** Godkänd, när byggservern är grön.
 
@@ -22,4 +22,4 @@ Skärgårdens bilder är lika till sista punkten.
 byn från sex håll i båda ritarna. **Inte prövat:** webbläsare, telefon, riktigt grafikkort.
 
 **Nya beroenden.** Inga. **Hotbild.** Oförändrad: antal tak, skorstenar och lyktor i en fil är begränsade till 64, och talen hålls inom sina gränser (`Weather::read`).
-**Rekommendation.** Merge, efter #185.
+**Rekommendation.** Merge, tillsammans med Skärgården (0229).

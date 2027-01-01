@@ -551,6 +551,7 @@ const QUIET: i32 = 350;
 const SPARE_MS: i64 = 3_000;
 
 impl Page {
+    #[inline(never)]
     fn join(&mut self, now: i64) {
         let Some(want) = self.want.clone() else {
             return;
@@ -926,6 +927,7 @@ impl Page {
     /// which would be the music's. So the page counts its own and leaves
     /// room for the music's: when many sound at once, the quiet ones (far
     /// off) give way first, and past the room left nothing new is played.
+    #[inline(never)]
     fn play_cues(&mut self, eye: &Eye, now: i64) {
         use sound::cue;
         let ear = sound::Ear {
@@ -1026,6 +1028,7 @@ impl Page {
     }
 
     /// An event for the menu that is up.
+    #[inline(never)]
     fn menu_event(&mut self, event: Event<'_>, shown: Shown, now: i64) -> bool {
         let places = self
             .menu
@@ -1192,6 +1195,7 @@ impl Page {
 
     /// The eye behind and over figure `j`'s shoulder, as far back as the
     /// walls let it be, looking the way the figure looks.
+    #[inline(never)]
     fn behind(&self, j: usize, room: i64) -> Eye {
         let c = &self.client;
         let (w, h) = (self.window.width, self.window.height);
@@ -1249,6 +1253,7 @@ impl Page {
 
     /// The eye: the player's own, behind a figure of the team followed
     /// while out, or over the floor.
+    #[inline(never)]
     fn eye(&self, now: i64) -> Eye {
         let (w, h) = (self.window.width, self.window.height);
         let c = &self.client;
@@ -2068,6 +2073,7 @@ impl Page {
     /// The zone game's part of the screen, under the rounds and the
     /// time: what the player's team is to do, and how long each zone
     /// has been held of what wins the round.
+    #[inline(never)]
     fn zones(&self, f: &mut Frame, ww: f32, now: i64) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
