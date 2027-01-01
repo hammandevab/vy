@@ -75,9 +75,8 @@ impl Counted {
         if let Some(charge) = self.as_before(layer, models, &counting, fits) {
             return (charge, true);
         }
-        // Near the budget; the first time it is counted out, and is known
-        // from then on.
-        if !self.meshes.is_empty() && self.frame >= self.quick {
+        // Near the budget, or past it.
+        if self.frame >= self.quick {
             let quick = charge_at_most(layer, models, w, h, scale, budget, spare);
             if let Some(charge) = quick {
                 return (charge, true);
@@ -109,6 +108,7 @@ impl Counted {
         let (mut used, parts) = most_of_each(counting, models);
         let mut parts = BinaryHeap::from(parts);
         let mut asked = Vec::new();
+        let mut scratch = Default::default();
         // The meshes that may cost the most, until there is room over.
         while used > 0.7 * fits {
             let Some(Largest { most, mesh, .. }) = parts.pop() else {
@@ -117,7 +117,14 @@ impl Counted {
             let d = &layer.meshes[mesh as usize];
             let (units, at) = match self.meshes.get(&name(d)) {
                 Some(&it) => it,
-                None => (*self.models.get(&d.mesh.model)?, 0),
+                None => match self.models.get(&d.mesh.model) {
+                    Some(&most) => (most, 0),
+                    None => {
+                        let units = counting.mesh(d, &mut scratch);
+                        self.keep(d, units);
+                        (units, self.frame)
+                    }
+                },
             };
             let most = most / share;
             used += (units.saturating_sub(OP_UNITS) as f64).min(most) - most;
@@ -127,10 +134,11 @@ impl Counted {
         asked.sort_unstable();
         let near = if used > 0.85 * fits { NEAR } else { 1 };
         let mut left = Some(near * AGAIN);
-        let mut scratch = Default::default();
-        for (_, mesh, before) in asked {
+        for (at, mesh, before) in asked {
             let d = &layer.meshes[mesh as usize];
-            let Some(room) = left else { break };
+            let Some(room) = left.filter(|_| at < self.frame) else {
+                break;
+            };
             left = room.checked_sub(d.model.indices.len() / 3);
             let units = counting.mesh(d, &mut scratch);
             used += units as f64 - before as f64;
