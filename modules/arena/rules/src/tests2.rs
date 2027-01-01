@@ -2468,3 +2468,38 @@ fn review_0052_easy_bots_carry_no_grenades_however_long_the_match() {
         assert!(could, "seed {seed}: no bot could have bought one");
     }
 }
+
+/// A room that comes to the flag's game from a map it is not played on opens
+/// on the archipelago, and goes round all of them after that.
+#[test]
+fn the_games_open_on_the_maps_in_the_new_dress() {
+    use crate::maps::{next_for, opens_on, MAPS, SEA_THEME, SNOW_THEME};
+    let dressed = [
+        (crate::mode::FLAG, SEA_THEME),
+        (crate::mode::LAST, SNOW_THEME),
+    ];
+    for game in [crate::mode::OUT, crate::mode::ZONES] {
+        assert_eq!(opens_on(game, 0), next_for(game, 0));
+    }
+    for (game, theme) in dressed {
+        for k in 0..MAPS.len() as u8 {
+            let first = opens_on(game, k);
+            assert_eq!(MAPS[usize::from(first)].theme, theme, "from {k}");
+        }
+        // So does the room itself, whatever map it was opened on; the next
+        // match is on the next map, and one the host has chosen is the one.
+        for seed in 0..20 {
+            let mut s = State::new();
+            s.open(seed);
+            s.setup.mode = game;
+            s.setup.map = ANY_MAP;
+            s.pick_map();
+            assert_eq!(s.the_map().theme, theme, "seed {seed}");
+            let next = next_for(game, s.map);
+            assert_ne!(next, s.map, "the game has more than one map");
+            s.setup.map = next;
+            s.pick_map();
+            assert_eq!(s.map, next);
+        }
+    }
+}

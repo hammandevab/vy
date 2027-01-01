@@ -1883,6 +1883,14 @@ pub fn next_for(game: u8, k: u8) -> u8 {
         .unwrap_or(0)
 }
 
+/// The map a room that comes to `game` from another opens on: the one in the
+/// new dress, where the game has one, and else the next after `k`.
+pub fn opens_on(game: u8, k: u8) -> u8 {
+    for_game(game)
+        .find(|&j| [SEA_THEME, SNOW_THEME].contains(&MAPS[usize::from(j)].theme))
+        .unwrap_or_else(|| next_for(game, k))
+}
+
 /// The maps `game` is played on, in order.
 pub fn for_game(game: u8) -> impl Iterator<Item = u8> {
     (0..MAPS.len() as u8).filter(move |&k| MAPS[usize::from(k)].plays(game))
