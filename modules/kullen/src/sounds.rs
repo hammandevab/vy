@@ -32,11 +32,10 @@ enum S {
     Thud,
     Fire,
     Chord,
-    Wind,
     Rings,
 }
 
-const ALL: [S; 10] = [
+const ALL: [S; 9] = [
     S::Step,
     S::Swing,
     S::Cut,
@@ -45,7 +44,6 @@ const ALL: [S; 10] = [
     S::Thud,
     S::Fire,
     S::Chord,
-    S::Wind,
     S::Rings,
 ];
 
@@ -60,7 +58,6 @@ fn long(s: S) -> f32 {
         S::Thud => 0.45,
         S::Fire => 1.6,
         S::Chord => 3.2,
-        S::Wind => 4.0,
         S::Rings => 0.9,
     }
 }
@@ -143,16 +140,14 @@ impl Sounds {
             }
             S::Thud => 0.9 * tone(58.0) * exp(-8.0 * t) + 1.1 * soft(0.06) * exp(-10.0 * t),
             // It goes round: as strong at its end as at its beginning.
-            S::Fire | S::Wind => {
-                let k = if s == S::Fire { 0.18 } else { 0.012 };
+            S::Fire => {
                 let round = (u / 0.12).min(1.0) * ((1.0 - u) / 0.12).min(1.0);
-                let crackle = if s == S::Fire && chance(i / 40, 9, 3) > 0.975 {
+                let crackle = if chance(i / 40, 9, 3) > 0.975 {
                     0.5 * noise
                 } else {
                     0.0
                 };
-                let much = if s == S::Fire { 0.5 } else { 2.6 };
-                (much * soft(k) + crackle) * (0.55 + 0.45 * round)
+                (0.5 * soft(0.18) + crackle) * (0.55 + 0.45 * round)
             }
             S::Chord => {
                 // Five notes, one after the other, that ring out together.
@@ -208,13 +203,6 @@ impl Sounds {
         self.desk.shot(voice.at(on(h.at, 1.0)).reach(3.0, 45.0));
     }
 
-    /// A foot that came down.
-    pub(crate) fn step(&mut self, at: V3, loud: f32) {
-        let pitch = self.takes.next(100, 1).1;
-        let voice = self.voice(S::Step).strength(loud).pitch(pitch);
-        self.desk.shot(voice.at(at).reach(2.0, 25.0));
-    }
-
     /// A frame of it: `ears` where the eye is and the way it looks.
     pub(crate) fn frame(&mut self, ears: (V3, V3), fire: f32) {
         self.desk.listener = Listener {
@@ -225,9 +213,8 @@ impl Sounds {
         if self.clips.len() < ALL.len() {
             return;
         }
-        // What lasts is held in every frame, and goes on by itself.
-        self.desk
-            .hold(1, self.voice(S::Wind).looped().strength(0.35).bus(MUSIC));
+        // What lasts is held in every frame, and goes on by itself. (The wind,
+        // the sea and the steps are the hill's own, `vy_place::Heard`.)
         if fire > 0.0 {
             let at = on([0.0; 2], 1.5);
             let voice = self.voice(S::Fire).looped().strength(fire).echo(0.1);
