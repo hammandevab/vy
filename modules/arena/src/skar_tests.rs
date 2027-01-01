@@ -430,3 +430,26 @@ fn what_grows_hides_nobody() {
         assert!(shut.is_empty());
     }
 }
+
+/// What grows on the rock reaches no higher than a shin: nobody lies hidden in
+/// it, ducked or not.
+#[test]
+fn what_grows_on_the_ground_is_low() {
+    const SORTS: usize = 11;
+    let pack = Pack::new(bytes_of("orter.bin"));
+    let forms = pack.len() / SORTS;
+    let high: Vec<f32> = (0..pack.len())
+        .filter_map(|k| pack.get(k))
+        .map(|(_, b)| number(b, 12) + number(b, 24))
+        .collect();
+    let b = bytes_of("vaxter.bin");
+    let across = word(&b, 0) as usize;
+    let mut most = 0.0f32;
+    for p in b[4 + 2 * across * across..].chunks_exact(11) {
+        let size = f32::from(p[6]) / 100.0;
+        let tall = (0..forms).map(|f| high[usize::from(p[0]) * forms + f]);
+        most = most.max(size * tall.fold(0.0, f32::max) + f32::from(p[10]) / 200.0);
+    }
+    std::println!("{forms} forms of each sort, the highest {most:.2} m");
+    assert!(most > 0.05 && most < 0.35, "{most:.2} m");
+}
