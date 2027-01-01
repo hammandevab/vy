@@ -36,7 +36,9 @@ use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::frame::Frame;
-use vy_sdk::m3::{Cut, Instance, Light as Lamp, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
+use vy_sdk::m3::{
+    Cut, Instance, Light as Lamp, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind,
+};
 use vy_sdk::math::{sin, sqrt};
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::res;
@@ -89,9 +91,7 @@ const WATERS: usize = 5;
 
 /// The trees' pictures in the order of `trad.bin`: five trees, and then
 /// brushwood, a trunk that lies, a stump, driftwood and a pine bent by the wind.
-const WOODS: [u16; 10] = [
-    OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH, PINE,
-];
+const WOODS: [u16; 10] = [OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH, PINE];
 /// How far a tree has its first form, and from how far off its plain one.
 const COARSE: (f32, f32) = (14.0, 23.0);
 /// The stones' pictures in the order of `sten.bin`.
@@ -216,6 +216,10 @@ impl Place {
             _ => return Ok(true),
         };
         self.step += usize::from(done);
+        // Where nothing is built there is nothing to wait for.
+        if self.step == 9 && self.built.none() {
+            self.step = STEPS;
+        }
         Ok(self.step == STEPS)
     }
 
@@ -313,7 +317,12 @@ impl Place {
         }
         // The lanterns, in a file that has them.
         let b = b.get(4 + 76 * self.streams.len()..).unwrap_or_default();
-        for b in b.get(4..).unwrap_or_default().chunks_exact(28).take(word(b, 0).min(64) as usize) {
+        for b in b
+            .get(4..)
+            .unwrap_or_default()
+            .chunks_exact(28)
+            .take(word(b, 0).min(64) as usize)
+        {
             let n = |k: usize| number(b, 4 * k);
             self.lamps.push(Lamp {
                 at: [n(0), n(1), n(2)],
@@ -593,10 +602,14 @@ impl Place {
                         tint: t.tint,
                     }],
                 };
-                forms.each(off / self.close + SOONER * ease, COARSE, &mut |(id, fuel)| {
-                    left.spends(THING + INSTANCE + fuel);
-                    f.many(id, &many)
-                })?;
+                forms.each(
+                    off / self.close + SOONER * ease,
+                    COARSE,
+                    &mut |(id, fuel)| {
+                        left.spends(THING + INSTANCE + fuel);
+                        f.many(id, &many)
+                    },
+                )?;
                 continue;
             }
             // As large as it is in a window 690 pixels high.
