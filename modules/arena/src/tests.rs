@@ -1911,6 +1911,7 @@ impl Table {
 
     /// The page begun in the client as it stands.
     fn open() -> Table {
+        crate::skar_tests::hand_over();
         let page = crate::Page::init(
             Window {
                 width: W,

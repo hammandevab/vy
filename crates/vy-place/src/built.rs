@@ -373,7 +373,7 @@ impl Built {
             if *layer != SHALLOWS || !seen {
                 continue;
             }
-            let mut glass = Glass::new(place([0.0; 3], 0.0), 0.85);
+            let mut glass = Glass::new(place([0.0; 3], 0.0), 0.34);
             (glass.image, glass.gloss) = (Some(bed), 0.25);
             (glass.unlit, glass.receives) = (false, true);
             f.glass(*id, &glass)?;

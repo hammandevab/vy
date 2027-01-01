@@ -1,0 +1,427 @@
+//! Skärgården's dress held against the rules (Arena 36): what is drawn hides
+//! whom the rules hide, and nobody else. Looks are drawn from one place where
+//! someone may stand to another, as `rules/src/tests31.rs` does, and two
+//! answers compared: the rules' own (`shot::clear`), and whether the look goes
+//! through any triangle that the page draws.
+
+use crate::skar;
+use alloc::vec::Vec;
+use arena_rules::geo::{M, STAND};
+use arena_rules::maps::{look, Map, MAPS};
+use arena_rules::shot::{self, V};
+use std::path::{Path, PathBuf};
+use vy_place::{Grown, Pack};
+use vy_sdk::m3::RawModel;
+use vy_sdk::mock;
+
+type P3 = [f32; 3];
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The package's files in the order of its manifest: the first has number 1.
+fn files() -> Vec<PathBuf> {
+    let draft = repo().join("conformance/manifests/arena.json");
+    let text = std::fs::read_to_string(draft).unwrap();
+    text.split("\"path\": \"")
+        .skip(1)
+        .map(|s| repo().join("conformance/manifests").join(s.split('"').next().unwrap()))
+        .collect()
+}
+
+/// The page's raw files, for a test that lets it read them.
+pub fn hand_over() {
+    static ALL: std::sync::OnceLock<Vec<(i32, Vec<u8>)>> = std::sync::OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        files()
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.extension().is_some_and(|e| e == "bin"))
+            .map(|(k, p)| (k as i32 + 1, std::fs::read(p).unwrap()))
+            .collect()
+    });
+    mock::with(|h| h.files.extend(all.iter().cloned()));
+}
+
+fn bytes_of(name: &str) -> Vec<u8> {
+    let path = files()
+        .into_iter()
+        .skip(usize::from(crate::three::image::SKAR) - 1)
+        .find(|p| p.file_name().is_some_and(|n| n == name))
+        .unwrap();
+    std::fs::read(path).unwrap()
+}
+
+fn word(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+fn number(b: &[u8], at: usize) -> f32 {
+    f32::from_bits(word(b, at))
+}
+
+fn short(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
+/// The triangles of a model as the files have it: corners of sixteen bytes in
+/// the box it says.
+fn packed(b: &[u8], out: &mut Vec<[P3; 3]>) {
+    let (n, k) = (word(b, 0) as usize, word(b, 4) as usize);
+    let at = |i: usize| -> P3 {
+        [0, 1, 2].map(|c| {
+            number(b, 8 + 4 * c)
+                + number(b, 20 + 4 * c) * f32::from(short(b, 48 + 16 * i + 2 * c)) / 65_535.0
+        })
+    };
+    let first = 48 + 16 * n;
+    for t in 0..k / 3 {
+        out.push([0, 1, 2].map(|c| at(usize::from(short(b, first + 6 * t + 2 * c)))));
+    }
+}
+
+/// And of one as the client has it.
+fn whole(b: &[u8], m: &[f32; 12], out: &mut Vec<[P3; 3]>) {
+    let (n, k) = (word(b, 0) as usize, word(b, 4) as usize);
+    let at = |i: usize| -> P3 {
+        let p = [0, 1, 2].map(|c| number(b, 8 + 36 * i + 4 * c));
+        [0, 4, 8].map(|r| m[r] * p[0] + m[r + 1] * p[1] + m[r + 2] * p[2] + m[r + 3])
+    };
+    for t in 0..k / 3 {
+        out.push([0, 1, 2].map(|c| at(usize::from(short(b, 8 + 36 * n + 6 * t + 2 * c)))));
+    }
+}
+
+/// Triangles in squares of half a metre, so that a look tries few of them.
+struct Drawn {
+    all: Vec<[P3; 3]>,
+    squares: Vec<Vec<u32>>,
+}
+
+const SIDE: f32 = 0.5;
+const ACROSS: usize = 200;
+
+impl Drawn {
+    fn new(all: Vec<[P3; 3]>) -> Self {
+        let mut squares = alloc::vec![Vec::new(); ACROSS * ACROSS];
+        let cell = |v: f32| ((v / SIDE) as i32 + ACROSS as i32 / 2).clamp(0, ACROSS as i32 - 1);
+        for (k, t) in all.iter().enumerate() {
+            let (lo, hi) = ([0, 2].map(|c| t[0][c].min(t[1][c]).min(t[2][c]) - 0.01), {
+                [0, 2].map(|c| t[0][c].max(t[1][c]).max(t[2][c]) + 0.01)
+            });
+            for z in cell(lo[1] - SIDE)..=cell(hi[1] + SIDE) {
+                for x in cell(lo[0] - SIDE)..=cell(hi[0] + SIDE) {
+                    squares[z as usize * ACROSS + x as usize].push(k as u32);
+                }
+            }
+        }
+        Drawn { all, squares }
+    }
+
+    /// Whether the look from `a` to `b` is free, and if not, what stops it
+    /// first, as a share of the way.
+    fn stops(&self, a: P3, b: P3) -> Option<f32> {
+        let d = sub(b, a);
+        let steps = (d[0].hypot(d[2]) / (0.5 * SIDE)).ceil().max(1.0) as usize;
+        let (mut last, mut first) = (usize::MAX, f32::MAX);
+        for k in 0..=steps {
+            let s = k as f32 / steps as f32;
+            let cell = |v: f32| ((v / SIDE) as i32 + ACROSS as i32 / 2).clamp(0, 199) as usize;
+            let c = cell(a[2] + s * d[2]) * ACROSS + cell(a[0] + s * d[0]);
+            if c == last {
+                continue;
+            }
+            last = c;
+            for &t in &self.squares[c] {
+                if let Some(at) = meets(a, d, &self.all[t as usize]) {
+                    first = first.min(at);
+                }
+            }
+            if first < s {
+                break;
+            }
+        }
+        (first < 1.0).then_some(first)
+    }
+}
+
+fn sub(a: P3, b: P3) -> P3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn cross(a: P3, b: P3) -> P3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: P3, b: P3) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Where along `a + s d`, `s` from 0 to 1, triangle `t` is met from either side.
+fn meets(a: P3, d: P3, t: &[P3; 3]) -> Option<f32> {
+    let (e, f) = (sub(t[1], t[0]), sub(t[2], t[0]));
+    let p = cross(d, f);
+    let det = dot(e, p);
+    if det.abs() < 1e-9 {
+        return None;
+    }
+    let s = sub(a, t[0]);
+    let u = dot(s, p) / det;
+    let q = cross(s, e);
+    let v = dot(d, q) / det;
+    let at = dot(f, q) / det;
+    (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && at > 0.0 && at < 1.0).then_some(at)
+}
+
+/// The layers of `bygg.bin` nobody sees through (`vy_place`'s `LAYERS`): the
+/// thickets, boards, timber, roofs, stone and what is plain.
+const SOLID: [usize; 6] = [0, 2, 3, 4, 5, 6];
+
+/// What is solid: the rock, the sea's bottom and what is built.
+fn solid() -> Vec<[P3; 3]> {
+    let mut out = Vec::new();
+    for (name, layers) in [("mark.bin", &[0, 1, 2, 3, 4][..]), ("bygg.bin", &SOLID[..])] {
+        let pack = Pack::new(bytes_of(name));
+        for (layer, b) in (0..pack.len()).filter_map(|k| pack.get(k)) {
+            if layers.contains(&layer) {
+                packed(b, &mut out);
+            }
+        }
+    }
+    out
+}
+
+/// What grows out of it: the shoots that stand before the thickets, as wide as
+/// they are at most, and the pines.
+fn leafy() -> Vec<[P3; 3]> {
+    let mut out = Vec::new();
+    let pack = Pack::new(bytes_of("bygg.bin"));
+    for (_, b) in (0..pack.len()).filter_map(|k| pack.get(k)) {
+        if word(b, 0) != 0xFFFF_0002 {
+            continue;
+        }
+        for s in b[32..32 + 14 * word(b, 4) as usize].chunks_exact(14) {
+            let p = [0, 1, 2].map(|c| {
+                number(b, 8 + 4 * c) + number(b, 20 + 4 * c) * f32::from(short(s, 2 * c)) / 65_535.0
+            });
+            let (x, z) = (f32::from(s[6] as i8) / 127.0, f32::from(s[7] as i8) / 127.0);
+            let out_ = [x, 1.0 - x.abs() - z.abs(), z];
+            let high = f32::from(s[9]) / 200.0;
+            // A card as wide as it is high, out of the wall as `Shoots` has it.
+            let n = (out_[0] * out_[0] + out_[2] * out_[2]).sqrt().max(1e-3);
+            let (o, side) = ([out_[0] / n, 0.0, out_[2] / n], [out_[2] / n, 0.0, -out_[0] / n]);
+            let at = |a: f32, u: f32| {
+                [0, 1, 2].map(|c| {
+                    p[c] + 0.5 * high * a * side[c] + high * u * (0.36 * o[c] + [0.0, 0.9, 0.0][c])
+                })
+            };
+            out.push([at(-1.0, 0.0), at(1.0, 0.0), at(-1.0, 1.0)]);
+            out.push([at(1.0, 0.0), at(1.0, 1.0), at(-1.0, 1.0)]);
+        }
+    }
+    // The trees where they stand (`Place::stands`).
+    let ground = bytes_of("plats.bin");
+    let place = trees(&ground);
+    let pack = Pack::new(bytes_of("trad.bin"));
+    let forms: Vec<(usize, Vec<u8>)> = (0..pack.len())
+        .filter_map(|k| pack.get(k))
+        .map(|(sort, b)| {
+            let tree = Grown::read(b).unwrap();
+            let mut m: RawModel = tree.room(false, vy_place::PARTS);
+            tree.wood(&mut m, false);
+            tree.leaves(&mut m, false, None);
+            (sort, m.to_bytes())
+        })
+        .collect();
+    for (form, m) in place {
+        let of: Vec<&(usize, Vec<u8>)> = forms.iter().filter(|f| f.0 == form / 2).collect();
+        whole(&of[form % 2].1, &m, &mut out);
+    }
+    out
+}
+
+/// The trees of `plats.bin`: which, and where.
+fn trees(bytes: &[u8]) -> Vec<(usize, [f32; 12])> {
+    let ground = ground_of(bytes);
+    let at = ground.1;
+    let half = ground.0.half();
+    let many = word(bytes, at) as usize;
+    bytes[at + 4..at + 4 + 16 * many]
+        .chunks_exact(16)
+        .filter(|b| b[0] == 1)
+        .map(|b| {
+            let along = |k: usize| f32::from(short(b, k)) * (2.0 * half / 65_535.0) - half;
+            let (x, z) = (along(4), along(6));
+            let y = ground.0.height([x, z]) + 0.001 * f32::from(i16::from_le_bytes([b[8], b[9]]));
+            let (s, c) = (core::f32::consts::TAU * f32::from(b[2]) / 256.0).sin_cos();
+            let [a, h, d] = [b[10], b[11], b[12]].map(|v| f32::from(v) / 60.0);
+            let m = [c * a, 0.0, s * d, x, 0.0, h, 0.0, y, -s * a, 0.0, c * d, z];
+            (usize::from(b[1]), m)
+        })
+        .collect()
+}
+
+fn ground_of(bytes: &[u8]) -> (vy_place::Ground, usize) {
+    let g = vy_place::Ground::read(bytes).unwrap();
+    let at = g.bytes();
+    (g, at)
+}
+
+fn map() -> &'static Map {
+    let k = (0..MAPS.len()).find(|&k| skar::on(k)).unwrap();
+    &MAPS[k]
+}
+
+/// Where someone may stand, as `places` in the rules' `tests31` finds them.
+fn places(step: i32) -> Vec<V> {
+    let map = map();
+    let g = map.ground();
+    let mut out = Vec::new();
+    for i in 0..2 * map.hx / step {
+        for j in 0..2 * map.hy / step {
+            let p = (-map.hx + step / 2 + i * step, -map.hy + step / 2 + j * step);
+            let mut tops: Vec<i32> = Vec::new();
+            for z in [0, M, 2 * M, 3 * M] {
+                let top = g.support(p, z);
+                let wall = map.solids.iter().any(|s| {
+                    s.z1 == top
+                        && (s.look == look::FALU || s.look == look::ROOF)
+                        && (s.x0..s.x1).contains(&p.0)
+                        && (s.y0..s.y1).contains(&p.1)
+                });
+                if top <= 3 * M && !wall && !tops.contains(&top) && g.fits(p, top, STAND) {
+                    tops.push(top);
+                }
+            }
+            out.extend(tops.iter().map(|&t| (i64::from(p.0), i64::from(p.1), i64::from(t))));
+        }
+    }
+    out
+}
+
+/// A point of the rules as the page has it.
+fn seen(v: V) -> P3 {
+    [v.0, v.2, v.1].map(|u| u as f32 / M as f32)
+}
+
+/// Looks from eye to eye and from eye to chest between places up to sixty
+/// metres apart, with `jump` more under the one who looks.
+fn looks(many: usize, jump: i64) -> Vec<(V, V)> {
+    let all = places(M / 2 + M / 8);
+    let mut seed = 20_270_101u64;
+    let mut next = |n: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as usize % n
+    };
+    let mut out = Vec::new();
+    while out.len() < many {
+        let (a, b) = (all[next(all.len())], all[next(all.len())]);
+        let (dx, dy) = ((a.0 - b.0) / i64::from(M), (a.1 - b.1) / i64::from(M));
+        // Near ones oftener than far ones, as in play.
+        let far = dx * dx + dy * dy;
+        if !(1..3_600).contains(&far) || far > 400 && next(4) > 0 {
+            continue;
+        }
+        let up = if next(2) == 0 { shot::EYE } else { i64::from(M) * 9 / 10 };
+        out.push((
+            (a.0, a.1, a.2 + shot::EYE + jump),
+            (b.0, b.1, b.2 + up),
+        ));
+    }
+    out
+}
+
+/// The looks whose two answers differ by more than an edge of `slack` metres:
+/// none moved so much to a side, up or down has the rules' answer become the
+/// drawn one.
+fn differ(drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P3, f32)>; 2] {
+    let g = map().ground();
+    let mut out = [Vec::new(), Vec::new()];
+    for &(a, b) in looks {
+        let free = shot::clear(&g, a, b);
+        let stop = drawn.stops(seen(a), seen(b));
+        if free == stop.is_none() {
+            continue;
+        }
+        let d = [(b.0 - a.0) as f64, (b.1 - a.1) as f64];
+        let n = d[0].hypot(d[1]).max(1.0);
+        // (By less too: between two cairns the next one may stand in the way.)
+        let edge = (0..48).any(|k| {
+            let by = f64::from(slack) * f64::from(M) * f64::from(k / 16 + 1) / 3.0;
+            let (s, c) = (f64::from(k) * core::f64::consts::TAU / 16.0).sin_cos();
+            let to = |v: V| {
+                let side = [-d[1] / n * c * by, d[0] / n * c * by];
+                (v.0 + side[0] as i64, v.1 + side[1] as i64, v.2 + (s * by) as i64)
+            };
+            shot::clear(&g, to(a), to(b)) != free
+        });
+        if !edge {
+            out[usize::from(free)].push((seen(a), seen(b), stop.unwrap_or(-1.0)));
+        }
+    }
+    out
+}
+
+fn show(what: &str, all: &[(P3, P3, f32)]) {
+    std::println!("{what}: {}", all.len());
+    for (a, b, s) in all.iter().take(12) {
+        let at = [0, 1, 2].map(|c| a[c] + s * (b[c] - a[c]));
+        let of = |p: &P3| (p[0], p[2], p[1]).into();
+        let (o, e): ((f32, f32, f32), (f32, f32, f32)) = (of(a), of(b));
+        let u = |v: f32| (f64::from(v) * f64::from(M)) as i64;
+        let d = (u(e.0 - o.0) as i32, u(e.1 - o.1) as i32, u(e.2 - o.2) as i32);
+        let first = map()
+            .solids
+            .iter()
+            .filter_map(|s| {
+                let (i, j) = shot::ray_box_through((u(o.0), u(o.1), u(o.2)), d, s)?;
+                let (i, j) = (i.at((0, 0, 0), d), j.at((0, 0, 0), d));
+                let len = |v: V| (v.0 as f64).hypot(v.1 as f64) / f64::from(M);
+                (len(i) < f64::from(d.0).hypot(f64::from(d.1)) / f64::from(M)).then(|| {
+                    let c = |v: i32| f64::from(v) / f64::from(M);
+                    std::format!(
+                        "look {} x {:.1}..{:.1} z {:.1}..{:.1} up {:.2}..{:.2}, {:.2} m of it",
+                        s.look, c(s.x0), c(s.x1), c(s.y0), c(s.y1), c(s.z0), c(s.z1), len(j) - len(i)
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        std::println!("  from {a:.2?} to {b:.2?}, at {at:.2?}: {first:?}");
+    }
+}
+
+/// What is drawn solid hides whom the rules hide, and nobody they do not, but
+/// for twelve centimetres at an edge.
+#[test]
+fn what_is_drawn_hides_whom_the_rules_hide() {
+    let drawn = Drawn::new(solid());
+    for jump in [0, i64::from(M)] {
+        let all = looks(60_000, jump);
+        let g = map().ground();
+        let free = all.iter().filter(|l| shot::clear(&g, l.0, l.1)).count();
+        let [open, shut] = differ(&drawn, &all, 0.12);
+        std::println!("{} looks, {free} free", all.len());
+        show("drawn open where the rules are shut", &open);
+        show("drawn shut where the rules are open", &shut);
+        assert!(free > 2_000);
+        assert!(open.is_empty() && shut.is_empty());
+    }
+}
+
+/// And what grows, the shoots and the pines, hides nobody the rules show: none
+/// of it stands out more than two decimetres from a thicket, or lower than a
+/// head in a jump.
+#[test]
+fn what_grows_hides_nobody() {
+    let drawn = Drawn::new(leafy());
+    for jump in [0, i64::from(M)] {
+        let [_, shut] = differ(&drawn, &looks(60_000, jump), 0.2);
+        show("leaves before someone the rules show", &shut);
+        assert!(shut.is_empty());
+    }
+}

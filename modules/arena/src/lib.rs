@@ -69,6 +69,8 @@ mod sound;
 mod three;
 
 #[cfg(test)]
+mod skar_tests;
+#[cfg(test)]
 mod review_0074;
 #[cfg(test)]
 mod review_0082;
