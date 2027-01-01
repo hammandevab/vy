@@ -14,7 +14,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Block | `block` | `storage` 512 KB | 22 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 89 filer om 12,9 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,5 MB och 115 filer om 19 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 608 KB, 41 bilder, 15 modeller och platsens ljud om 16 MB, och samma regelmodul på servern |
 | Gläntan | `glantan` | inga | 304 KB, 35 bilder och 12 filer om 12 MB med ljudet, de flesta Kullens |
@@ -584,7 +584,9 @@ sista del, så att ingen ser igenom den, inte ens på snedden, och tornets utsik
 över bröstvärnet, så att ingen hoppar ut på skogen. Den sista ringen hamnar alltid där man kan stå. Där cyklarna står på Staden står tio par
 skidor, och den som tar ett par åker skidor som man cyklar, i samma fart, med stavarna i händerna
 (trådens version 28; `docs/notes/arena-30.md`). Skidorna glider i snön varje stavtag, som på
-Lavinen, och låter inte som cykeldäck (Arena 34).
+Lavinen, och låter inte som cykeldäck (Arena 34). Från Arena 38 har Fjället en egen dräkt, som Skärgården: en klar eftermiddag i februari,
+skogsväggar av snötyngda granar, stup med snökanter, hus i panel och virke och en linbana, allt gjort av reglernas egna klossar
+(`recept/fjallet.toml` i smedjan, `docs/notes/arena-38.md`). Reglerna är orörda.
 
 **Skärgården** (Arena 31). En bana för Flaggan, 88 × 60 meter, en skärgård en sommarkväll: havet en
 hand djupt överallt mellan öar av granit som står en, två och tre meter upp ur det, under täta
@@ -1142,7 +1144,7 @@ några sidor (`recept/vinterbyn.toml` i smedjan), ritad av `crates/vy-place`. Re
 marken, taken, murarna och grenarna, drivor i lä, en upptrampad stig, istappar, fönster som lyser ut på snön, rök, snöfall och is med sprickor i.
 Det stora huset går att gå in i: `Place::open` håller ögat under innertaket där.
 
-Det hörs också: vind, en uggla långt bort, isen som knakar över sjön, elden i det stora huset när man är inne, och snö, trä, trappa och is under
+Det hörs också: vind, en uggla långt bort, isen som knakar över sjön, elden i det stora huset när man är inne, och snö, trä och is under
 stövlarna. Under tak är vinden dämpad.
 
 Norrskenet är ridåer utan bild som glider mellan fyra former, stjärnorna fyrkanter med en mjuk fläck, och snöfallet och röken räknas ur tiden

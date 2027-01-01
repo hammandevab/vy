@@ -46,8 +46,9 @@ enum Of {
 /// The layers of `bygg.bin`: the picture, how light, how it shines, and
 /// whether it throws a shadow.
 const LAYERS: [(Of, f32, f32, bool); 15] = [
-    (Of::Built(THICKET), 1.15, 0.03, true),
-    (Of::Built(SHOOTS), 1.15, 0.04, false),
+    // (Needles and leaves do not shine: between them it is to be dark.)
+    (Of::Built(THICKET), 1.15, 0.0, true),
+    (Of::Built(SHOOTS), 1.15, 0.0, false),
     (Of::Built(BOARDS), 1.0, 0.06, true),
     (Of::Built(TIMBER), 1.0, 0.07, true),
     (Of::Built(ROOF), 1.0, 0.12, true),
@@ -129,15 +130,16 @@ impl<'a> Shoots<'a> {
             let turn = 0.5 * TAU * f32::from(b[8] as i8) / 127.0;
             let high = f32::from(b[9]) / 200.0;
             let [x, y, w, h] = PICTURES[usize::from(b[10]) % PICTURES.len()];
-            // Up along the wall and a little out from it; one that lies on the
-            // water has no up but its own.
+            // Up along the wall, or down, and a little out from it either way; one
+            // that lies on the water has no up but its own.
             let flat = out[1] > 0.9;
             let up = if flat {
                 [sin(turn), 0.0, cos(turn)]
             } else {
                 let side = unit(cross([0.0, 1.0, 0.0], out));
-                let steep = add(scale([0.0, 1.0, 0.0], 0.90), scale(out, 0.36));
-                unit(add(scale(steep, cos(turn)), scale(side, sin(turn))))
+                let (along, over) = (cos(turn), sin(turn));
+                let steep = add([0.0, 0.90 * along, 0.0], scale(out, 0.36 * along.abs()));
+                unit(add(steep, scale(side, over)))
             };
             let side = scale(unit(cross(up, out)), 0.5 * high * w / h);
             let lit = unit(add(out, [0.0, 0.55, 0.0]));
