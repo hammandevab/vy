@@ -61,6 +61,8 @@
     {"path": "../../modules/vinterbyn/res/virke.webp", "mime": "image/webp", "w": 1024, "h": 1024},
     {"path": "../../modules/vinterbyn/res/tak.webp", "mime": "image/webp", "w": 1024, "h": 1024},
     {"path": "../../modules/vinterbyn/res/syn.bin", "mime": "application/octet-stream"},
-    {"path": "../../modules/vinterbyn/res/vader.webp", "mime": "image/webp", "w": 1024, "h": 1024}
+    {"path": "../../modules/vinterbyn/res/vader.webp", "mime": "image/webp", "w": 1024, "h": 1024},
+    {"path": "../../modules/vinterbyn/res/ljud.bin", "mime": "application/octet-stream"},
+    {"path": "../../modules/vinterbyn/res/ljud.qoa", "mime": "application/octet-stream"}
   ]
 }

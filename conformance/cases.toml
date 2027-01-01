@@ -15883,6 +15883,8 @@ resources = [
   {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/hjalte-mellan.vyt"},
+  {path = "modules/kullen/res/ljud.bin"},
+  {path = "modules/kullen/res/ljud.qoa"},
 ]
 
 [[case]]
@@ -15949,6 +15951,8 @@ resources = [
   {path = "modules/kullen/res/hjalte-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/glodvakt-tyg-yta.webp", w = 512, h = 512},
   {path = "modules/kullen/res/hjalte-mellan.vyt"},
+  {path = "modules/kullen/res/ljud.bin"},
+  {path = "modules/kullen/res/ljud.qoa"},
 ]
 events = [
   {kind = "pointer_down", x = 238, y = 424, after_frames = 240},
@@ -16057,6 +16061,8 @@ resources = [
   {path = "modules/glantan/res/dimhjort-huvud.webp", w = 1024, h = 1024},
   {path = "modules/glantan/res/dimhjort-huvud-yta.webp", w = 512, h = 512},
   {path = "modules/glantan/res/dimhjort.vyt"},
+  {path = "modules/glantan/res/ljud.bin"},
+  {path = "modules/glantan/res/ljud.qoa"},
 ]
 events = [
   {kind = "key_down", code = 26, after_frames = 120},
@@ -16117,6 +16123,8 @@ resources = [
   {path = "modules/glantan/res/dimhjort-huvud.webp", w = 1024, h = 1024},
   {path = "modules/glantan/res/dimhjort-huvud-yta.webp", w = 512, h = 512},
   {path = "modules/glantan/res/dimhjort.vyt"},
+  {path = "modules/glantan/res/ljud.bin"},
+  {path = "modules/glantan/res/ljud.qoa"},
 ]
 
 # vinterbyn: Vinterbyn på sajten (modules/vinterbyn): snö, natt, norrsken och lysande fönster ur ett recept på en sida. Fallet går några
@@ -16179,6 +16187,8 @@ resources = [
   {path = "modules/vinterbyn/res/tak.webp", w = 1024, h = 1024},
   {path = "modules/vinterbyn/res/syn.bin"},
   {path = "modules/vinterbyn/res/vader.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/ljud.bin"},
+  {path = "modules/vinterbyn/res/ljud.qoa"},
 ]
 events = [
   {kind = "key_down", code = 26, after_frames = 330},
@@ -16241,6 +16251,8 @@ resources = [
   {path = "modules/vinterbyn/res/tak.webp", w = 1024, h = 1024},
   {path = "modules/vinterbyn/res/syn.bin"},
   {path = "modules/vinterbyn/res/vader.webp", w = 1024, h = 1024},
+  {path = "modules/vinterbyn/res/ljud.bin"},
+  {path = "modules/vinterbyn/res/ljud.qoa"},
 ]
 events = [
   {kind = "key_down", code = 80, after_frames = 320},

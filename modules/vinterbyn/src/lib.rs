@@ -10,9 +10,10 @@
 extern crate alloc;
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use alloc::{format, vec};
 
-use vy_place::Place;
+use vy_place::{Foot, Heard, Place};
 use vy_sdk::acts::{key, trigger, Act, Acts, Words};
 use vy_sdk::event::{button, lock, pad};
 use vy_sdk::fight::{self, Arms, Fighter};
@@ -28,7 +29,7 @@ use vy_sdk::sight::Sight;
 use vy_sdk::space::{look, V3};
 use vy_sdk::store::{Store, Ware};
 use vy_sdk::walk::{self, Gait, Walker};
-use vy_sdk::{key_down, pointer_lock};
+use vy_sdk::{key_down, now_ms, pointer_lock};
 
 /// The hero's files, in the manifest's order (SPEC-4.5.1), and where the
 /// place's begin: the smithy says the number when it writes them there.
@@ -41,6 +42,8 @@ const SWORD_IMAGE: ResourceId = ResourceId(6);
 const SWORD_MATTER: ResourceId = ResourceId(7);
 const SWORD: ResourceId = ResourceId(8);
 const PLACE: ResourceId = ResourceId(9);
+/// And those of what is heard there.
+const HEARD: ResourceId = ResourceId(49);
 
 static WARES: [Ware; 2] = [
     Ware::file("hero", HERO, HERO_IMAGE, ALL),
@@ -97,6 +100,7 @@ struct Page {
     acts: Acts<7>,
     store: Store,
     place: Place,
+    heard: Heard,
     hero: Option<Hero>,
     cam: Follow,
     eye: Eye,
@@ -221,6 +225,22 @@ impl Page {
         let figures = hero.figure.fuel() + hero.sword.fuel();
         self.place
             .frames(dt, (self.eye.at, [x, y + 1.15, z]), figures);
+    }
+
+    /// What is heard: the place, and his steps in it.
+    fn sounds(&mut self) -> Result<(), VyError> {
+        let Some(hero) = &self.hero else {
+            return Ok(());
+        };
+        let [x, z] = hero.body.at;
+        let at = [x, hero.body.y + self.place.height([x, z]), z];
+        let hard = (hero.moves.speed() / 6.0).min(1.0);
+        let down = hero.moves.fell().map(|_| Foot { at, hard });
+        let lands = hero.moves.landed().map(|hard| Foot { at, hard });
+        let feet: Vec<Foot> = down.into_iter().chain(lands).collect();
+        let way = [0, 1, 2].map(|k| self.eye.target[k] - self.eye.at[k]);
+        self.heard
+            .frame(now_ms(), (self.eye.at, way), &self.place, &feet)
     }
 
     /// A window higher than it is wide shows more up and down, or he would not
@@ -391,6 +411,7 @@ impl App for Page {
             acts: Acts::new(&ACTS),
             store: Store::new(&WARES),
             place: Place::new(PLACE),
+            heard: Heard::new(HEARD),
             hero: None,
             cam: Follow::new(0.0),
             eye: Eye {
@@ -422,6 +443,7 @@ impl App for Page {
         self.now += dt;
         self.steps(dt)?;
         self.looks(dt);
+        self.sounds()?;
         self.picture(f)?;
         let (w, h) = (self.window.width, self.window.height);
         f.sem.node(Role::Image, Rect::new(0.0, 0.0, w, h), ALT)?;
