@@ -18,17 +18,22 @@ fn at(x: i32, y: i32) -> P {
 }
 
 fn setup(game: u8) -> Setup {
+    let map = if game == mode::LAST {
+        "Staden"
+    } else {
+        "Kanalen"
+    };
     Setup {
         mode: game,
-        map: MAPS.iter().position(|m| m.name == "Kanalen").unwrap() as u8,
+        map: MAPS.iter().position(|m| m.name == map).unwrap() as u8,
         bots: 1,
         fill: false,
         takeover: false,
     }
 }
 
-/// A room on Kanalen of `game` with four people and no bots, the round
-/// on: the first person, one of its team and two of the other (where
+/// A room on Kanalen of `game` (on Staden for the last one standing) with
+/// four people and no bots, the round on: the first person, one of its team and two of the other (where
 /// everyone is on their own, the three others), each at full health and
 /// without a vest, the first with three mines.
 fn room(game: u8) -> (State, usize, usize, [usize; 2]) {
@@ -183,7 +188,7 @@ fn a_mine_bursts_under_one_of_the_other_team_once_it_is_armed() {
 #[test]
 fn where_everyone_is_on_their_own_a_mine_bursts_under_anyone_but_its_own() {
     let (mut s, me, _, foes) = room(mode::LAST);
-    // (Everyone on their own plays Staden: its main street.)
+    // (In Staden's main street.)
     assert_eq!(s.the_map().name, "Staden");
     s.place_on(me, at(-575, 10), 0, 16_384);
     let p = lay(&mut s, me, 1);
