@@ -314,7 +314,7 @@ impl Page {
             Err(VyError::DlFull) => {}
             other => other?,
         }
-        self.place.waters(f, self.now)
+        self.place.waters(f, &sight, self.now)
     }
 
     /// While it is made: how much of it is there.
