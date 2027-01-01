@@ -452,7 +452,7 @@ impl Place {
             laid += fuel + THING;
         }
         let own = (self.id(CLIFF), self.id(BED));
-        laid += self.built.meshes(f, sight, own)?;
+        laid += self.built.meshes(f, sight, own, self.light().bowl)?;
         self.laid.set(laid);
         Ok(())
     }
