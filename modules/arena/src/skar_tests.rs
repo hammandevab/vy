@@ -1,5 +1,5 @@
-//! Skärgården's dress held against the rules (Arena 36): what is drawn hides
-//! whom the rules hide, and nobody else. Looks are drawn from one place where
+//! Skärgården's dress and Fjället's held against the rules (Arena 36 and 37):
+//! what is drawn hides whom the rules hide, and nobody else. Looks are drawn from one place where
 //! someone may stand to another, as `rules/src/tests31.rs` does, and two
 //! answers compared: the rules' own (`shot::clear`), and whether the look goes
 //! through any triangle that the page draws.
@@ -51,13 +51,45 @@ pub fn hand_over() {
     mock::with(|h| h.files.extend(all.iter().cloned()));
 }
 
-fn bytes_of(name: &str) -> Vec<u8> {
-    let path = files()
-        .into_iter()
-        .skip(usize::from(crate::three::image::SKAR) - 1)
-        .find(|p| p.file_name().is_some_and(|n| n == name))
-        .unwrap();
-    std::fs::read(path).unwrap()
+/// The maps in their own dress: what each is called, the folder its own files
+/// lie in, and the layers of `bygg.bin` nobody sees through (`vy_place`'s
+/// `LAYERS`): the thickets, boards, timber, roofs, stone and what is plain; and
+/// on the mountain the panes of a cabin that hangs there, and the snow.
+struct Dress {
+    name: &'static str,
+    folder: &'static str,
+    solid: &'static [usize],
+}
+
+const SEA: Dress = Dress {
+    name: "Skärgården",
+    folder: "skar",
+    solid: &[0, 2, 3, 4, 5, 6],
+};
+const MOUNTAIN: Dress = Dress {
+    name: "Fjället",
+    folder: "fjall",
+    solid: &[0, 2, 3, 4, 5, 6, 7, 11],
+};
+
+impl Dress {
+    fn bytes_of(&self, name: &str) -> Vec<u8> {
+        // (What it has in common with the other lies there.)
+        let all = files();
+        let of = |folder: &str| {
+            all.iter().find(|p| {
+                p.file_name().is_some_and(|n| n == name)
+                    && p.parent().is_some_and(|p| p.ends_with(folder))
+            })
+        };
+        std::fs::read(of(self.folder).or_else(|| of("skar")).unwrap()).unwrap()
+    }
+
+    fn map(&self) -> &'static Map {
+        let k = (0..MAPS.len()).find(|&k| MAPS[k].name == self.name).unwrap();
+        assert!(skar::on(k));
+        &MAPS[k]
+    }
 }
 
 fn word(b: &[u8], at: usize) -> u32 {
@@ -107,7 +139,7 @@ struct Drawn {
 }
 
 const SIDE: f32 = 0.5;
-const ACROSS: usize = 200;
+const ACROSS: usize = 260;
 
 impl Drawn {
     fn new(all: Vec<[P3; 3]>) -> Self {
@@ -134,7 +166,7 @@ impl Drawn {
         let (mut last, mut first) = (usize::MAX, f32::MAX);
         for k in 0..=steps {
             let s = k as f32 / steps as f32;
-            let cell = |v: f32| ((v / SIDE) as i32 + ACROSS as i32 / 2).clamp(0, 199) as usize;
+            let cell = |v: f32| ((v / SIDE) as i32 + ACROSS as i32 / 2).clamp(0, ACROSS as i32 - 1) as usize;
             let c = cell(a[2] + s * d[2]) * ACROSS + cell(a[0] + s * d[0]);
             if c == last {
                 continue;
@@ -185,15 +217,11 @@ fn meets(a: P3, d: P3, t: &[P3; 3]) -> Option<f32> {
     (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && at > 0.0 && at < 1.0).then_some(at)
 }
 
-/// The layers of `bygg.bin` nobody sees through (`vy_place`'s `LAYERS`): the
-/// thickets, boards, timber, roofs, stone and what is plain.
-const SOLID: [usize; 6] = [0, 2, 3, 4, 5, 6];
-
 /// What is solid: the rock, the sea's bottom and what is built.
-fn solid() -> Vec<[P3; 3]> {
+fn solid(d: &Dress) -> Vec<[P3; 3]> {
     let mut out = Vec::new();
-    for (name, layers) in [("mark.bin", &[0, 1, 2, 3, 4][..]), ("bygg.bin", &SOLID[..])] {
-        let pack = Pack::new(bytes_of(name));
+    for (name, layers) in [("mark.bin", &[0, 1, 2, 3, 4][..]), ("bygg.bin", d.solid)] {
+        let pack = Pack::new(d.bytes_of(name));
         for (layer, b) in (0..pack.len()).filter_map(|k| pack.get(k)) {
             if layers.contains(&layer) {
                 packed(b, &mut out);
@@ -205,9 +233,9 @@ fn solid() -> Vec<[P3; 3]> {
 
 /// What grows out of it: the shoots that stand before the thickets, as wide as
 /// they are at most, and the pines.
-fn leafy() -> Vec<[P3; 3]> {
+fn leafy(d: &Dress) -> Vec<[P3; 3]> {
     let mut out = Vec::new();
-    let pack = Pack::new(bytes_of("bygg.bin"));
+    let pack = Pack::new(d.bytes_of("bygg.bin"));
     for (_, b) in (0..pack.len()).filter_map(|k| pack.get(k)) {
         if word(b, 0) != 0xFFFF_0002 {
             continue;
@@ -239,9 +267,9 @@ fn leafy() -> Vec<[P3; 3]> {
         }
     }
     // The trees where they stand (`Place::stands`).
-    let ground = bytes_of("plats.bin");
+    let ground = d.bytes_of("plats.bin");
     let place = trees(&ground);
-    let pack = Pack::new(bytes_of("trad.bin"));
+    let pack = Pack::new(d.bytes_of("trad.bin"));
     let forms: Vec<(usize, Vec<u8>)> = (0..pack.len())
         .filter_map(|k| pack.get(k))
         .map(|(sort, b)| {
@@ -286,29 +314,28 @@ fn ground_of(bytes: &[u8]) -> (vy_place::Ground, usize) {
     (g, at)
 }
 
-fn map() -> &'static Map {
-    let k = (0..MAPS.len()).find(|&k| skar::on(k)).unwrap();
-    &MAPS[k]
-}
-
 /// Where someone may stand, as `places` in the rules' `tests31` finds them.
-fn places(step: i32) -> Vec<V> {
-    let map = map();
+fn places(d: &Dress, step: i32) -> Vec<V> {
+    let map = d.map();
+    // On the mountain they stand on three levels, and in a tower; but nobody on
+    // the firs, on a roof, or on what the cable car hangs on.
+    let high = if d.name == SEA.name { 3 * M } else { 13 * M };
+    let bare = [look::FALU, look::ROOF, look::FIRS, look::STEEL, look::CABLE];
     let g = map.ground();
     let mut out = Vec::new();
     for i in 0..2 * map.hx / step {
         for j in 0..2 * map.hy / step {
             let p = (-map.hx + step / 2 + i * step, -map.hy + step / 2 + j * step);
             let mut tops: Vec<i32> = Vec::new();
-            for z in [0, M, 2 * M, 3 * M] {
+            for z in (0..=high / M).map(|m| m * M) {
                 let top = g.support(p, z);
                 let wall = map.solids.iter().any(|s| {
                     s.z1 == top
-                        && (s.look == look::FALU || s.look == look::ROOF)
+                        && (bare.contains(&s.look) || s.look == look::GONDOLA)
                         && (s.x0..s.x1).contains(&p.0)
                         && (s.y0..s.y1).contains(&p.1)
                 });
-                if top <= 3 * M && !wall && !tops.contains(&top) && g.fits(p, top, STAND) {
+                if top <= high && !wall && !tops.contains(&top) && g.fits(p, top, STAND) {
                     tops.push(top);
                 }
             }
@@ -328,8 +355,8 @@ fn seen(v: V) -> P3 {
 
 /// Looks from eye to eye and from eye to chest between places up to sixty
 /// metres apart, with `jump` more under the one who looks.
-fn looks(many: usize, jump: i64) -> Vec<(V, V)> {
-    let all = places(M / 2 + M / 8);
+fn looks(d: &Dress, many: usize, jump: i64) -> Vec<(V, V)> {
+    let all = places(d, M / 2 + M / 8);
     let mut seed = 20_270_101u64;
     let mut next = |n: usize| {
         seed = seed
@@ -359,8 +386,8 @@ fn looks(many: usize, jump: i64) -> Vec<(V, V)> {
 /// The looks whose two answers differ by more than an edge of `slack` metres:
 /// none moved so much to a side, up or down has the rules' answer become the
 /// drawn one.
-fn differ(drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P3, f32)>; 2] {
-    let g = map().ground();
+fn differ(d: &Dress, drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P3, f32)>; 2] {
+    let g = d.map().ground();
     let mut out = [Vec::new(), Vec::new()];
     for &(a, b) in looks {
         let free = shot::clear(&g, a, b);
@@ -396,19 +423,20 @@ fn differ(drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P3, f32)>; 2
     out
 }
 
-fn show(what: &str, all: &[(P3, P3, f32)]) {
+fn show(of: &Dress, what: &str, all: &[(P3, P3, f32)]) {
     std::println!("{what}: {}", all.len());
     for (a, b, s) in all.iter().take(12) {
         let at = [0, 1, 2].map(|c| a[c] + s * (b[c] - a[c]));
-        let of = |p: &P3| (p[0], p[2], p[1]);
-        let (o, e): ((f32, f32, f32), (f32, f32, f32)) = (of(a), of(b));
+        let turned = |p: &P3| (p[0], p[2], p[1]);
+        let (o, e): ((f32, f32, f32), (f32, f32, f32)) = (turned(a), turned(b));
         let u = |v: f32| (f64::from(v) * f64::from(M)) as i64;
         let d = (
             u(e.0 - o.0) as i32,
             u(e.1 - o.1) as i32,
             u(e.2 - o.2) as i32,
         );
-        let first = map()
+        let first = of
+            .map()
             .solids
             .iter()
             .filter_map(|s| {
@@ -437,33 +465,51 @@ fn show(what: &str, all: &[(P3, P3, f32)]) {
 
 /// What is drawn solid hides whom the rules hide, and nobody they do not, but
 /// for twelve centimetres at an edge.
-#[test]
-fn what_is_drawn_hides_whom_the_rules_hide() {
-    let drawn = Drawn::new(solid());
+fn hides_whom_the_rules_hide(d: &Dress) {
+    let drawn = Drawn::new(solid(d));
     for jump in [0, i64::from(M)] {
-        let all = looks(60_000, jump);
-        let g = map().ground();
+        let all = looks(d, 60_000, jump);
+        let g = d.map().ground();
         let free = all.iter().filter(|l| shot::clear(&g, l.0, l.1)).count();
-        let [open, shut] = differ(&drawn, &all, 0.12);
+        let [open, shut] = differ(d, &drawn, &all, 0.12);
         std::println!("{} looks, {free} free", all.len());
-        show("drawn open where the rules are shut", &open);
-        show("drawn shut where the rules are open", &shut);
+        show(d, "drawn open where the rules are shut", &open);
+        show(d, "drawn shut where the rules are open", &shut);
         assert!(free > 2_000);
         assert!(open.is_empty() && shut.is_empty());
     }
 }
 
+#[test]
+fn what_is_drawn_hides_whom_the_rules_hide() {
+    hides_whom_the_rules_hide(&SEA);
+}
+
+#[test]
+fn what_is_drawn_hides_whom_the_rules_hide_on_the_mountain() {
+    hides_whom_the_rules_hide(&MOUNTAIN);
+}
+
 /// And what grows, the shoots and the pines, hides nobody the rules show: none
 /// of it stands out more than two decimetres from a thicket, or lower than a
 /// head in a jump.
-#[test]
-fn what_grows_hides_nobody() {
-    let drawn = Drawn::new(leafy());
+fn grows_and_hides_nobody(d: &Dress) {
+    let drawn = Drawn::new(leafy(d));
     for jump in [0, i64::from(M)] {
-        let [_, shut] = differ(&drawn, &looks(60_000, jump), 0.2);
-        show("leaves before someone the rules show", &shut);
+        let [_, shut] = differ(d, &drawn, &looks(d, 60_000, jump), 0.2);
+        show(d, "leaves before someone the rules show", &shut);
         assert!(shut.is_empty());
     }
+}
+
+#[test]
+fn what_grows_hides_nobody() {
+    grows_and_hides_nobody(&SEA);
+}
+
+#[test]
+fn what_grows_hides_nobody_on_the_mountain() {
+    grows_and_hides_nobody(&MOUNTAIN);
 }
 
 /// What grows on the rock reaches no higher than a shin: nobody lies hidden in
@@ -471,13 +517,13 @@ fn what_grows_hides_nobody() {
 #[test]
 fn what_grows_on_the_ground_is_low() {
     const SORTS: usize = 11;
-    let pack = Pack::new(bytes_of("orter.bin"));
+    let pack = Pack::new(SEA.bytes_of("orter.bin"));
     let forms = pack.len() / SORTS;
     let high: Vec<f32> = (0..pack.len())
         .filter_map(|k| pack.get(k))
         .map(|(_, b)| number(b, 12) + number(b, 24))
         .collect();
-    let b = bytes_of("vaxter.bin");
+    let b = SEA.bytes_of("vaxter.bin");
     let across = word(&b, 0) as usize;
     let mut most = 0.0f32;
     for p in b[4 + 2 * across * across..].chunks_exact(11) {

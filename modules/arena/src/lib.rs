@@ -976,7 +976,7 @@ impl Page {
     /// gulls, never so many voices that the game's own have no room, and less
     /// with ringing ears.
     fn play_airs(&mut self, yaw: f32, now: i64) {
-        let here = self.client.live && skar::on(usize::from(self.client.world.map));
+        let here = self.client.live && skar::at_sea(usize::from(self.client.world.map));
         if !here || self.voices.len() > VOICES / 2 {
             return;
         }
@@ -3472,7 +3472,7 @@ impl App for Page {
                 self.three.build(map, !playing)?;
             } else if self.three.hands.loads(skar::taken(map, drawn))? {
                 // (The hands and what is made for them, a little a frame.)
-            } else if dressed && self.airs.work() {
+            } else if dressed && skar::at_sea(map) && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
             } else if dressed && self.three.hold {
                 // (A take handed over is dear: not while several are in
@@ -3549,7 +3549,7 @@ impl App for Page {
         self.frames[self.n_frames % self.frames.len()] = now;
         self.n_frames += 1;
         let eye = self.eye(now);
-        self.three.skar.frames(0.001 * dt, eye.at, drawn);
+        self.three.skar.frames(map, 0.001 * dt, eye.at, drawn);
         vy_sdk::span!("sound");
         self.play_music(now);
         self.play_cues(&eye, now);

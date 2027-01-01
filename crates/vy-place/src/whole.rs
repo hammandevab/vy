@@ -92,8 +92,11 @@ const BODIES: [usize; 3] = [0, 3, 4];
 const WATERS: usize = 5;
 
 /// The trees' pictures in the order of `trad.bin`: five trees, and then
-/// brushwood, a trunk that lies, a stump, driftwood and a pine bent by the wind.
-const WOODS: [u16; 10] = [OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH, PINE];
+/// brushwood, a trunk that lies, a stump, driftwood, a pine bent by the wind and
+/// the top of a fir.
+const WOODS: [u16; 11] = [
+    OAK, BIRCH, ROWAN, PINE, FIR, BIRCH, PINE, OAK, BIRCH, PINE, FIR,
+];
 /// How far a tree has its first form, and from how far off its plain one.
 const COARSE: (f32, f32) = (14.0, 23.0);
 /// The stones' pictures in the order of `sten.bin`.
@@ -136,6 +139,7 @@ struct Thing {
 #[derive(Default)]
 pub struct Place {
     first: u16,
+    files: &'static [u16],
     ground: Ground,
     sky: Sky,
     step: usize,
@@ -193,8 +197,23 @@ impl Place {
         }
     }
 
+    /// One whose files do not lie in a row: the number of each, in the order the
+    /// smithy has them. So two places of one page share the pictures they have
+    /// in common.
+    pub fn listed(files: &'static [u16]) -> Self {
+        Place {
+            files,
+            ..Self::default()
+        }
+    }
+
     fn id(&self, k: u16) -> ResourceId {
-        ResourceId(self.first + k)
+        ResourceId(
+            self.files
+                .get(usize::from(k))
+                .copied()
+                .unwrap_or(self.first + k),
+        )
     }
 
     /// Some more of it, as much as a frame has room for; true when all of it
@@ -308,7 +327,7 @@ impl Place {
         // How far on from its own files those of what is built begin, or 0.
         let built = number(&bytes, 4 * 9) as u16;
         if built > 0 {
-            self.built = Built::new(self.first + built);
+            self.built = Built::new(self.first + built, self.files.get(usize::from(built)..));
         }
         let b = bytes.get(self.ground.bytes()..).unwrap_or_default();
         let many = word(b, 0) as usize;

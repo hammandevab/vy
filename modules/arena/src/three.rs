@@ -79,6 +79,9 @@ pub mod image {
     /// The first of the files of the hands and the weapons in them
     /// (`crate::hands`), after Skärgården's.
     pub const HANDS: u16 = SKAR + vy_place::FILES + vy_place::BUILT_FILES + 2;
+    /// The first of those that are Fjället's alone (Arena 37), after all the
+    /// others.
+    pub const FJALL: u16 = HANDS + 14;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -1571,7 +1574,7 @@ impl Three {
         };
         if let Job::Floor(k) = job {
             if crate::skar::on(k) {
-                if self.skar.builds()? {
+                if self.skar.builds(k)? {
                     *self.slot(job) = Up::Empty;
                     self.built += 1;
                 }

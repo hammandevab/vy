@@ -235,8 +235,10 @@ pub(super) fn about(sight: &Sight, mid: V3, r: f32) -> bool {
 /// All of it.
 #[derive(Default)]
 pub(super) struct Built {
-    /// Its first file in the package, or 0 when the place has none.
+    /// Its first file in the package, or 0 when the place has none; and the
+    /// number of each where they do not lie in a row.
     first: u16,
+    files: &'static [u16],
     open: Option<(Pack, usize)>,
     opening: Opening,
     coats: Vec<(usize, Form, Ball)>,
@@ -247,10 +249,11 @@ pub(super) struct Built {
 }
 
 impl Built {
-    /// The one whose files begin at `first`.
-    pub fn new(first: u16) -> Self {
+    /// The one whose files begin at `first`, or are these.
+    pub fn new(first: u16, files: Option<&'static [u16]>) -> Self {
         Built {
             first,
+            files: files.unwrap_or_default(),
             ..Self::default()
         }
     }
@@ -261,7 +264,12 @@ impl Built {
     }
 
     fn id(&self, k: u16) -> ResourceId {
-        ResourceId(self.first + k)
+        ResourceId(
+            self.files
+                .get(usize::from(k))
+                .copied()
+                .unwrap_or(self.first + k),
+        )
     }
 
     /// Whether the place has none of it.
