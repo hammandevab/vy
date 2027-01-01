@@ -104,6 +104,11 @@ impl Thrift {
         self.begun = true;
     }
 
+    /// What has been spent on it this frame, or in the last one.
+    pub fn spent(&self) -> f32 {
+        self.green - self.left
+    }
+
     /// How much less there is for what is green than it would have: 0 is as
     /// fine as it can be, 1 as plain.
     pub fn ease(&self) -> f32 {

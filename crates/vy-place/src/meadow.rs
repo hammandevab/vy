@@ -277,6 +277,9 @@ impl Meadow {
         (dt, fuel, best): (f32, f32, f32),
     ) -> Result<(), VyError> {
         vy_sdk::span!("meadow chosen");
+        if self.plants.is_empty() {
+            return Ok(());
+        }
         let mut seen = self.seen.borrow_mut();
         seen.clear();
         for (k, mid) in self.middles.iter().enumerate() {

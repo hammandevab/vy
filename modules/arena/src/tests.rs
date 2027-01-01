@@ -5383,9 +5383,7 @@ fn alone_in_town(w: f32, h: f32) -> Table {
 /// client refuses nothing of it.
 #[test]
 fn the_archipelago_is_played_in_its_own_dress() {
-    let map = (0..arena_rules::maps::MAPS.len())
-        .find(|&k| crate::skar::on(k))
-        .unwrap() as u8;
+    let map = crate::skar::behind();
     let mut t = Table::new();
     t.frames(70);
     t.page.menu.show_setup(Setup {

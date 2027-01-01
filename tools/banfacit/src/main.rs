@@ -19,6 +19,18 @@ fn name(l: u8) -> String {
         (look::FALU, "panel"),
         (look::ROOF, "tak"),
         (look::PLASTER, "knut"),
+        // What Fjället is made of besides.
+        (look::ROCK, "berg"),
+        (look::SNOW, "snö"),
+        (look::ICE, "is"),
+        (look::FIRS, "granar"),
+        (look::FLOOR, "golv"),
+        (look::SANDSTONE, "sandsten"),
+        (look::STEEL, "stål"),
+        (look::CABLE, "vajer"),
+        (look::GONDOLA, "korg"),
+        (look::CONTAINER_RED, "röd"),
+        (look::METAL, "metall"),
     ];
     if let Some(way) = look::ramp(l) {
         return format!("slant{way}");

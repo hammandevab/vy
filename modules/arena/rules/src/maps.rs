@@ -1887,7 +1887,7 @@ pub fn next_for(game: u8, k: u8) -> u8 {
 /// new dress, where the game has one, and else the next after `k`.
 pub fn opens_on(game: u8, k: u8) -> u8 {
     for_game(game)
-        .find(|&j| MAPS[usize::from(j)].theme == SEA_THEME)
+        .find(|&j| [SEA_THEME, SNOW_THEME].contains(&MAPS[usize::from(j)].theme))
         .unwrap_or_else(|| next_for(game, k))
 }
 

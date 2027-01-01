@@ -35,10 +35,16 @@ def worn(x, ends):
 worn("kustjagare", ("-halsduk", "-hjalm", "-huvud", "-rygg", "-vast"))
 worn("skogskarl", ("-halsduk", "-hjalm", "-huvud", "-rygg", "-vast", "-skort", "-topp"))
 FILES += [(f"modules/arena/res/hand/{x}-mellan.vyt", "application/octet-stream", 0, 0) for x in ("pistol", "karbin", "kniv")]
-# What the factions have on (`lag/dress.py` there), last: of these the page needs at most two, and not to begin (SPEC-M.4.1).
+# What the factions have on (`lag/dress.py` there): of these the page needs at most two, and not to begin (SPEC-M.4.1).
 LATER = len(FILES) + 1
 for x in ("infiltratorer", "barbarer", "magiker", "kemister", "cyborger"):
     worn(x, ("-hjalm",))
+# What Fjället has of its own (`recept/fjallet.toml`, `MOUNTAIN` in `modules/arena/src/skar.rs`), last of all, and not to begin either: the rest it shares with Skärgården.
+FJALL = {"plats.bin": 0, "mark.bin": 0, "trad.bin": 0, "vaxter.bin": 0, "himmel.bin": 0, "sno.webp": 1024, "is-hel.webp": 1024, "is-yta.webp": 8, "gran-sno.webp": 1024,
+         **{f"himmel-{k}.webp": 1024 for k in range(6)}, "himmel-topp.webp": 512, "himmel-berg.webp": 1024, **{f"himmel-moln-{k}.webp": 1024 for k in range(3)},
+         "bygg.bin": 0, "granbryn.webp": 1024, "granskott.webp": 1024, "syn.bin": 0, "vader.webp": 1024, "berg-fjall.webp": 1024}
+for x, w in FJALL.items():
+    FILES.append((f"modules/arena/res/fjall/{x}", "image/webp" if w else "application/octet-stream", w, w))
 res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
 lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 
@@ -312,7 +318,7 @@ cases = [
          events=IN),
     case("arena-1280x800@1-fjalletskidor", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren står på ett par skidor på pisten i dalen, stavarna i händerna nederst, blicken norrut uppför pisten", 1280, 800, 169, 3, 8000, how=["map:6", "at:210,-260,0", "ride"],
          events=IN),
-    case("arena-1280x800@1-fjalletskidakare", "sist kvar på Fjället (frö 3, 20 s, crowd, riders, Arena 30): de andra tätt runt spelaren står på var sina skidor, lite framåtlutade med stavarna i händerna och spetsarna i snön", 1280, 800, 140, 3, 20000, how=["map:6", "crowd", "riders", "at:180,-300,0"],
+    case("arena-1280x800@1-fjalletskidakare", "sist kvar på Fjället (frö 3, 20 s, crowd, riders, Arena 30): de andra tätt runt spelaren står på var sina skidor, lite framåtlutade med stavarna i händerna och spetsarna i snön", 1280, 800, 200, 3, 20000, how=["map:6", "crowd", "riders", "at:180,-300,0"],
          events=IN),
     case("arena-1280x800@1-fjalletuthyrning", "sist kvar på Fjället (frö 3, 8 s, Arena 30): spelaren på platån vid skiduthyrningen, blicken västerut mot två par skidor som ligger i snön framför boden med stavarna över sig", 1280, 800, 169, 3, 8000, how=["map:6", "at:-30,130,49152,35"],
          events=IN),

@@ -58,6 +58,8 @@ pub(super) struct Weather {
     /// Boxes with a roof over them, `x0, z0, x1, z1, y`: no snow falls there.
     roofs: Vec<[f32; 5]>,
     chimneys: Vec<V3>,
+    /// How much light goes on in the snow on the ground; 0 where none lies.
+    pub snow: f32,
 }
 
 /// A number 0 to 1 that follows from `n` and looks like chance.
@@ -70,7 +72,7 @@ fn chance(n: u32) -> f32 {
 
 impl Weather {
     /// What is said of it from `at` in `bytes` on: two numbers, how many roofs
-    /// and how many chimneys, and those.
+    /// and how many chimneys, those, and how light the snow is.
     pub fn read(bytes: &[u8], at: usize) -> Self {
         let n = |k: usize| number(bytes, at + 4 * k);
         let (roofs, chimneys) = (
@@ -87,6 +89,7 @@ impl Weather {
             chimneys: (0..chimneys)
                 .map(|k| core::array::from_fn(|i| n(from + 3 * k + i)))
                 .collect(),
+            snow: n(from + 3 * chimneys).clamp(0.0, 1.0),
         }
     }
 
@@ -311,7 +314,9 @@ mod tests {
         for v in [0.5f32, 1.0, 1.0, 2.0] {
             b.extend_from_slice(&v.to_le_bytes());
         }
-        for v in [-2.0f32, -2.0, 2.0, 2.0, 3.0, 1.0, 4.0, 1.0, -9.0, 5.0, 0.0] {
+        for v in [
+            -2.0f32, -2.0, 2.0, 2.0, 3.0, 1.0, 4.0, 1.0, -9.0, 5.0, 0.0, 0.8,
+        ] {
             b.extend_from_slice(&v.to_le_bytes());
         }
         b
@@ -326,9 +331,11 @@ mod tests {
         assert_eq!(w.ceiling([2.5, 1.0, 0.0]), None);
         assert!(!w.covered([0.0, 3.5, 0.0]) && !w.covered([2.5, 1.0, 0.0]));
         assert_eq!(w.chimneys, [[1.0, 4.0, 1.0], [-9.0, 5.0, 0.0]]);
+        assert_eq!(w.snow, 0.8);
         // A file from before there was any weather has none.
         let none = Weather::read(&[], 0);
         assert!(none.falls == 0.0 && none.roofs.is_empty() && none.chimneys.is_empty());
+        assert_eq!(none.snow, 0.0);
     }
 
     #[test]
