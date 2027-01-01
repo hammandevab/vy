@@ -2469,8 +2469,9 @@ fn review_0052_easy_bots_carry_no_grenades_however_long_the_match() {
     }
 }
 
-/// A room that comes to the flag's game from a map it is not played on opens
-/// on the archipelago, and goes round all of them after that.
+/// A room that comes to the flag's game opens on the archipelago, and one that
+/// comes to the last one standing on the mountain; then they go round all the
+/// maps of the game.
 #[test]
 fn the_games_open_on_the_maps_in_the_new_dress() {
     use crate::maps::{next_for, opens_on, MAPS, SEA_THEME, SNOW_THEME};
