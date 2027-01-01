@@ -9,7 +9,8 @@
 //! made of it. Nothing here is of the rules.
 
 use crate::math::{
-    add, at, cos, cross, dot, joint, len, mul, scale, sin, sub, turn_x, turned, unit, M34, V3,
+    add, at, cos, cross, dot, joint, len, mul, scale, sin, sized, sub, turn_x, turned, unit, M34,
+    V3,
 };
 use crate::rig::{self, Hold, Stance};
 use crate::three::image;
@@ -457,27 +458,35 @@ fn holds(pose: &rig::Pose, s: &Stance, weapon: u8, side: f32) -> Option<On> {
             cupped,
         })
     };
-    if !pose.armed {
+    // (One who rides holds no weapon, but the bar or the poles.)
+    let rides = matches!(s.hold, Hold::Bike | Hold::Skis) && s.out < 0.0;
+    if !pose.armed && !rides {
         return None;
     }
     let w = &pose.weapon;
     let chest = &pose.parts[1].1;
     let fore = &pose.parts[if side < 0.0 { 10 } else { 13 }].1;
-    let end = at(fore, [0.0, -rig::FORE, 0.0]);
     match (s.hold, side > 0.0) {
-        // Round a bike's bar, and a pole.
+        // Round a bike's bar, and a pole, where the rig has them.
         (Hold::Bike, _) => Some(On {
-            point: add(end, turned(chest, [0.0, -0.02, 0.05])),
-            ahead: turned(chest, [0.0, -0.35, 1.0]),
-            thumb: turned(chest, [-side, 0.0, 0.0]),
+            point: [
+                side * rig::bike::GRIP[0],
+                rig::bike::GRIP[1],
+                rig::bike::GRIP[2],
+            ],
+            ahead: [0.0, -0.35, 1.0],
+            thumb: [-side, 0.0, 0.0],
             cupped: false,
         }),
-        (Hold::Skis, _) => Some(On {
-            point: add(end, turned(chest, [0.0, 0.0, 0.05])),
-            ahead: turned(chest, [-0.2 * side, -0.2, 1.0]),
-            thumb: [0.0, 1.0, 0.0],
-            cupped: false,
-        }),
+        (Hold::Skis, _) => {
+            let grip = rig::ski_hand(s.stride, side, s.speed);
+            Some(On {
+                point: grip,
+                ahead: [-0.2 * side, -0.2, 1.0],
+                thumb: sub(grip, rig::pole_tip(s.stride, side, s.speed)),
+                cupped: false,
+            })
+        }
         (Hold::Blade, true) => {
             // The thumb towards the blade, the arm as it comes.
             let way = turned(fore, [0.0, -1.0, 0.0]);
@@ -770,7 +779,10 @@ impl Teams {
             let team = s.who.team.min(1);
             put(SCARVES[team], &s.neck, scarf(s.who.faction));
             if s.who.helmet {
-                put(HELMETS[team], &s.head, [worn(&s.who); 3]);
+                // (The red's goes on over the cap.)
+                let wide = if team == 0 { 1.0 } else { 1.08 };
+                let head = mul(&s.head, &sized([wide; 3]));
+                put(HELMETS[team], &head, [worn(&s.who); 3]);
             }
             if let Some((k, at)) = &s.weapon {
                 put(ARMS[*k].1, at, [1.0; 3]);
