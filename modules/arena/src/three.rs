@@ -1246,7 +1246,8 @@ impl Three {
         }
         self.hands.bends(f)?;
         // (As many triangles as they cost: eight a triangle.)
-        DRAWN.fetch_add((self.hands.fuel() / 8.0) as u64, Relaxed);
+        let fuel = (self.hands.fuel() / 8.0) as u64;
+        tally(|t| t.drawn.fetch_add(fuel, Relaxed));
         if let Some((scene, v, _)) = dress {
             self.skar.grows(f, scene, &v.eye, v.now)?;
         }
@@ -4754,10 +4755,12 @@ fn within(m: &Mesh) -> Mesh {
 /// fire of an explosion, the sun) never costs the frame; and its
 /// triangles are counted ([`drawn`]).
 fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
-    if let Some(n) = TRIANGLES.get(id.get() as usize) {
-        DRAWN.fetch_add(u64::from(n.load(Relaxed)), Relaxed);
-    }
-    MESHES.fetch_add(1, Relaxed);
+    tally(|t| {
+        if let Some(n) = t.triangles.get(id.get() as usize) {
+            t.drawn.fetch_add(u64::from(n.load(Relaxed)), Relaxed);
+        }
+        t.meshes.fetch_add(1, Relaxed);
+    });
     f.mesh(id, &within(m))
 }
 
@@ -4765,24 +4768,54 @@ fn put(f: &mut Frame, id: ModelId, m: &Mesh) -> Result<(), VyError> {
 /// those of the meshes put since [`drawn`] was last asked: the client
 /// charges a frame for each (SPEC-9.3.4), and with the rest of a frame's
 /// work they say how much room it leaves.
-static TRIANGLES: [AtomicU32; 8192] = [const { AtomicU32::new(0) }; 8192];
-static DRAWN: AtomicU64 = AtomicU64::new(0);
-static MESHES: AtomicU64 = AtomicU64::new(0);
+struct Tally {
+    triangles: [AtomicU32; 8192],
+    drawn: AtomicU64,
+    meshes: AtomicU64,
+}
+
+/// The page has one. The tests run many pages at once, a page a thread, and
+/// what one draws is nothing to the others.
+#[cfg(not(test))]
+static TALLY: Tally = Tally::new();
+#[cfg(test)]
+std::thread_local! {
+    static TALLY: Tally = const { Tally::new() };
+}
+
+impl Tally {
+    const fn new() -> Self {
+        Self {
+            triangles: [const { AtomicU32::new(0) }; 8192],
+            drawn: AtomicU64::new(0),
+            meshes: AtomicU64::new(0),
+        }
+    }
+}
+
+fn tally<R>(f: impl FnOnce(&Tally) -> R) -> R {
+    #[cfg(not(test))]
+    return f(&TALLY);
+    #[cfg(test)]
+    TALLY.with(f)
+}
 
 /// Upload a model of `m3` bytes, and keep its triangles.
 fn up(bytes: &[u8]) -> Result<Up, VyError> {
     let id = m3::upload(bytes)?;
     let tris = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) / 3;
-    if let Some(n) = TRIANGLES.get(id.get() as usize) {
-        n.store(tris, Relaxed);
-    }
+    tally(|t| {
+        if let Some(n) = t.triangles.get(id.get() as usize) {
+            n.store(tris, Relaxed);
+        }
+    });
     Ok(Up::Is(id))
 }
 
 /// The meshes put since this was last asked and their triangles: those of
 /// the frame before, asked at the start of a frame.
 pub fn drawn() -> (u64, u64) {
-    (MESHES.swap(0, Relaxed), DRAWN.swap(0, Relaxed))
+    tally(|t| (t.meshes.swap(0, Relaxed), t.drawn.swap(0, Relaxed)))
 }
 
 /// How the knife in the player's hand is moved by its latest swing, if
