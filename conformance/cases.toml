@@ -5279,7 +5279,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-infiltratorer"       # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna i sina egna kläder: svart och tätt åtsittande, mörkerglasögon och huva
+name = "arena-800x600@1-klader-infiltratorer"       # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Infiltratörerna, med mörkgrön halsduk (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -5403,7 +5403,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-barbarer"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna i sina egna kläder: bar överkropp med päls, läder och horn
+name = "arena-800x600@1-klader-barbarer"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Barbarerna, med halsduk i ockra (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -5527,7 +5527,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-magiker"             # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna i sina egna kläder: kåpor med runor, luva och diadem
+name = "arena-800x600@1-klader-magiker"             # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Magikerna, med lila halsduk (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -5651,7 +5651,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-kemister"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna i sina egna kläder: skyddsdräkter, gasmask och tankar på ryggen
+name = "arena-800x600@1-klader-kemister"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Kemisterna, med gul halsduk (Arena 37)
 module = "arena"
 width = 800
 height = 600
@@ -5775,7 +5775,7 @@ events = [
 ]
 
 [[case]]
-name = "arena-800x600@1-klader-cyborger"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna i sina egna kläder: plåtar, armar av metall och ett lysande öga
+name = "arena-800x600@1-klader-cyborger"            # Kanalen i köptiden (frö 3, 2,5 s, Arena 24): spelaren nära laget, vänd mot det; laget är Cyborgerna, med vit halsduk (Arena 37)
 module = "arena"
 width = 800
 height = 600
