@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Writes the solids of one of Arena's maps as JSON, in metres, for the recipe that dresses it (smide/ny_plats.py in vy2)"
+description = "Writes the solids of one of Arena's maps as JSON, in metres, for the recipe that dresses it (smide/ny_plats.py in the smithy)"
 
 [dependencies]
 arena-rules = { path = "../../modules/arena/rules" }

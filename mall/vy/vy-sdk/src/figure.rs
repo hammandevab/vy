@@ -133,6 +133,24 @@ impl<'a> Body<'a> {
         self.ids.take().into_iter().try_for_each(m3::drop_model)
     }
 
+    /// Draws it bent, for the nodes at `world` ([`Asset::world`]) placed by
+    /// `at`: for a page that poses it itself, or several shapes as one. `how`
+    /// may change the mesh of each part.
+    pub fn bends_at(
+        &self,
+        f: &mut Frame,
+        at: &M34,
+        world: &[M34],
+        how: impl Fn(usize, &mut Mesh),
+    ) -> Result<(), VyError> {
+        let ids = self.ids.borrow();
+        self.asset.bends(f, &ids, at, world, |k, part, m| {
+            let mut mesh = self.mesh(part, m, [1.0; 3]);
+            how(k, &mut mesh);
+            mesh
+        })
+    }
+
     /// The part's mesh at `m`, `tint` times its own colour.
     fn mesh(&self, part: &Part<'_>, m: M34, tint: V3) -> Mesh {
         let mut mesh = Mesh::new(m);

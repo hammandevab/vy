@@ -14,7 +14,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Block | `block` | `storage` 512 KB | 22 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 74 filer om 9,7 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 88 filer om 12,9 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 480 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
 | Gläntan | `glantan` | inga | 220 KB, 31 bilder och 9 filer om 9 MB, de flesta Kullens |
@@ -601,7 +601,7 @@ ingen fastnar i vattnet mellan klipporna (trådens version 29; `docs/notes/arena
 
 Från Arena 36 har Skärgården en egen dräkt, med samma regler: släta hällar med lavar och en mörk rand i vattenbrynet, täta snår
 av en och ung tall med martallar som reser sig ur dem, vatten med stenbotten, tång i vikarna, en röd stuga med tegeltak, ett båthus, en bod och
-bryggor på stenkistor, och svaga måsskrik. Allt kommer ur ett recept (`recept/skargarden.toml` i vy2) som läser banans klossar ur reglerna
+bryggor på stenkistor, och svaga måsskrik. Allt kommer ur ett recept (`recept/skargarden.toml` i smedjan) som läser banans klossar ur reglerna
 (`tools/banfacit`), och ritas av `crates/vy-place` genom `src/skar.rs`. `skar_tests` drar 120 000 blickar mellan platser där man kan stå, också
 i hopp, och kräver att bilden skymmer den som reglerna skymmer och ingen annan, utom en kant på tolv centimeter (`docs/notes/arena-36.md`).
 

@@ -1,5 +1,5 @@
 //! Skärgården in its own dress (Arena 36): the place that the recipe
-//! `recept/skargarden.toml` of the vy2 repository grows out of the rules' own
+//! `recept/skargarden.toml` of the project's smithy grows out of the rules' own
 //! solids ([`vy_place`]). The other maps are painted boxes; this one is rock,
 //! thicket, water and red boards, and what hides someone in the rules is what
 //! hides them here (`skar_tests`).

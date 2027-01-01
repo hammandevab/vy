@@ -3473,10 +3473,11 @@ impl App for Page {
             let bikes = self.client.race() && !self.three.bikes_ready();
             if !self.three.ready(map) || !self.three.nades_ready() || bikes {
                 self.three.build(map, !playing)?;
+            } else if self.three.teams.loads(skar::taken(map, drawn))? {
+                // (What is seen of the two teams' figures near, a little a
+                // frame.)
             } else if dressed && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
-            } else if self.three.teams.loads(skar::taken(map, drawn))? {
-                // (The two teams' figures, a little a frame.)
             } else if dressed && self.three.hold {
                 // (A take handed over is dear: not while several are in
                 // view.)
