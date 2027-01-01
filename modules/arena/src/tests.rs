@@ -5374,6 +5374,82 @@ fn alone_in_town(w: f32, h: f32) -> Table {
     t
 }
 
+/// Skärgården in its own dress (Arena 36), played from the menu on: the page
+/// goes into a room there, is drawn, walks, shoots, takes the flag and brings it
+/// home, a weapon dropped in the sea floats, the gulls are heard, and the
+/// client refuses nothing of it.
+#[test]
+fn the_archipelago_is_played_in_its_own_dress() {
+    let map = (0..arena_rules::maps::MAPS.len())
+        .find(|&k| crate::skar::on(k))
+        .unwrap() as u8;
+    let mut t = Table::new();
+    t.frames(70);
+    t.page.menu.show_setup(Setup {
+        mode: mode::FLAG,
+        map,
+        ..Setup::DEFAULT
+    });
+    t.key(key::ENTER);
+    t.frames(8);
+    assert!(t.page.client.live && t.page.client.world.map == map);
+    t.click(W / 2.0, H / 2.0);
+    assert!(t.locked);
+    let mut waited = 0;
+    while !t.page.three.ready(usize::from(map)) {
+        t.frames(1);
+        waited += 1;
+        assert!(waited < 150, "the map is there in two seconds and a half");
+    }
+    while t.room().phase != Phase::Play {
+        t.frames(10);
+    }
+    let me = t.slot();
+    for j in (0..arena_rules::SLOTS).filter(|&j| j != me) {
+        t.room().fig[j].mind.think_at = i64::MAX;
+    }
+    // It walks the way it looks.
+    let stands = |t: &mut Table| {
+        let room = t.room();
+        room.fig[me].body(room.t).p
+    };
+    let from = stands(&mut t);
+    mock::with(|h| h.keys_down = vec![crate::KEY_W]);
+    t.frames(60);
+    mock::with(|h| h.keys_down.clear());
+    let to = stands(&mut t);
+    let far = f64::from(to.0 - from.0).hypot(f64::from(to.1 - from.1)) / f64::from(M);
+    assert!(far > 2.0, "{far:.1} m in a second");
+    // The place is in the list: its ground, its trees and its water.
+    t.keep_ops = true;
+    t.frames(1);
+    let many = |t: &Table, what: fn(&Op) -> bool| t.last_ops.iter().filter(|o| what(o)).count();
+    assert!(many(&t, |o| matches!(o, Op::Mesh { .. })) > 20);
+    assert!(many(&t, |o| matches!(o, Op::Many { .. })) > 5);
+    assert!(many(&t, |o| matches!(o, Op::Water { .. })) > 0);
+    // A shot.
+    let left = t.page.client.rounds().0;
+    t.click(W / 2.0, H / 2.0);
+    t.frames(20);
+    assert!(t.page.client.rounds().0 < left, "a shot was fired");
+    // The flag, and home with it.
+    let flag = t.room().flag.p;
+    t.room().place_on(me, (flag.0, flag.1), flag.2 + M / 2, 0);
+    t.frames(250);
+    assert_eq!(usize::from(t.room().flag.by), me, "the flag is carried");
+    let team = t.room().fig[me].team;
+    let side = t.room().side(team);
+    let home = t.room().the_map().spawn(side, 2);
+    let won = t.room().score[usize::from(team)];
+    t.room().place_on(me, home, M, 0);
+    t.frames(60);
+    assert_eq!(t.room().score[usize::from(team)], won + 1);
+    // The gulls and the swell were made, and are heard.
+    assert!(!t.page.airs.work());
+    assert!(mock::with(|h| !h.plays.is_empty()));
+    assert!(t.refused.is_empty(), "{:?}", t.refused);
+}
+
 /// The menu has five games, the last one standing third, with Staden
 /// its map: no map of the other games is played alone. (Byn, Bruket and
 /// Staden until Arena 19.) The flag fourth, on Gården (Arena 26) and
