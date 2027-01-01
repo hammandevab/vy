@@ -719,6 +719,8 @@ impl World {
             (crate::ROWAN, 0.45),
             (crate::FIR, 0.4),
             (crate::PINE, 0.4),
+            // The hero's hair and beard: cards with strands.
+            (crate::HERO_IMAGE, 0.22),
         ] {
             f.cut(&Cut { image, edge })?;
         }
