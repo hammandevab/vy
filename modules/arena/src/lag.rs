@@ -1372,10 +1372,11 @@ pub(crate) mod tests {
                 named(outfit(f, n as u16), &format!("lag/{name}{end}"));
             }
         }
-        // What comes when the page has begun is theirs, and the last.
+        // What comes when the page has begun is theirs, and Fjället's after it.
         assert!(list.contains(&format!("\"later\": {}", outfit(0, 0).0)));
         let last = outfit(usize::from(faction::COUNT) - 1, 5);
-        assert_eq!(paths.len(), usize::from(last.0));
+        assert_eq!(crate::three::image::FJALL, last.0 + 1);
+        assert!(paths.len() > usize::from(last.0));
     }
 
     /// The goggles and the helmet that are put on a head leave its eyes free
