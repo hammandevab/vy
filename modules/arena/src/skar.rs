@@ -36,6 +36,16 @@ pub fn own((meshes, triangles): (u64, u64)) -> f32 {
     PAGE + MESH * meshes as f32 + TRIANGLE * triangles as f32
 }
 
+/// What the place itself costs to draw, at the most: for what is loaded while
+/// it is in view.
+const DRAWN: u32 = 2_000_000;
+
+/// About what a frame on map `k` takes that draws so much of the page's own:
+/// what is loaded beside it has the rest.
+pub fn taken(k: usize, drawn: (u64, u64)) -> u32 {
+    own(drawn) as u32 + if on(k) { DRAWN } else { 0 }
+}
+
 /// Whether map `k` has this dress.
 pub fn on(k: usize) -> bool {
     MAPS.get(k).is_some_and(|m| m.theme == SEA_THEME)

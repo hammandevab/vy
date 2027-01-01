@@ -3472,7 +3472,7 @@ impl App for Page {
                 self.three.build(map, !playing)?;
             } else if dressed && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
-            } else if self.three.hands.loads(crate::skar::own(drawn) as u32)? {
+            } else if self.three.hands.loads(skar::taken(map, drawn))? {
                 // (The hands and what is made for them, a little a frame.)
             } else if !self.bank.done() {
                 self.bank.work(if dressed {
