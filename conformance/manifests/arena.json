@@ -79,6 +79,7 @@
     {"path": "../../modules/arena/res/skar/virke.webp", "mime": "image/webp", "w": 1024, "h": 1024},
     {"path": "../../modules/arena/res/skar/tak.webp", "mime": "image/webp", "w": 1024, "h": 1024},
     {"path": "../../modules/arena/res/skar/syn.bin", "mime": "application/octet-stream"},
+    {"path": "../../modules/arena/res/skar/vader.webp", "mime": "image/webp", "w": 4, "h": 4},
     {"path": "../../modules/arena/res/skar/mas.qoa", "mime": "application/octet-stream"},
     {"path": "../../modules/arena/res/skar/vagor.qoa", "mime": "application/octet-stream"},
     {"path": "../../modules/arena/res/hand/hander.vyt", "mime": "application/octet-stream"},

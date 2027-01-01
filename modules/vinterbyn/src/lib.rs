@@ -20,7 +20,7 @@ use vy_sdk::figure::{Figure, Things};
 use vy_sdk::follow::{Eye, Follow, Held};
 use vy_sdk::hud::{self, Caps, Side};
 use vy_sdk::load::ALL;
-use vy_sdk::m3::{Grade, Matter, Scene, Shade};
+use vy_sdk::m3::{Grade, Light, Matter, Scene, Shade};
 use vy_sdk::math::{cos, sin, sqrt};
 use vy_sdk::moves::{Moves, Stands};
 use vy_sdk::prelude::*;
@@ -255,6 +255,19 @@ impl Page {
         self.place.meshes(f, &sight)?;
         hero.sword.meshes_at(f, &grip(&hero.figure))?;
         f.look(&self.place.light().look())?;
+        // The lantern at his hip: a little of its light falls on his cloak.
+        let p = hero.figure.point("lykta0_0", [0.0, -0.147, 0.0]);
+        let d = [self.eye.at[0] - p[0], self.eye.at[2] - p[2]];
+        let off = sqrt(d[0] * d[0] + d[1] * d[1]).max(0.1);
+        f.light(&Light {
+            at: [
+                p[0] + 0.45 * d[0] / off,
+                p[1] + 0.25,
+                p[2] + 0.45 * d[1] / off,
+            ],
+            color: [0.62, 0.36, 0.15],
+            reach: 3.2,
+        })?;
         self.place.lights(f, self.eye.at)?;
         f.shade(&Shade {
             ao_radius: 0.6,
