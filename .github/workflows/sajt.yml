@@ -1,0 +1,30 @@
+# Första sidans spel (sajt/flagships.json och bilderna bredvid): en rad i en lista och en bild
+# är ingen kod, och behöver inte hela sviten i ci.yml. Serverns egna prov läser listan så som
+# sajten gör: varje spel har namn, text, bild och adresser, och varje bild finns.
+name: sajt
+
+on:
+  push:
+    branches: [main]
+    paths: ['sajt/**']
+  pull_request:
+    paths: ['sajt/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  sajt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: sajt
+      - name: The site's games are whole
+        run: cargo test --locked -p vy-serve --lib flagship
