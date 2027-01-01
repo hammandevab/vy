@@ -30,17 +30,17 @@ syns (`smide/syn.py`, räknat snällt: det som skymmer räknas 35 centimeter sma
 
 | | Före | Nu |
 | --- | --- | --- |
-| En spelare, jämn gång | 2,1–2,5 miljoner | 2,4–3,6 |
-| Tio figurer inom elva meter, skott och hål | inte mätt | 5,3–5,9 |
+| En spelare, jämn gång | 2,1–2,5 miljoner | 2,4–3,5 |
+| Tio figurer inom elva meter, skott och hål | inte mätt | 5,0–6,2 |
 | Dyraste bilden medan banan byggs | 5,2 | 5,2 |
-| Dyraste bilden när vapnen byggs med tio i bild | inte mätt | 7,7 |
+| Dyraste bilden när vapnen byggs med tio i bild | inte mätt | 7,5 |
 | Bilder innan banan syns (`shared` och banan) | omkring 60 | omkring 110 |
 | Modul och filer | 7,36 + 10,06 MB | 7,42 + 9,69 MB |
 
-De tio figurerna kostar 3,3 miljoner av det: så många syns aldrig i Flaggan, som är en mot en, men nästa bana i samma dräkt kan ha dem.
+Figurerna kostar 3,3 miljoner av det: så många syns aldrig i Flaggan, som är en mot en, men nästa bana i samma dräkt kan ha dem.
 
 - De andra banornas bilder är packade om till förlustfri WebP, med samma punkter: 10,06 MB blev 4,18. Skärgårdens fyra gamla bilder är borta.
-- På banan byggs inget av de andra banornas modeller, ljuden avkodas en bit i taget i stället för två, och det dyra väntar medan flera figurer syns
+- På banan byggs inget av de andra banornas modeller, ljuden avkodas en bit i taget i stället för två, och ljud och det som är dyrt att bygga väntar medan flera figurer syns
   (`dressed` i `Page::frame`). Annars föll de i samma bild som banan, som då gick över taket.
 - Träd har en tredje form här, hela trädet som en modell om några hundra trianglar, från 9 till 24 meters håll.
 

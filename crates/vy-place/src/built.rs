@@ -41,7 +41,7 @@ enum Of {
 
 /// The layers of `bygg.bin`: the picture, how light, how it shines, and
 /// whether it throws a shadow.
-const LAYERS: [(Of, f32, f32, bool); 9] = [
+const LAYERS: [(Of, f32, f32, bool); 11] = [
     (Of::Built(THICKET), 1.15, 0.03, true),
     (Of::Built(SHOOTS), 1.15, 0.04, false),
     (Of::Built(BOARDS), 1.0, 0.06, true),
@@ -51,7 +51,13 @@ const LAYERS: [(Of, f32, f32, bool); 9] = [
     (Of::Plain, 1.0, 0.25, true),
     (Of::Plain, 1.0, 0.92, false),
     (Of::Bed, 1.0, 0.25, false),
+    (Of::Plain, 1.0, 0.0, false),
+    (Of::Plain, 1.0, 0.9, false),
 ];
+/// The daylight in a window that nobody sees out through: as light as the sky
+/// is. And the panes one does see through.
+const DAY: usize = 9;
+const PANES: usize = 10;
 /// The one that is glass: what lies under the water, for a client that does
 /// not see down through it.
 const SHALLOWS: usize = 8;
@@ -295,12 +301,13 @@ impl Built {
         }
     }
 
-    /// Among the meshes; what they cost.
+    /// Among the meshes, with the sky as bright as `day`; what they cost.
     pub fn meshes(
         &self,
         f: &mut Frame,
         sight: &Sight,
         (rock, bed): (ResourceId, ResourceId),
+        day: f32,
     ) -> Result<f32, VyError> {
         let mut laid = 0.0;
         let parts = self.seen.from(sight.eye());
@@ -310,12 +317,15 @@ impl Built {
             };
             let shade = || sight.sees_shadow(*mid, *r) || about(sight, *mid, *r);
             let seen = sight.sees(*mid, *r) || casts && shade();
-            if *layer == SHALLOWS || !seen || !among(parts, self.before + k) {
+            if matches!(*layer, SHALLOWS | PANES) || !seen || !among(parts, self.before + k) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
             mesh.image = self.image(of, rock, bed);
             (mesh.gloss, mesh.tint, mesh.casts) = (gloss, [tint; 3], casts);
+            if *layer == DAY {
+                (mesh.unlit, mesh.receives, mesh.tint) = (true, false, [0.45 * day; 3]);
+            }
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
         }
@@ -375,7 +385,13 @@ impl Built {
         let parts = self.seen.from(sight.eye());
         for (k, (layer, (id, _), (mid, r))) in self.coats.iter().enumerate() {
             let seen = sight.sees(*mid, *r) && among(parts, self.before + k);
-            if *layer != SHALLOWS || !seen {
+            if !matches!(*layer, SHALLOWS | PANES) || !seen {
+                continue;
+            }
+            if *layer == PANES {
+                let mut pane = Glass::new(place([0.0; 3], 0.0), 0.05);
+                (pane.gloss, pane.tint) = (0.9, [0.5; 3]);
+                f.glass(*id, &pane)?;
                 continue;
             }
             // The bottom as it is seen through a hand's depth of sea.
