@@ -3486,6 +3486,7 @@ impl App for Page {
         } else {
             music::MENU_PACE
         };
+        self.three.teams.are(three::factions(&self.client));
         // The hands and the teams' figures beside the map, from the first
         // frame on: what is built of the map in a frame is a small part of
         // what a frame has, and both are there when a round begins. What

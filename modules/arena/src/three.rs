@@ -3982,6 +3982,16 @@ fn shirt(c: &Client) -> [f32; 3] {
     crate::lag::SLEEVES[who(c, usize::from(c.you)).team]
 }
 
+/// What factions the blue and the red of the world are of, where there are
+/// teams.
+pub(crate) fn factions(c: &Client) -> [u8; 2] {
+    if c.world.setup.mode == mode::LAST {
+        [arena_rules::faction::NONE; 2]
+    } else {
+        [0, 1].map(|team| c.faction_of_team(team))
+    }
+}
+
 /// Who figure `i` of the world is (`crate::lag`): of its team, and where
 /// everyone is on their own the player is of the blue and the rest of the
 /// red.
@@ -3994,11 +4004,7 @@ pub(crate) fn who(c: &Client, i: usize) -> crate::lag::Who {
         } else {
             usize::from(team % 2)
         },
-        faction: if alone {
-            arena_rules::faction::NONE
-        } else {
-            c.faction_of_team(team)
-        },
+        faction: factions(c)[usize::from(team % 2)],
         place: i,
         helmet: c.world.fig[i.min(SLOTS - 1)].has(flag::HELMET),
         weapon: weapons::KNIFE,
