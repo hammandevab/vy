@@ -378,12 +378,7 @@ impl Sky {
     }
 
     /// What shines at night, at `now` seconds, behind the clouds.
-    fn shines(
-        &self,
-        f: &mut Frame,
-        night: Night,
-        now: f32,
-    ) -> Result<(), VyError> {
+    fn shines(&self, f: &mut Frame, night: Night, now: f32) -> Result<(), VyError> {
         let mut glass = Glass::new(place([0.0; 3], 0.0), 1.0);
         (glass.additive, glass.image) = (true, self.weather);
         for (k, id) in self.stars.iter().enumerate() {

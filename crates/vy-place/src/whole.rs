@@ -251,6 +251,13 @@ impl Place {
         self.ground.height(p)
     }
 
+    /// Whether an eye may be at `p` that looks at someone who stands at `who`:
+    /// over the ground, in no wall, and not over the ceiling of the house the
+    /// one it looks at is in.
+    pub fn open(&self, p: V3, who: V3) -> bool {
+        self.ground.open(p) && self.weather.ceiling(who).is_none_or(|y| p[1] < y - 0.25)
+    }
+
     /// The light it lies in, for the scene and the look.
     pub fn light(&self) -> &Light {
         self.sky.light()

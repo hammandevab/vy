@@ -41,6 +41,9 @@ const PACE: f32 = 5.0;
 /// have one.
 const NEAR: f32 = 7.0;
 const SQUARE: f32 = 0.42;
+/// How far over a house's ceiling its roof is said to be (`vader` in
+/// `smide/sno.py`).
+const ROOF: f32 = 0.5;
 /// As bright as a flake may be, and from what reach on a light is a lantern and
 /// not what comes out through a window.
 const LIT: f32 = 1.2;
@@ -85,6 +88,12 @@ impl Weather {
                 .map(|k| core::array::from_fn(|i| n(from + 3 * k + i)))
                 .collect(),
         }
+    }
+
+    /// How high the ceiling is over who stands at `p`, in a house.
+    pub fn ceiling(&self, p: V3) -> Option<f32> {
+        let over = |r: &&[f32; 5]| p[0] > r[0] && p[2] > r[1] && p[0] < r[2] && p[2] < r[3];
+        self.roofs.iter().find(over).map(|r| r[4] - ROOF)
     }
 
     fn covered(&self, p: V3) -> bool {
@@ -141,12 +150,12 @@ impl Weather {
             all.extend(lamps.iter().filter(far).map(|l| Spark {
                 at: l.at,
                 size: 2.1,
-                rgba: [255, 176, 96, (90.0 + 130.0 * self.falls) as u8],
+                rgba: [255, 204, 142, (90.0 + 130.0 * self.falls) as u8],
                 cell: SPOT,
                 turn: 0,
             }));
             if !all.is_empty() {
-                f.sparks(&look([0.16; 3], true), &all)?;
+                f.sparks(&look([0.07; 3], true), &all)?;
                 all.clear();
             }
             let near: Vec<&Lamp> = lamps
@@ -313,6 +322,8 @@ mod tests {
         let w = Weather::read(&file(), 0);
         assert_eq!((w.falls, w.glitters), (0.5, 1.0));
         assert!(w.covered([0.0, 1.0, 0.0]));
+        assert_eq!(w.ceiling([0.0, 1.0, 0.0]), Some(2.5));
+        assert_eq!(w.ceiling([2.5, 1.0, 0.0]), None);
         assert!(!w.covered([0.0, 3.5, 0.0]) && !w.covered([2.5, 1.0, 0.0]));
         assert_eq!(w.chimneys, [[1.0, 4.0, 1.0], [-9.0, 5.0, 0.0]]);
         // A file from before there was any weather has none.

@@ -214,10 +214,10 @@ impl Page {
         self.cam.turn([1.6 * dt * turns, 0.0]);
         let ([x, z], y) = (hero.body.at, hero.body.y);
         let y = y + self.place.height([x, z]);
-        let ground = self.place.ground();
+        let place = &self.place;
         self.eye = self
             .cam
-            .step(dt, &Held::man([x, y, z]), &|p| ground.open(p));
+            .step(dt, &Held::man([x, y, z]), &|p| place.open(p, [x, y, z]));
         let figures = hero.figure.fuel() + hero.sword.fuel();
         self.place
             .frames(dt, (self.eye.at, [x, y + 1.15, z]), figures);
