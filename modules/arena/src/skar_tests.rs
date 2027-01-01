@@ -26,7 +26,11 @@ fn files() -> Vec<PathBuf> {
     let text = std::fs::read_to_string(draft).unwrap();
     text.split("\"path\": \"")
         .skip(1)
-        .map(|s| repo().join("conformance/manifests").join(s.split('"').next().unwrap()))
+        .map(|s| {
+            repo()
+                .join("conformance/manifests")
+                .join(s.split('"').next().unwrap())
+        })
         .collect()
 }
 
@@ -218,7 +222,10 @@ fn leafy() -> Vec<[P3; 3]> {
             let high = f32::from(s[9]) / 200.0;
             // A card as wide as it is high, out of the wall as `Shoots` has it.
             let n = (out_[0] * out_[0] + out_[2] * out_[2]).sqrt().max(1e-3);
-            let (o, side) = ([out_[0] / n, 0.0, out_[2] / n], [out_[2] / n, 0.0, -out_[0] / n]);
+            let (o, side) = (
+                [out_[0] / n, 0.0, out_[2] / n],
+                [out_[2] / n, 0.0, -out_[0] / n],
+            );
             let at = |a: f32, u: f32| {
                 [0, 1, 2].map(|c| {
                     p[c] + 0.5 * high * a * side[c] + high * u * (0.36 * o[c] + [0.0, 0.9, 0.0][c])
@@ -302,7 +309,10 @@ fn places(step: i32) -> Vec<V> {
                     tops.push(top);
                 }
             }
-            out.extend(tops.iter().map(|&t| (i64::from(p.0), i64::from(p.1), i64::from(t))));
+            out.extend(
+                tops.iter()
+                    .map(|&t| (i64::from(p.0), i64::from(p.1), i64::from(t))),
+            );
         }
     }
     out
@@ -319,7 +329,9 @@ fn looks(many: usize, jump: i64) -> Vec<(V, V)> {
     let all = places(M / 2 + M / 8);
     let mut seed = 20_270_101u64;
     let mut next = |n: usize| {
-        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (seed >> 33) as usize % n
     };
     let mut out = Vec::new();
@@ -331,11 +343,12 @@ fn looks(many: usize, jump: i64) -> Vec<(V, V)> {
         if !(1..3_600).contains(&far) || far > 400 && next(4) > 0 {
             continue;
         }
-        let up = if next(2) == 0 { shot::EYE } else { i64::from(M) * 9 / 10 };
-        out.push((
-            (a.0, a.1, a.2 + shot::EYE + jump),
-            (b.0, b.1, b.2 + up),
-        ));
+        let up = if next(2) == 0 {
+            shot::EYE
+        } else {
+            i64::from(M) * 9 / 10
+        };
+        out.push(((a.0, a.1, a.2 + shot::EYE + jump), (b.0, b.1, b.2 + up)));
     }
     out
 }
@@ -361,7 +374,11 @@ fn differ(drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P3, f32)>; 2
         let to = |v: V, k: i32, by: f64| {
             let (s, c) = (f64::from(k) * core::f64::consts::TAU / 16.0).sin_cos();
             let side = [-d[1] / n * c * by, d[0] / n * c * by];
-            (v.0 + side[0] as i64, v.1 + side[1] as i64, v.2 + (s * by) as i64)
+            (
+                v.0 + side[0] as i64,
+                v.1 + side[1] as i64,
+                v.2 + (s * by) as i64,
+            )
         };
         let edge = (0..16).any(|k| {
             (0..25).any(|m| {
@@ -380,10 +397,14 @@ fn show(what: &str, all: &[(P3, P3, f32)]) {
     std::println!("{what}: {}", all.len());
     for (a, b, s) in all.iter().take(12) {
         let at = [0, 1, 2].map(|c| a[c] + s * (b[c] - a[c]));
-        let of = |p: &P3| (p[0], p[2], p[1]).into();
+        let of = |p: &P3| (p[0], p[2], p[1]);
         let (o, e): ((f32, f32, f32), (f32, f32, f32)) = (of(a), of(b));
         let u = |v: f32| (f64::from(v) * f64::from(M)) as i64;
-        let d = (u(e.0 - o.0) as i32, u(e.1 - o.1) as i32, u(e.2 - o.2) as i32);
+        let d = (
+            u(e.0 - o.0) as i32,
+            u(e.1 - o.1) as i32,
+            u(e.2 - o.2) as i32,
+        );
         let first = map()
             .solids
             .iter()
@@ -395,7 +416,14 @@ fn show(what: &str, all: &[(P3, P3, f32)]) {
                     let c = |v: i32| f64::from(v) / f64::from(M);
                     std::format!(
                         "look {} x {:.1}..{:.1} z {:.1}..{:.1} up {:.2}..{:.2}, {:.2} m of it",
-                        s.look, c(s.x0), c(s.x1), c(s.y0), c(s.y1), c(s.z0), c(s.z1), len(j) - len(i)
+                        s.look,
+                        c(s.x0),
+                        c(s.x1),
+                        c(s.y0),
+                        c(s.y1),
+                        c(s.z0),
+                        c(s.z1),
+                        len(j) - len(i)
                     )
                 })
             })

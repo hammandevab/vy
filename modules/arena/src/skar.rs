@@ -116,13 +116,7 @@ impl Skar {
 
     /// After the lists' settings: what things are made of, the trees and what
     /// grows, and the water.
-    pub fn grows(
-        &self,
-        f: &mut Frame,
-        scene: &Scene,
-        eye: &Eye,
-        now: i64,
-    ) -> Result<(), VyError> {
+    pub fn grows(&self, f: &mut Frame, scene: &Scene, eye: &Eye, now: i64) -> Result<(), VyError> {
         let sight = Self::sight(scene, eye);
         let now = now.rem_euclid(3_600_000) as f32 / 1000.0;
         self.place.matters(f, now, &[])?;
@@ -218,7 +212,10 @@ impl Airs {
         if now < self.next[1] {
             return;
         }
-        self.salt = self.salt.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.salt = self
+            .salt
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
         let chance = |k: u32| (self.salt >> (8 * k + 3) & 0xFF) as f32 / 255.0;
         self.next[1] = now + CALM + (12_000.0 * chance(0)) as i64;
         let Some(id) = self.cries[(self.salt >> 29) as usize % CRIES] else {

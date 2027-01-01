@@ -388,6 +388,31 @@ impl Built {
 mod tests {
     use super::*;
 
+    /// Two squares of two metres and ten parts: in the first somebody stands and
+    /// sees the first part and the last, in the other nobody was reckoned to.
+    #[test]
+    fn only_what_is_seen_from_a_square_is_listed_there() {
+        let mut b = b"SYN1".to_vec();
+        for v in [2.0f32, 1.0, 2.0] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [2u32, 1, 10, 1] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        b.extend_from_slice(&[0, 0, 255, 255, 60, 0, 0b0000_0001, 0b0000_0010]);
+        let seen = Seen::read(b.clone()).expect("a list");
+        let parts = seen.from([-1.0, 1.7, 0.0]);
+        let listed: Vec<usize> = (0..10).filter(|&k| among(parts, k)).collect();
+        assert_eq!(listed, [0, 9]);
+        // Over three metres up, in the other square and outside both: all.
+        for eye in [[-1.0, 3.2, 0.0], [1.0, 1.7, 0.0], [5.0, 1.7, 0.0]] {
+            assert!(seen.from(eye).is_none(), "{eye:?}");
+        }
+        assert!((0..10).all(|k| among(None, k)));
+        assert!(Seen::read(b[..b.len() - 1].to_vec()).is_none());
+        assert!(Seen::default().from([0.0; 3]).is_none());
+    }
+
     /// Two shoots: one on a wall that faces east, one on the water.
     #[test]
     fn a_shoot_stands_along_its_wall_and_reaches_little_out_of_it() {
