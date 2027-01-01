@@ -78,7 +78,7 @@ pub mod image {
     pub const SKAR: u16 = 34;
     /// The first of the files of the hands and the weapons in them
     /// (`crate::hands`), after Skärgården's.
-    pub const HANDS: u16 = SKAR + 39;
+    pub const HANDS: u16 = SKAR + vy_place::FILES + vy_place::BUILT_FILES + 2;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -2086,6 +2086,9 @@ impl Three {
         let sun = [sun[0] / len, sun[1] / len, sun[2] / len];
         if dressed {
             self.skar.meshes(f, &scene, eye)?;
+            for l in self.skar.lamps() {
+                self.shine(l.at, l.color, l.reach, eye.at);
+            }
         } else {
             // The sky around the eye, unlit, then the ground.
             let mut sky = Mesh::new(shift([eye.at[0], 0.0, eye.at[2]]));
@@ -2239,6 +2242,7 @@ impl Three {
         }
 
         // The other figures.
+        vy_sdk::span!("figures");
         for i in 0..SLOTS {
             let fig = &c.world.fig[i];
             if !fig.present || i == usize::from(c.you) {
@@ -2270,6 +2274,7 @@ impl Three {
             self.figure(f, c, i, v)?;
         }
 
+        vy_sdk::span!("shots and things");
         // What shots leave: marks, puffs of blood, lines of light. They
         // are small, but the client charges a mesh the box in the window
         // about each of its triangles (SPEC-9.3.3): a line of light that
@@ -2471,6 +2476,7 @@ impl Three {
         self.mines(f, c, v)?;
         self.fires(f, c, v)?;
 
+        vy_sdk::span!("hands");
         // The player's own weapon, last: in front of everything near;
         // and the shop's picture, in front of that.
         if c.alive() {
@@ -3985,7 +3991,7 @@ impl Three {
                     ];
                     let spin = mul(&turn_y(t * 40.0 + k as f32), &turn_x(t * 25.0));
                     let mut m = Mesh::new(mul(
-                        &place,
+                        place,
                         &mul(&shift(fly), &mul(&spin, &sized([0.009, 0.009, 0.022]))),
                     ));
                     m.tint = [0.86, 0.66, 0.3];
@@ -3997,7 +4003,7 @@ impl Three {
         }
         if v.now < c.flash_until && weapons::get(wid).magazine > 0 && !weapons::quiet(wid) {
             if let Some(fl) = self.flash.id() {
-                let at = mul(&place, &shift([0.0, 0.03, muzzle(wid)]));
+                let at = mul(place, &shift([0.0, 0.03, muzzle(wid)]));
                 let mut g = Glass::new(mul(&at, &models::flash_turn(c.flash_until)), 1.0);
                 g.tint = [3.6, 3.0, 2.0];
                 g.additive = true;
@@ -5361,6 +5367,8 @@ pub(crate) mod tests {
             // (A shape of a prop that a map has none of is no model of
             // its own: it counts as done.)
             .filter(|j| !matches!(*j, Job::Prop(k, s) if !props::uses(&MAPS[k], s)))
+            // (And a map in its own dress is its floor alone.)
+            .filter(|j| matches!(j, Job::Floor(_)) || !j.map().is_some_and(crate::skar::on))
             .count()
     }
     use super::*;

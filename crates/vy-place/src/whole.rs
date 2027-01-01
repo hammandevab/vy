@@ -16,6 +16,7 @@
 //! let sight = Sight::new(&scene, size);
 //! place.meshes(f, &sight)?;
 //! f.look(&place.light().look())?;
+//! place.lights(f, eye)?;
 //! place.matters(f, now, &[])?;
 //! hero.bends(f, [1.0; 3])?;
 //! place.many(f, &sight, eye)?;
@@ -35,7 +36,7 @@ use super::{number, word, Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::follow::{Shape, Veil};
 use vy_sdk::frame::Frame;
-use vy_sdk::m3::{Cut, Instance, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
+use vy_sdk::m3::{Cut, Instance, Light as Lamp, Many, Matter, Mesh, Model, ModelId, Relief, Sheer, Water, Wind};
 use vy_sdk::math::{sin, sqrt};
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::res;
@@ -104,6 +105,10 @@ const SPECK: f32 = 10.0;
 const CRAGS: usize = 2;
 const DARKER: f32 = 1.3;
 const SHADES: f32 = 0.6;
+/// From how far off it is one model of a few hundred triangles, where the
+/// place has those (one whose crowns never come near), and from how far off at
+/// least when there is least fuel for it.
+const PLAIN: (f32, f32) = (24.0, 9.0);
 /// How much sooner a tree is plain, metres, where there is least fuel for it
 /// ([`Thrift::ease`]).
 const SOONER: f32 = 8.0;
@@ -144,6 +149,7 @@ pub struct Place {
     things: Vec<Thing>,
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
     streams: Vec<(V3, [[f32; 4]; 4])>,
+    lamps: Vec<Lamp>,
     /// How much of [`COARSE`] holds here: less where no crown comes near.
     close: f32,
     /// What grows, what all that is green may cost, and what the ground did.
@@ -235,6 +241,22 @@ impl Place {
         self.sky.light()
     }
 
+    /// Its lanterns, for a page that has lights of its own to choose among.
+    pub fn lamps(&self) -> &[Lamp] {
+        &self.lamps
+    }
+
+    /// Lights the four lanterns nearest `eye`: right after the look.
+    pub fn lights(&self, f: &mut Frame, eye: V3) -> Result<(), VyError> {
+        let off = |l: &&Lamp| {
+            let d = [l.at[0] - eye[0], l.at[1] - eye[1], l.at[2] - eye[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+        };
+        let mut near: Vec<&Lamp> = self.lamps.iter().filter(|l| off(l) < 1_600.0).collect();
+        near.sort_by(|a, b| off(a).total_cmp(&off(b)));
+        near.iter().take(4).try_for_each(|l| f.light(l))
+    }
+
     fn on(&self, p: V2, y: f32) -> V3 {
         [p[0], self.ground.height(p) + y, p[1]]
     }
@@ -289,6 +311,16 @@ impl Place {
             let waves = [wave(0), wave(1), wave(2), wave(3)];
             self.streams.push(([n(0), n(1), n(2)], waves));
         }
+        // The lanterns, in a file that has them.
+        let b = b.get(4 + 76 * self.streams.len()..).unwrap_or_default();
+        for b in b.get(4..).unwrap_or_default().chunks_exact(28).take(word(b, 0).min(64) as usize) {
+            let n = |k: usize| number(b, 4 * k);
+            self.lamps.push(Lamp {
+                at: [n(0), n(1), n(2)],
+                color: [n(3), n(4), n(5)],
+                reach: n(6).max(0.1),
+            });
+        }
         // A tree of size 1 as the eye's way is tried against it.
         let mut m = Model::new();
         let trunk = [(-0.4, 0.2, [0; 3]), (4.4, 0.14, [0; 3])];
@@ -321,6 +353,9 @@ impl Place {
                 }
                 if let Some((_, forms)) = self.wood.last_mut() {
                     if forms.grows(&tree)? {
+                        if self.close < 1.0 {
+                            forms.simplifies(&tree)?;
+                        }
                         *done += 1;
                     }
                 }
@@ -407,7 +442,7 @@ impl Place {
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
         }
-        let own = (self.id(BOTTOM), self.id(BED));
+        let own = (self.id(CLIFF), self.id(BED));
         laid += self.built.meshes(f, sight, own)?;
         self.laid.set(laid);
         Ok(())
@@ -517,6 +552,7 @@ impl Place {
         left.begins(self.dt, REST + self.laid.get() + self.figures);
         let ease = left.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
+        let mut woods: Vec<Vec<Instance>> = vec![Vec::new(); self.wood.len()];
         let parts = self.built.seen.from(eye);
         for (k, t) in self.things.iter().enumerate() {
             if t.hides.is_some_and(|k| self.veil.left(k) < 0.5)
@@ -534,6 +570,17 @@ impl Place {
                 let Some((sort, forms)) = self.wood.get(t.form) else {
                     continue;
                 };
+                // (Not all at once: each has its own place to go over.)
+                let plain = PLAIN.0 + (PLAIN.1 - PLAIN.0) * ease + 0.5 * (k % 7) as f32;
+                if let Some(bed) = woods.get_mut(t.form) {
+                    if forms.plain.is_some() && off > plain {
+                        bed.push(Instance {
+                            matrix: t.at,
+                            tint: t.tint,
+                        });
+                        continue;
+                    }
+                }
                 let many = Many {
                     image: Some(self.id(WOODS[*sort % WOODS.len()])),
                     gloss: 0.12,
@@ -570,6 +617,24 @@ impl Place {
                 });
             }
         }
+        for ((sort, forms), instances) in self.wood.iter().zip(&woods) {
+            let Some((id, fuel)) = forms.plain.filter(|_| !instances.is_empty()) else {
+                continue;
+            };
+            left.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
+            f.many(
+                id,
+                &Many {
+                    image: Some(self.id(WOODS[*sort % WOODS.len()])),
+                    gloss: 0.12,
+                    unlit: false,
+                    casts: true,
+                    receives: true,
+                    lined: false,
+                    instances,
+                },
+            )?;
+        }
         for (k, instances) in beds.iter().enumerate().filter(|b| !b.1.is_empty()) {
             let Some(((id, fuel), _)) = self.stones.get(k) else {
                 break;
@@ -596,8 +661,11 @@ impl Place {
         let fuel = left.left();
         self.thrift.set(left);
         let image = self.id(PLANTS);
+        // Where nothing grows but tufts in the rock's cracks they are not
+        // missed a little way off.
+        let best = if self.close < 1.0 { 0.6 } else { 1.0 };
         self.meadow
-            .draws(f, sight, eye, image, (self.dt, fuel, 1.0))
+            .draws(f, sight, eye, image, (self.dt, fuel, best))
     }
 
     /// The water at `now` seconds, and the clouds and the sun behind it: after

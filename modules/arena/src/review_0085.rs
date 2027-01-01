@@ -47,6 +47,7 @@ impl App for Scene {
 /// to buy; and the scene with every model of its map built.
 fn scene(seed: u64) -> (State, usize, Scene) {
     mock::reset();
+    crate::skar_tests::hand_over();
     let mut room = State::new();
     room.open(seed);
     let me = room.join(b"Prov").unwrap();

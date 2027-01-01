@@ -269,6 +269,7 @@ impl Page {
         self.place.meshes(f, &sight)?;
         hero.sword.meshes_at(f, &grip(&hero.figure))?;
         f.look(&self.place.light().look())?;
+        self.place.lights(f, self.eye.at)?;
         f.shade(&Shade {
             ao_radius: 0.6,
             ao_strength: 0.6,

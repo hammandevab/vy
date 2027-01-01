@@ -120,6 +120,8 @@ mod review_0110;
 #[cfg(test)]
 mod review_0117;
 #[cfg(test)]
+mod skar_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests14;
@@ -517,6 +519,8 @@ pub struct Page {
     /// when each of the plays it asked for ends; and how many plays it
     /// has asked for.
     bank: sound::Bank,
+    /// What is heard over the sea (`skar::Airs`).
+    airs: skar::Airs,
     voices: Vec<i64>,
     /// The music: its tunes, made after the sounds, and what plays.
     music: music::Music,
@@ -966,6 +970,19 @@ impl Page {
                 self.voices.push(now + ms * 1_000 / i64::from(pitch) + 20);
             }
         }
+    }
+
+    /// What is heard on a map besides the game: on Skärgården the sea and its
+    /// gulls, never so many voices that the game's own have no room, and less
+    /// with ringing ears.
+    fn play_airs(&mut self, yaw: f32, now: i64) {
+        let here = self.client.live && skar::on(usize::from(self.client.world.map));
+        if !here || self.voices.len() > VOICES / 2 {
+            return;
+        }
+        let dull = 1.0 - 0.75 * self.client.deafness(now);
+        self.airs
+            .play(now, yaw, dull * self.menu.volume(), &mut self.voices);
     }
 
     /// The music: the menu's tune while the start menu is up, and in a
@@ -3369,6 +3386,7 @@ impl App for Page {
             taken_at: 0,
             held_slot: 255,
             bank: sound::Bank::new(),
+            airs: skar::Airs::default(),
             voices: Vec::new(),
             music: music::Music::new(),
             played: 0,
@@ -3417,7 +3435,12 @@ impl App for Page {
         // weapons are to be built in it.)
         let alone = self.client.world.setup.mode == mode::LAST;
         let drawn = three::drawn();
-        self.three.hold = playing && alone && drawn.1 > HEAVY;
+        // A map in its own dress is dearer to draw than the others are: what
+        // is to be made besides it is made in half as large pieces there, and
+        // the dear ones wait while several are in view.
+        let dressed = self.client.live && skar::on(map);
+        let heavy = if dressed { HEAVY / 3 } else { HEAVY };
+        self.three.hold = playing && (alone || dressed) && drawn.1 > heavy;
         self.three.ridden = self.client.riding()
             || self
                 .client
@@ -3425,7 +3448,9 @@ impl App for Page {
                 .fig
                 .iter()
                 .any(|f| f.present && f.alive() && f.riding());
-        let pace = if self.client.live {
+        let pace = if dressed {
+            music::ROOM_PACE / 2
+        } else if self.client.live {
             music::ROOM_PACE
         } else {
             music::MENU_PACE
@@ -3445,18 +3470,23 @@ impl App for Page {
                 || bikes
             {
                 self.three.build(map, !playing)?;
+            } else if dressed && self.airs.work() {
+                // (The sea and its gulls, a little a frame.)
             } else if self.three.hands.loads(crate::skar::own(drawn) as u32)? {
                 // (The hands and what is made for them, a little a frame.)
             } else if !self.bank.done() {
-                self.bank.work(if self.client.live {
+                self.bank.work(if dressed {
+                    sound::ROOM_PACE / 2
+                } else if self.client.live {
                     sound::ROOM_PACE
                 } else {
                     sound::MENU_PACE
                 });
             } else if playing || !self.music.work(pace) {
                 // The music after the sounds and before the other maps,
-                // a little a frame, and not in a round.
-                self.three.build(map, !playing)?;
+                // a little a frame, and not in a round. (Nor the other maps
+                // while one in its own dress is drawn.)
+                self.three.build(map, !playing && !dressed)?;
             }
         }
         let ready = self.three.ready(map);
@@ -3494,6 +3524,7 @@ impl App for Page {
             self.client.keys(now, (0, 0), false, false, false, false);
         }
         // Where everything is this frame, and how it moves.
+        vy_sdk::span!("client");
         self.client.place(now, dt);
         self.client.age(now, dt);
         self.ask(now);
@@ -3516,8 +3547,10 @@ impl App for Page {
         self.n_frames += 1;
         let eye = self.eye(now);
         self.three.skar.frames(0.001 * dt, eye.at, drawn);
+        vy_sdk::span!("sound");
         self.play_music(now);
         self.play_cues(&eye, now);
+        self.play_airs(eye.yaw, now);
         if self.client.live && ready {
             let me = usize::from(self.client.you).min(arena_rules::SLOTS - 1);
             // Smoke about the eye, the white of a blinding grenade and
@@ -3552,6 +3585,7 @@ impl App for Page {
                 ..view
             };
             self.three.draw(f, &self.client, &view)?;
+            vy_sdk::span!("screen");
         } else {
             self.showing = None;
             // Behind the start menu, once it can be drawn: the map the

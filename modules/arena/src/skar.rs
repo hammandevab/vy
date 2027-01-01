@@ -6,11 +6,16 @@
 
 use crate::math::V3;
 use crate::three::{image, Eye};
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 use arena_rules::maps::{MAPS, SEA_THEME};
-use vy_place::Place;
-use vy_sdk::m3::{Grade, Look, Matter, Scene, Shade};
+use vy_place::{Place, BUILT_FILES, FILES};
+use vy_sdk::m3::{Grade, Light, Look, Matter, Scene, Shade};
 use vy_sdk::prelude::*;
+use vy_sdk::qoa::Qoa;
+use vy_sdk::res;
 use vy_sdk::sight::Sight;
+use vy_sdk::snd::{self, SoundId};
 
 /// How high the sea stands over the rules' floor, metres, and how high what
 /// has been dropped in it floats: a hand's depth, in which the rules wade.
@@ -92,16 +97,23 @@ impl Skar {
         look
     }
 
+    /// The lanterns indoors.
+    pub fn lamps(&self) -> &[Light] {
+        self.place.lamps()
+    }
+
     /// How light falls.
     pub fn shade(&self) -> Shade {
         self.place.light().shade()
     }
 
-    /// How the picture is finished: sharp, and clear out to its corners.
+    /// How the picture is finished: sharp, clear out to its corners, and with
+    /// less between light and dark than an eye would have, so that one who
+    /// stands in the shade is seen.
     pub fn grade(&self) -> Grade {
         Grade {
-            saturation: 1.02,
-            contrast: 1.04,
+            saturation: 1.10,
+            contrast: 0.90,
             warmth: 0.04,
             vignette: 0.1,
             sharpen: 0.25,
@@ -130,4 +142,103 @@ pub fn lies(k: usize, mut at: V3) -> V3 {
         at[1] = at[1].max(AFLOAT);
     }
     at
+}
+
+/// The files of what is heard, after the place's: the gulls and the swell, as
+/// `res/make_skar_sounds.py` makes them.
+const GULLS: u16 = image::SKAR + FILES + BUILT_FILES;
+const SWELL: u16 = GULLS + 1;
+/// How many cries the gulls' file holds, and how long after one swell the next
+/// begins, over its end, ms.
+const CRIES: usize = 3;
+const SWELLS: i64 = 5_600;
+/// How loud they are, in thousandths: under a step at ten metres.
+const CRY: f32 = 105.0;
+const ROLL: f32 = 60.0;
+/// The time between one cry and the next: at least this, and as much more by
+/// chance, ms.
+const CALM: i64 = 5_000;
+
+/// The gulls far up and the swell against the rock.
+#[derive(Default)]
+pub struct Airs {
+    making: Option<(Qoa<'static>, Vec<i16>)>,
+    cries: [Option<SoundId>; CRIES],
+    swell: Option<SoundId>,
+    /// How many of the files are done with.
+    files: usize,
+    next: [i64; 2],
+    salt: u32,
+}
+
+impl Airs {
+    /// A little of the making, one frame of QOA; false when all is made.
+    pub fn work(&mut self) -> bool {
+        let Some((qoa, pcm)) = &mut self.making else {
+            let Some(&id) = [GULLS, SWELL].get(self.files) else {
+                return false;
+            };
+            // Read once, and kept for as long as the page is open.
+            let file = res::read(ResourceId(id)).ok();
+            let file = file.and_then(|b| Qoa::open(Box::leak(b.into_boxed_slice())));
+            match file {
+                Some(qoa) => self.making = Some((qoa, Vec::new())),
+                None => self.files += 1,
+            }
+            return true;
+        };
+        if qoa.frame(pcm) && qoa.left() > 0 {
+            return true;
+        }
+        let rate = qoa.rate();
+        if self.files == 0 {
+            let each = (pcm.len() / CRIES).max(1);
+            for (id, part) in self.cries.iter_mut().zip(pcm.chunks_exact(each)) {
+                *id = snd::sample(part, rate).ok();
+            }
+        } else {
+            self.swell = snd::sample(pcm, rate).ok();
+        }
+        self.making = None;
+        self.files += 1;
+        true
+    }
+
+    /// What is to be heard at `now` by one who looks `yaw`, at `volume`:
+    /// when each that began is over is put in `voices`.
+    pub fn play(&mut self, now: i64, yaw: f32, volume: f32, voices: &mut Vec<i64>) {
+        // (After a while away they begin again, and do not catch up.)
+        for next in &mut self.next {
+            if now > *next + SWELLS {
+                *next = now + CALM / 4;
+            }
+        }
+        if let Some(id) = self.swell.filter(|_| now >= self.next[0]) {
+            self.next[0] = now + SWELLS;
+            let k = (ROLL * volume) as i32;
+            if k > 0 && snd::play_thousandths(id, k, k, 1_000).is_ok() {
+                voices.push(now + 6_420);
+            }
+        }
+        if now < self.next[1] {
+            return;
+        }
+        self.salt = self
+            .salt
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
+        let chance = |k: u32| (self.salt >> (8 * k + 3) & 0xFF) as f32 / 255.0;
+        self.next[1] = now + CALM + (12_000.0 * chance(0)) as i64;
+        let Some(id) = self.cries[(self.salt >> 29) as usize % CRIES] else {
+            return;
+        };
+        // Somewhere about, nearer or farther.
+        let side = libm::sinf(core::f32::consts::TAU * chance(1) - yaw);
+        let strong = CRY * volume * (0.4 + 0.6 * chance(2));
+        let [left, right] = [1.0 - 0.6 * side, 1.0 + 0.6 * side].map(|k| (strong * k) as i32);
+        let pitch = 920 + (160.0 * chance(0)) as i32;
+        if left.max(right) > 0 && snd::play_thousandths(id, left, right, pitch).is_ok() {
+            voices.push(now + 1_780);
+        }
+    }
 }

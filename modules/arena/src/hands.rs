@@ -263,7 +263,7 @@ impl Hands {
     }
 
     /// The images drawn this frame, each with what it is made of.
-    fn images(&self) -> Vec<[ResourceId; 2]> {
+    pub fn images(&self) -> Vec<[ResourceId; 2]> {
         match &*self.held.borrow() {
             Some(h) => [GLOVES, SLEEVES]
                 .into_iter()

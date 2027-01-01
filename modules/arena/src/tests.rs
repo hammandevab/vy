@@ -1684,6 +1684,7 @@ fn review_0051_what_is_to_be_heard_is_held_to_what_a_frame_may_play() {
 fn what_was_to_be_heard_while_hidden_is_not_played_later() {
     use vy_sdk::{App, Event, Window};
     vy_sdk::mock::reset();
+    crate::skar_tests::hand_over();
     let mut page = crate::Page::init(
         Window {
             width: 1280.0,
@@ -1882,6 +1883,7 @@ const H: f32 = 800.0;
 impl Table {
     fn new() -> Table {
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.net = true;
             h.caps.storage = true;
@@ -1901,6 +1903,7 @@ impl Table {
     /// under the page's key.
     fn with_store(bytes: &[u8]) -> Table {
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.net = true;
             h.caps.storage = true;
@@ -2727,6 +2730,7 @@ fn review_0052_what_is_kept_is_taken_up_and_rubbish_in_the_store_is_not() {
     assert!(again.refused.is_empty());
     // A page that may keep nothing goes on as if nothing were kept.
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| h.caps.net = true);
     let mut none = Table::open();
     none.page.menu.sense_step(false);
@@ -4517,6 +4521,7 @@ fn review_0054_rubbish_in_the_kept_keys_sets_no_key_that_may_not_be() {
             b[1] = act::ACTS as u8;
         }
         mock::reset();
+        crate::skar_tests::hand_over();
         mock::with(|h| {
             h.caps.storage = true;
             h.state.insert(b"arena-keys".to_vec(), b.clone());
@@ -5083,6 +5088,7 @@ fn review_0055_a_fire_key_set_by_the_player_is_kept() {
         }
     }
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| {
         h.caps.storage = true;
         h.state.insert(b"arena-keys".to_vec(), b.clone());
@@ -6033,6 +6039,7 @@ fn review_0059_no_skirt_lies_past_the_floor_in_the_open() {
 #[test]
 fn review_0059_the_first_map_is_ready_before_the_cases_ask_for_a_room() {
     vy_sdk::mock::reset();
+    crate::skar_tests::hand_over();
     let mut three = crate::three::Three::new();
     let mut frames = 0;
     while !three.ready(0) {
@@ -10334,7 +10341,13 @@ fn a_frame_lays_how_light_falls_and_the_reliefs() {
             _ => unreachable!(),
         })
         .collect();
-    assert_eq!(reliefs.len(), crate::three::RELIEFS.len());
+    // The page's own, then those of the hands and of what they hold.
+    let own = t.page.three.hands.images();
+    assert!(!own.is_empty(), "the hands are not in view yet");
+    assert_eq!(reliefs.len(), crate::three::RELIEFS.len() + own.len());
+    for ((image, _), [want, _]) in reliefs[crate::three::RELIEFS.len()..].iter().zip(&own) {
+        assert_eq!(*image, i32::from(want.0));
+    }
     for ((image, depth), (want_image, want_depth)) in reliefs.iter().zip(crate::three::RELIEFS) {
         assert_eq!((*image, *depth), (i32::from(want_image), want_depth));
     }

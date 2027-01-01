@@ -428,6 +428,7 @@ struct Seen {
 #[test]
 fn review_0089_the_knife_is_drawn_in_the_fist_through_every_trick() {
     mock::reset();
+    crate::skar_tests::hand_over();
     let map = map_named("Kanalen");
     let mut r = Room::new(map);
     let mut c = Client::new();
@@ -1185,6 +1186,7 @@ fn review_0089_the_knife_on_wood_is_apart_from_the_knife_in_a_body() {
 #[test]
 fn review_0089_the_music_is_made_nine_frames_later() {
     mock::reset();
+    crate::skar_tests::hand_over();
     mock::with(|h| {
         h.caps.net = true;
         h.caps.storage = true;
