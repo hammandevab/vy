@@ -14368,7 +14368,7 @@ module = "arena"
 width = 1280
 height = 800
 scale = 1
-frames = 150
+frames = 210
 capabilities = ["net"]
 resources = [
   {path = "modules/arena/res/asphalt.webp", w = 512, h = 512},
