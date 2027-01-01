@@ -1245,6 +1245,8 @@ impl Three {
             None => own.iter().try_for_each(|m| f.matter(m))?,
         }
         self.hands.bends(f)?;
+        // (As many triangles as they cost: eight a triangle.)
+        DRAWN.fetch_add((self.hands.fuel() / 8.0) as u64, Relaxed);
         if let Some((scene, v, _)) = dress {
             self.skar.grows(f, scene, &v.eye, v.now)?;
         }
@@ -3844,6 +3846,7 @@ impl Three {
                 raise: v.raise,
                 rounds: c.rounds().0,
                 now: v.now,
+                eye: world,
                 lit: v.now < c.flash_until,
                 shirt: lin(
                     figures::PALETTES[you][figures::stuff::SHIRT].map(|c| f32::from(c) / 255.0)

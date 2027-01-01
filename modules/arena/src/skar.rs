@@ -25,6 +25,12 @@ const PAGE: f32 = 1_500_000.0;
 const MESH: f32 = 560.0;
 const TRIANGLE: f32 = 8.0;
 
+/// About what a frame costs that draws so many meshes, of so many triangles in
+/// all, of the page's own.
+pub fn own((meshes, triangles): (u64, u64)) -> f32 {
+    PAGE + MESH * meshes as f32 + TRIANGLE * triangles as f32
+}
+
 /// Whether map `k` has this dress.
 pub fn on(k: usize) -> bool {
     MAPS.get(k).is_some_and(|m| m.theme == SEA_THEME)
@@ -52,8 +58,8 @@ impl Skar {
 
     /// A frame of `dt` seconds begins, seen from `eye`; the one before drew
     /// `meshes` of the page's own, of `triangles` in all.
-    pub fn frames(&mut self, dt: f32, eye: V3, (meshes, triangles): (u64, u64)) {
-        let own = PAGE + MESH * meshes as f32 + TRIANGLE * triangles as f32;
+    pub fn frames(&mut self, dt: f32, eye: V3, drawn: (u64, u64)) {
+        let own = own(drawn);
         self.place.frames(dt, (eye, eye), own);
     }
 

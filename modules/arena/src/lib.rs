@@ -3445,7 +3445,7 @@ impl App for Page {
                 || bikes
             {
                 self.three.build(map, !playing)?;
-            } else if self.three.hands.loads()? {
+            } else if self.three.hands.loads(crate::skar::own(drawn) as u32)? {
                 // (The hands and what is made for them, a little a frame.)
             } else if !self.bank.done() {
                 self.bank.work(if self.client.live {

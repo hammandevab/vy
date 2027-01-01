@@ -8,6 +8,7 @@
 //! times, never the other way. Where the weapon is in the view, its kick and
 //! its bob are `three::Three::held`'s, as for the weapons built of blocks.
 
+use crate::math::{at as point, cross, dot, sub, unit as toward};
 use crate::three::image;
 use alloc::format;
 use alloc::string::String;
@@ -15,12 +16,12 @@ use alloc::vec;
 use alloc::vec::Vec;
 use arena_rules::weapons;
 use core::cell::RefCell;
-use vy_sdk::asset::Pose;
+use vy_sdk::asset::{Asset, Pose};
 use vy_sdk::figure::Body;
 use vy_sdk::load::ALL;
 use vy_sdk::m3::{Matter, Relief};
 use vy_sdk::prelude::*;
-use vy_sdk::space::M34;
+use vy_sdk::space::{M34, V3};
 use vy_sdk::store::{Store, Ware};
 
 /// A file of this module's, `k` after its first.
@@ -74,6 +75,43 @@ pub struct Does {
     pub lit: bool,
     /// The colour of the shirt its bearer wears, as light.
     pub shirt: [f32; 3],
+    /// Where the eye is, and which way it looks.
+    pub eye: M34,
+}
+
+/// Where the elbows are before the eye, the left and the right: below the
+/// view, and there whatever the hands do, so that no sleeve ends in it.
+const ELBOWS: [(&str, V3); 2] = [("Left", [-0.22, -0.42, 0.2]), ("Right", [0.43, -0.39, 0.2])];
+/// How long a forearm is, and how far short of the elbow it may end.
+const FORE: f32 = 0.27;
+const SHORT: f32 = 0.2;
+
+/// Turns the forearms in `world`, the joints of what is placed at `at`, from
+/// the wrists to the elbows.
+fn elbows(asset: &Asset<'_>, world: &mut [M34], at: &M34, eye: &M34) {
+    for (side, elbow) in ELBOWS {
+        let of = |part: &str| asset.node(&format!("{side}{part}"));
+        let (Some(fore), Some(hand)) = (of("Fore"), of("Hand")) else {
+            continue;
+        };
+        let away = sub(point(eye, elbow), [at[3], at[7], at[11]]);
+        let elbow: V3 = core::array::from_fn(|k| (0..3).map(|i| at[4 * i + k] * away[i]).sum());
+        let m = &world[hand];
+        let wrist = [m[3], m[7], m[11]];
+        let way = sub(wrist, elbow);
+        let far = libm::sqrtf(dot(way, way));
+        let z = toward(way, [0.0, 0.0, 1.0]);
+        let up = [m[1], m[5], m[9]];
+        let y = toward(sub(up, z.map(|v| v * dot(up, z))), [0.0, 1.0, 0.0]);
+        let x = cross(y, z);
+        let long = ((far - SHORT) / FORE).clamp(1.0, 1.7);
+        world[fore] = core::array::from_fn(|k| match (k / 4, k % 4) {
+            (i, 0) => x[i],
+            (i, 1) => y[i],
+            (i, 2) => long * z[i],
+            (i, _) => wrist[i] - long * FORE * z[i],
+        });
+    }
 }
 
 /// What is drawn of them this frame.
@@ -119,10 +157,20 @@ impl Hands {
         }
     }
 
-    /// Some more of them; whether this took on anything.
-    pub fn loads(&mut self) -> Result<bool, VyError> {
+    /// Some more of them in a frame that draws for about `spent` fuel;
+    /// whether this took on anything.
+    pub fn loads(&mut self, spent: u32) -> Result<bool, VyError> {
         let store = self.store.get_mut();
-        Ok(!store.is_there() && store.frame(0)? > 0)
+        Ok(!store.is_there() && store.frame(spent)? > spent)
+    }
+
+    /// About what they cost to draw this frame.
+    pub fn fuel(&self) -> f32 {
+        let one = |name: &str| self.body(name).map_or(0.0, |b| b.fuel());
+        match &*self.held.borrow() {
+            Some(h) => one("arms") + h.made.map_or(0.0, |(k, _)| one(MADE[k].name)),
+            None => 0.0,
+        }
     }
 
     /// Whether they are there: until then the arms of the figures are drawn.
@@ -198,9 +246,11 @@ impl Hands {
             pose = soft;
         }
         *was = (hold, Some(pose.clone()));
+        let mut world = asset.world(&pose);
+        elbows(asset, &mut world, at, &does.eye);
         *self.held.borrow_mut() = Some(Held {
             at: *at,
-            world: asset.world(&pose),
+            world,
             made: k.zip(own.copied()),
             lit: does.lit,
             shirt: dyed(does.shirt),
@@ -226,7 +276,7 @@ impl Hands {
     /// How deep their images are: before the first matter.
     pub fn reliefs(&self, f: &mut Frame) -> Result<(), VyError> {
         for (k, [image, _]) in self.images().into_iter().enumerate() {
-            let depth = if k == 2 { 0.004 } else { 0.005 };
+            let depth = if k == 2 { 0.006 } else { 0.005 };
             f.relief(&Relief { image, depth })?;
         }
         Ok(())
@@ -271,5 +321,111 @@ impl Hands {
             mesh.casts = false;
             mesh.tint = flash;
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::string::ToString;
+    use std::vec::Vec;
+
+    const FILES: [(&str, &[u8]); 4] = [
+        ("arms", include_bytes!("../res/hand/hander.vyt")),
+        ("Pistol", include_bytes!("../res/hand/pistol.vyt")),
+        ("Karbin", include_bytes!("../res/hand/karbin.vyt")),
+        ("Kniv", include_bytes!("../res/hand/kniv.vyt")),
+    ];
+
+    fn arms() -> Asset<'static> {
+        Asset::parse(FILES[0].1).expect("the arms")
+    }
+
+    /// A weapon is drawn in the arms' pose: it has the same joints.
+    #[test]
+    fn the_weapons_have_the_joints_of_the_arms() {
+        let of = |a: &Asset<'_>| -> Vec<_> { a.nodes.iter().map(|n| n.name.to_string()).collect() };
+        for (name, bytes) in FILES {
+            let asset = Asset::parse(bytes).expect(name);
+            let (all, mine) = (of(&arms()), of(&asset));
+            assert_eq!(all[..41], mine[..41], "{name}");
+        }
+    }
+
+    /// There is a hold for everything one can have in hand, and a weapon made
+    /// for the hands has each movement, as long as the rules say it takes.
+    #[test]
+    fn there_is_a_movement_for_all_the_rules_have() {
+        let arms = arms();
+        let long = |clip: &str| {
+            let found = arms.clips.iter().find(|c| c.name == clip);
+            found.unwrap_or_else(|| panic!("no {clip}")).duration
+        };
+        for w in 0..weapons::WEAPONS.len() as u8 {
+            if matches!(w, weapons::AXE) || MADE.iter().any(|m| m.weapon == w) {
+                continue;
+            }
+            assert!(long(&format!("V{w}hall")) > 0.0);
+        }
+        assert!(long("Granathall") > 0.0);
+        for m in &MADE {
+            let w = weapons::get(m.weapon);
+            let is = |end: &str, ms: u16| {
+                let d = long(&format!("{}{end}", m.name));
+                assert!(
+                    (d - f32::from(ms) / 1000.0).abs() < 0.02,
+                    "{} {end} {d}",
+                    m.name
+                );
+            };
+            is("fram", w.draw);
+            if w.magazine > 0 {
+                is("skott", w.interval);
+                is("ladda", w.reload);
+                is("tomladda", w.reload);
+            }
+        }
+    }
+
+    /// The sleeves go to the elbows, which are below the view, wherever the
+    /// hands are; a hand is where its movement has it.
+    #[test]
+    fn the_forearms_end_at_the_elbows() {
+        let arms = arms();
+        let eye = vy_sdk::m3::Mesh::IDENTITY;
+        for (x, y, z, turn) in [
+            (0.14, -0.16, 0.42, 0.0f32),
+            (0.0, -0.1, 0.5, 1.2),
+            (-0.1, 0.0, 0.4, -0.9),
+        ] {
+            let (s, c) = (libm::sinf(turn), libm::cosf(turn));
+            let at = [c, 0.0, s, x, 0.0, 1.0, 0.0, y, -s, 0.0, c, z];
+            let clip = arms
+                .clips
+                .iter()
+                .position(|c| c.name == "Pistolhall")
+                .unwrap();
+            let mut pose = arms.rest();
+            arms.sample(clip, 0.0, &mut pose);
+            let was = arms.world(&pose);
+            let mut world = was.clone();
+            elbows(&arms, &mut world, &at, &eye);
+            for (side, elbow) in ELBOWS {
+                let (hand, fore) = (format!("{side}Hand"), format!("{side}Fore"));
+                let (hand, fore) = (arms.node(&hand).unwrap(), arms.node(&fore).unwrap());
+                assert_eq!(was[hand], world[hand]);
+                let wrist = point(&at, [was[hand][3], was[hand][7], was[hand][11]]);
+                let end = point(&at, [world[fore][3], world[fore][7], world[fore][11]]);
+                let (arm, way) = (sub(end, wrist), sub(elbow, wrist));
+                let along = dot(arm, way) / libm::sqrtf(dot(arm, arm) * dot(way, way));
+                assert!(along > 0.9999, "{side} {along}");
+                // Its end is out of the picture: below it, or behind the eye.
+                let end = [0, 1, 2].map(|k| wrist[k] + 1.15 * arm[k]);
+                assert!(
+                    end[2] < 0.05 || end[1] / end[2] < -0.72,
+                    "{side} ends at {end:?}"
+                );
+            }
+        }
     }
 }
