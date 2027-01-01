@@ -407,7 +407,7 @@ impl Place {
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
         }
-        let own = (self.id(BOTTOM), self.id(BED));
+        let own = (self.id(CLIFF), self.id(BED));
         laid += self.built.meshes(f, sight, own)?;
         self.laid.set(laid);
         Ok(())

@@ -350,15 +350,20 @@ fn differ(drawn: &Drawn, looks: &[(V, V)], slack: f32) -> [Vec<(P3, P3, f32)>; 2
         }
         let d = [(b.0 - a.0) as f64, (b.1 - a.1) as f64];
         let n = d[0].hypot(d[1]).max(1.0);
-        // (By less too: between two cairns the next one may stand in the way.)
-        let edge = (0..48).any(|k| {
-            let by = f64::from(slack) * f64::from(M) * f64::from(k / 16 + 1) / 3.0;
+        // Each of its ends moved up to so much, one way or the other: a look may pass
+        // between two cairns that stand in line and brush them both, and only
+        // turned a little is it clear of them.
+        let by = f64::from(slack) * f64::from(M);
+        let to = |v: V, k: i32, by: f64| {
             let (s, c) = (f64::from(k) * core::f64::consts::TAU / 16.0).sin_cos();
-            let to = |v: V| {
-                let side = [-d[1] / n * c * by, d[0] / n * c * by];
-                (v.0 + side[0] as i64, v.1 + side[1] as i64, v.2 + (s * by) as i64)
-            };
-            shot::clear(&g, to(a), to(b)) != free
+            let side = [-d[1] / n * c * by, d[0] / n * c * by];
+            (v.0 + side[0] as i64, v.1 + side[1] as i64, v.2 + (s * by) as i64)
+        };
+        let edge = (0..16).any(|k| {
+            (0..25).any(|m| {
+                let [p, q] = [m / 5, m % 5].map(|v| by * (0.5 * f64::from(v) - 1.0));
+                shot::clear(&g, to(a, k, p), to(b, k, q)) != free
+            })
         });
         if !edge {
             out[usize::from(free)].push((seen(a), seen(b), stop.unwrap_or(-1.0)));
