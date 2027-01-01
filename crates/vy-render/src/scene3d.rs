@@ -896,12 +896,6 @@ pub(crate) struct Drawn<'a> {
 }
 
 impl Drawn<'_> {
-    /// Its op's index in the list: a `MANY`'s instances share it.
-    #[cfg(feature = "gpu")]
-    pub(crate) fn at(&self) -> usize {
-        self.at
-    }
-
     /// It is drawn into the shadow map (SPEC-D.7.5); a `GLASS` never is
     /// (SPEC-H.3.2).
     pub(crate) fn casts(&self) -> bool {
@@ -935,7 +929,7 @@ pub struct Charge {
 
 /// Where a point in the eye lands in the window, in physical pixels
 /// (SPEC-D.7.1).
-fn to_window(sc: &Scene, scale: f32, e: [f32; 3]) -> [f64; 2] {
+pub(crate) fn to_window(sc: &Scene, scale: f32, e: [f32; 3]) -> [f64; 2] {
     [
         f64::from(scale * (sc.centre[0] + sc.focal * e[0] / e[2])),
         f64::from(scale * (sc.centre[1] - sc.focal * e[1] / e[2])),
@@ -958,7 +952,7 @@ fn box_units(p: &[[f64; 2]], w: usize, h: usize) -> u64 {
     (x1.saturating_sub(x0) as u64) * (y1.saturating_sub(y0) as u64)
 }
 
-fn lerp3(a: &[f32; 3], b: &[f32; 3], t: f32) -> [f32; 3] {
+pub(crate) fn lerp3(a: &[f32; 3], b: &[f32; 3], t: f32) -> [f32; 3] {
     core::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
@@ -994,6 +988,12 @@ fn tri_units(
 /// What a mesh is charged does not depend on the others, so the meshes are
 /// counted on several threads, and their sum taken in order after.
 pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge {
+    let units = count_each(layer, w, h, scale);
+    sum(layer, &units, w, h, budget)
+}
+
+/// What each mesh of `layer` is charged, for [`sum`].
+pub(crate) fn count_each(layer: &Layer, w: u32, h: u32, scale: f32) -> Vec<u64> {
     let (w, h) = (w as usize, h as usize);
     let meshes = &layer.meshes;
     let mut units = vec![0u64; meshes.len()];
@@ -1038,13 +1038,14 @@ pub fn charge(layer: &Layer, w: u32, h: u32, scale: f32, budget: u64) -> Charge 
             }
         });
     }
-    sum(layer, &units, beside(layer, w, h), budget)
+    units
 }
 
-/// The meshes of `layer` that fit in `budget` after `used` units, when
-/// each costs what `units` says (SPEC-D.4.1).
-fn sum(layer: &Layer, units: &[u64], mut used: u64, budget: u64) -> Charge {
+/// The meshes of `layer` that fit in `budget` after what it costs besides
+/// them, when each costs what `units` says (SPEC-D.4.1).
+pub(crate) fn sum(layer: &Layer, units: &[u64], w: u32, h: u32, budget: u64) -> Charge {
     let meshes = &layer.meshes;
+    let mut used = beside(layer, w as usize, h as usize);
     for (k, (d, &u)) in meshes.iter().zip(units).enumerate() {
         // The instances of a MANY after its first are of the same op: its
         // 64 units are counted once (SPEC-9.3.3, SPEC-L.16.5).
@@ -1086,33 +1087,9 @@ pub(crate) fn charge_at_most(
     budget: u64,
     spare: u64,
 ) -> Option<Charge> {
-    let (w, h) = (w as usize, h as usize);
-    let counting = Counting::new(layer, scale, w, h);
-    let mut scratch = Scratch::default();
-    // Of a MANY the 64 units are counted once an instance here.
-    let mut used = beside(layer, w, h) as f64;
-    let mut stands = Vec::with_capacity(layer.meshes.len());
-    let mut parts = Vec::with_capacity(layer.meshes.len());
+    let counting = Counting::new(layer, scale, w as usize, h as usize);
+    let (mut used, parts) = most_of_each(&counting, models);
     let share = counting.share as f64;
-    for (k, d) in layer.meshes.iter().enumerate() {
-        // What the client makes each frame has no measures.
-        let rough = d.source.and_then(|_| models.rough(d.mesh.model));
-        let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
-        let all = rough.and_then(|r| counting.at_most(d, r, 0, &stand));
-        used += match (rough, all) {
-            (Some(r), Some(most)) => {
-                parts.push(Largest {
-                    most,
-                    mesh: k as u32,
-                    part: 0,
-                });
-                let bent = if d.joints.is_some() { r.vertices() } else { 0 };
-                (OP_UNITS + bent) as f64 + most / share
-            }
-            _ => counting.mesh(d, &mut scratch) as f64,
-        };
-        stands.push(stand);
-    }
     let fits = budget.saturating_sub(spare) as f64;
     if used > fits {
         // Of a layer near the budget most would be counted here, one part
@@ -1121,13 +1098,16 @@ pub(crate) fn charge_at_most(
         let mut left = (all / GIVES_UP).max(LEAST_COUNTED);
         let mut parts = std::collections::BinaryHeap::from(parts);
         while let Some(Largest { most, mesh, part }) = parts.pop() {
-            let (d, stand) = (&layer.meshes[mesh as usize], &stands[mesh as usize]);
+            let d = &layer.meshes[mesh as usize];
+            let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
             let rough = models.rough(d.mesh.model)?;
             let mut it = 0.0;
             match rough.halves(part) {
                 Some((one, other)) => {
+                    // A part or two triangles: about as much work.
+                    left = left.checked_sub(2)?;
                     for part in [one, other] {
-                        let most = counting.at_most(d, rough, part, stand)?;
+                        let most = counting.at_most(d, rough, part, &stand)?;
                         parts.push(Largest { most, mesh, part });
                         it += most;
                     }
@@ -1151,6 +1131,36 @@ pub(crate) fn charge_at_most(
     })
 }
 
+/// What a layer costs at the most, without a look at a triangle, and how
+/// much of that the boxes of each of its meshes are (`rough.rs`).
+#[cfg(any(feature = "gpu", test))]
+pub(crate) fn most_of_each(counting: &Counting, models: &crate::Models) -> (f64, Vec<Largest>) {
+    let layer = counting.layer;
+    let mut scratch = Scratch::default();
+    // Of a MANY the 64 units are counted once an instance here.
+    let mut used = beside(layer, counting.w, counting.h) as f64;
+    let mut parts = Vec::with_capacity(layer.meshes.len());
+    for (k, d) in layer.meshes.iter().enumerate() {
+        // What the client makes each frame has no measures.
+        let rough = d.source.and_then(|_| models.rough(d.mesh.model));
+        let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
+        let all = rough.and_then(|r| counting.at_most(d, r, 0, &stand));
+        used += match (rough, all) {
+            (Some(r), Some(most)) => {
+                parts.push(Largest {
+                    most,
+                    mesh: k as u32,
+                    part: 0,
+                });
+                let bent = if d.joints.is_some() { r.vertices() } else { 0 };
+                (OP_UNITS + bent) as f64 + most / counting.share as f64
+            }
+            _ => counting.mesh(d, &mut scratch) as f64,
+        };
+    }
+    (used, parts)
+}
+
 /// [`charge_at_most`] gives up when it has counted one triangle in so many,
 /// but never before so many.
 #[cfg(any(feature = "gpu", test))]
@@ -1161,9 +1171,9 @@ const LEAST_COUNTED: usize = 4096;
 /// A part of a mesh (`rough.rs`) and what it costs at the most, before the
 /// share of a LOOK: the greater is the one that costs more.
 #[cfg(any(feature = "gpu", test))]
-struct Largest {
-    most: f64,
-    mesh: u32,
+pub(crate) struct Largest {
+    pub(crate) most: f64,
+    pub(crate) mesh: u32,
     part: u32,
 }
 
@@ -2332,7 +2342,7 @@ fn lerp_vtx(a: &Vtx, b: &Vtx, t: f32) -> Vtx {
 }
 
 /// Clips a polygon to `lo ≤ key(v) ≤ hi` (Sutherland–Hodgman).
-fn clip<T: Copy>(
+pub(crate) fn clip<T: Copy>(
     poly: Vec<T>,
     key: impl Fn(&T) -> f32,
     lo: f32,

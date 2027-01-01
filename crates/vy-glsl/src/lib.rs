@@ -50,28 +50,26 @@ void bend(inout vec3 p, inout vec3 n) {
 }
 "#;
 
-/// The instances of a `MANY` drawn in one call (SPEC-L.17.1 says each is
+/// What is drawn in one call (SPEC-L.17.1 says each instance of a `MANY` is
 /// a `MESH`; how the GPU draws them is the client's): each instance's
-/// matrix, row by row, its normal matrix, column by column, and its tint,
-/// from a buffer read once an instance. A program that draws a model
-/// reads them in place of `u_model`, `u_normal` and `u_tint` when
-/// `u_instanced`.
+/// matrix, row by row, its normal matrix, column by column, and its tint, six
+/// texels of a texture of 32-bit floats. `u_first` is the first of the call's
+/// instances there.
 pub const INSTANCE: &str = r#"
-uniform bool u_instanced;
-in vec4 in_m0;
-in vec4 in_m1;
-in vec4 in_m2;
-in vec3 in_n0;
-in vec3 in_n1;
-in vec3 in_n2;
-in vec3 in_tint;
-mat4 instance_model(mat4 single) {
-    return u_instanced
-        ? transpose(mat4(in_m0, in_m1, in_m2, vec4(0.0, 0.0, 0.0, 1.0)))
-        : single;
+const int INSTANCE_ROW = 128;
+uniform int u_first;
+uniform highp sampler2D u_instances;
+vec4 instance(int k) {
+    int i = u_first + gl_InstanceID;
+    return texelFetch(u_instances, ivec2(6 * (i % INSTANCE_ROW) + k, i / INSTANCE_ROW), 0);
 }
-mat3 instance_normal(mat3 single) {
-    return u_instanced ? mat3(in_n0, in_n1, in_n2) : single;
+mat4 instance_model() {
+    return transpose(mat4(instance(0), instance(1), instance(2), vec4(0.0, 0.0, 0.0, 1.0)));
+}
+mat3 instance_normal() {
+    vec4 a = instance(3);
+    vec4 b = instance(4);
+    return mat3(a.xyz, vec3(a.w, b.xy), vec3(b.zw, instance(5).x));
 }
 "#;
 
@@ -95,9 +93,6 @@ vec4 swayed(mat4 m, vec4 wp) {
 "#;
 
 pub const VERTEX: &str = r#"
-uniform mat4 u_model;
-uniform mat3 u_normal;
-uniform vec3 u_tint;
 uniform mat4 u_view;
 uniform mat4 u_proj;
 uniform bool u_linear;
@@ -116,13 +111,13 @@ void main() {
     vec3 pos = in_pos;
     vec3 nor = in_norm;
     bend(pos, nor);
-    mat4 m = instance_model(u_model);
+    mat4 m = instance_model();
     vec4 wp = swayed(m, m * vec4(pos, 1.0));
     vec4 e = u_view * wp;
     v_world = wp.xyz;
-    v_norm = instance_normal(u_normal) * nor;
+    v_norm = instance_normal() * nor;
     v_uv = in_uv;
-    v_tint = u_instanced ? in_tint : u_tint;
+    v_tint = instance(5).yzw;
     // SPEC-H.3.3: in linear light a vertex's bytes are sRGB.
     vec3 col = in_col.rgb;
     v_col = u_linear
@@ -169,6 +164,8 @@ uniform float u_offset_far;
 uniform bool u_linear;
 uniform float u_haze;
 uniform int u_lights;
+// Those that may reach what is drawn, one bit each: the others add nothing.
+uniform int u_reached;
 uniform vec3 u_light_at[16];
 uniform vec3 u_light_color[16];
 uniform float u_light_reach[16];
@@ -445,6 +442,9 @@ void main() {
         }
         // SPEC-H.3.1: the point lights.
         for (int i = 0; i < u_lights; i++) {
+            if ((u_reached >> i & 1) == 0) {
+                continue;
+            }
             vec3 to = u_light_at[i] - v_world;
             float d = length(to);
             float q = d / u_light_reach[i];
@@ -575,7 +575,6 @@ float level(vec2 dx, vec2 dy) {
 "#;
 
 pub const SHADOW_VERTEX: &str = r#"
-uniform mat4 u_model;
 uniform mat4 u_light;
 in vec3 in_pos;
 in vec2 in_uv;
@@ -585,7 +584,7 @@ void main() {
     vec3 nor = vec3(0.0);
     bend(pos, nor);
     v_uv = in_uv;
-    mat4 m = instance_model(u_model);
+    mat4 m = instance_model();
     gl_Position = u_light * swayed(m, m * vec4(pos, 1.0));
 }
 "#;
@@ -613,8 +612,6 @@ void main() {
 /// SPEC-I.3.1: the pass before the layer, a lit MESH's depth `e.z` and its
 /// normal in the eye, turned towards the eye, at each pixel's centre.
 pub const DEPTHS_VERTEX: &str = r#"
-uniform mat4 u_model;
-uniform mat3 u_normal;
 uniform mat4 u_view;
 uniform mat4 u_proj;
 in vec3 in_pos;
@@ -627,10 +624,10 @@ void main() {
     vec3 pos = in_pos;
     vec3 nor = in_norm;
     bend(pos, nor);
-    mat4 m = instance_model(u_model);
+    mat4 m = instance_model();
     vec4 wp = swayed(m, m * vec4(pos, 1.0));
     vec4 e = u_view * wp;
-    v_norm = instance_normal(u_normal) * nor;
+    v_norm = instance_normal() * nor;
     v_eye = e.xyz;
     v_uv = in_uv;
     gl_Position = u_proj * e;
@@ -1133,5 +1130,313 @@ void main() {
     vec3 c = lit(p);
     float t = soft(p);
     f_color = vec4(r.w > 0.0 ? c + t * (r.rgb / r.w - c) : c, 1.0);
+}
+"#;
+
+/// The list's 2D part on the GPU: each of its shapes a quad, in the window's
+/// pixels (`gl.rs`).
+pub const FLAT_VERTEX: &str = r#"
+layout(location = 0) in ivec4 a_quad;
+layout(location = 1) in vec4 a_shape;
+layout(location = 2) in vec2 a_extra;
+layout(location = 3) in vec4 a_color;
+layout(location = 4) in uvec2 a_misc;
+uniform vec2 u_size;
+flat out vec4 v_shape;
+flat out vec2 v_extra;
+flat out vec4 v_color;
+flat out ivec2 v_misc;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec2 q = mix(vec2(a_quad.xy), vec2(a_quad.zw), corner);
+    gl_Position = vec4(q.x / u_size.x * 2.0 - 1.0, 1.0 - q.y / u_size.y * 2.0, 0.0, 1.0);
+    v_shape = a_shape;
+    v_extra = a_extra;
+    v_color = a_color;
+    v_misc = ivec2(a_misc);
+}
+"#;
+
+/// What of a shape covers a pixel, and its colour.
+pub const FLAT_FRAGMENT: &str = r#"
+uniform sampler2D u_atlas;
+uniform sampler2D u_paths;
+uniform highp sampler2D u_clips;
+uniform sampler2D u_image;
+uniform highp isampler2D u_edges;
+uniform float u_height;
+flat in vec4 v_shape;
+flat in vec2 v_extra;
+flat in vec4 v_color;
+flat in ivec2 v_misc;
+out vec4 o_color;
+
+float rrect(vec2 p, vec4 r, float rad) {
+    vec2 c = (r.xy + r.zw) * 0.5;
+    vec2 h = (r.zw - r.xy) * 0.5;
+    vec2 q = abs(p - c) - h + rad;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+    return clamp(0.5 - d, 0.0, 1.0);
+}
+
+float area(vec2 p, vec4 r) {
+    vec2 a = clamp(min(p + 0.5, r.zw) - max(p - 0.5, r.xy), 0.0, 1.0);
+    return a.x * a.y;
+}
+
+float clipped(vec2 p, int k) {
+    float cov = 1.0;
+    for (int i = 0; i < 40; i++) {
+        if (k <= 0) {
+            break;
+        }
+        ivec2 at = ivec2((k % 1024) * 2, k / 1024);
+        vec4 r = texelFetch(u_clips, at, 0);
+        vec4 e = texelFetch(u_clips, at + ivec2(1, 0), 0);
+        if (e.z < 0.5) {
+            cov *= (p.x >= r.x && p.x < r.z && p.y >= r.y && p.y < r.w) ? 1.0 : 0.0;
+        } else if (e.z < 1.5) {
+            cov *= rrect(p, r, e.x);
+        } else {
+            cov = 0.0;
+        }
+        k = int(e.y);
+    }
+    return cov;
+}
+
+// The coverage, 0 to 255, of pixel `px` by the polygon whose `count`
+// edges start at `first` in the edge table: `fill::coverage` in
+// `fill.rs`, statement for statement. An edge is (x at its first
+// sub-row in 16.16, its step a sub-row, first sub-row, last sub-row).
+// MAX_EDGES and EDGES_PER_ROW are defined ahead of this source from the
+// constants the table is built with.
+int fill(ivec2 px, int first, int count) {
+    ivec4 e[MAX_EDGES];
+    for (int i = 0; i < MAX_EDGES; i++) {
+        if (i >= count) {
+            break;
+        }
+        int at = first + i;
+        e[i] = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
+    }
+    int alpha = 0;
+    for (int k = 0; k < 4; k++) {
+        int sy = px.y * 4 + k;
+        int start = 2147483647;
+        int stop = -2147483647;
+        for (int i = 0; i < MAX_EDGES; i++) {
+            if (i >= count) {
+                break;
+            }
+            if (e[i].z <= sy && sy <= e[i].w) {
+                int x = (e[i].x + e[i].y * (sy - e[i].z) + 32768) >> 16;
+                start = min(start, x);
+                stop = max(stop, x);
+            }
+        }
+        if (stop <= start) {
+            continue;
+        }
+        int whole = 64 - (((sy & 3) + 1) >> 2);
+        int fb = start & 3;
+        int fe = stop & 3;
+        int first_px = start >> 2;
+        int last_px = stop >> 2;
+        if (first_px == last_px) {
+            if (px.x == first_px) {
+                alpha += (fe - fb) * 16;
+            }
+        } else if (px.x == first_px) {
+            alpha += fb == 0 ? whole : (4 - fb) * 16;
+        } else if (px.x > first_px && px.x < last_px) {
+            alpha += whole;
+        } else if (px.x == last_px) {
+            alpha += fe * 16;
+        }
+    }
+    return clamp(alpha, 0, 255);
+}
+
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
+    ivec2 px = ivec2(floor(p));
+    vec4 c = v_color;
+    // The reference's premultiplied uniform colour: (c × a × 255 + 0.5),
+    // truncated.
+    vec4 pm = vec4(floor(c.rgb * c.a * 255.0 + 0.5) / 255.0, c.a);
+    int kind = v_misc.x;
+    vec4 o;
+    if (kind == 0) {
+        o = pm * area(p, v_shape);
+    } else if (kind == 1) {
+        o = pm * rrect(p, v_shape, v_extra.x);
+    } else if (kind == 2) {
+        // The reference's tint, in its integers: alpha = (g × a + 127) / 255,
+        // each channel (c × alpha + 127) / 255.
+        int g = int(texelFetch(u_atlas, ivec2(v_shape.xy) + px - ivec2(v_extra.xy), 0).r * 255.0 + 0.5);
+        ivec4 c8 = ivec4(c * 255.0 + 0.5);
+        int a = (g * c8.a + 127) / 255;
+        ivec3 ch = (c8.rgb * a + 127) / 255;
+        o = vec4(vec3(ch), float(a)) / 255.0;
+    } else if (kind == 3) {
+        ivec2 sz = textureSize(u_image, 0);
+        int sx = clamp(int(floor((p.x - v_shape.x) / v_shape.z)), 0, sz.x - 1);
+        int sy = clamp(int(floor((p.y - v_shape.y) / v_shape.w)), 0, sz.y - 1);
+        ivec4 t = ivec4(texelFetch(u_image, ivec2(sx, sy), 0) * 255.0 + 0.5);
+        o = vec4(vec3((t.rgb * t.a + 127) / 255), float(t.a)) / 255.0;
+    } else if (kind == 4) {
+        float g = texelFetch(u_paths, ivec2(v_shape.xy) + px - ivec2(v_extra.xy), 0).r;
+        o = pm * g;
+    } else if (kind == 6) {
+        // SPEC-D.3.2 in the integers the CPU has: the column is a quotient
+        // that goes up by `step` a pixel from the quad's first, the row
+        // likewise; from the other end when mirrored. Unsigned, as the
+        // numerator passes 2^31.
+        int at = int(v_shape.x);
+        ivec4 across = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
+        at += 1;
+        ivec4 down = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
+        at += 1;
+        ivec4 from = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
+        int flags = int(v_extra.x);
+        int sx = across.x + int((uint(across.y) + uint(px.x - from.x) * uint(across.w)) / uint(across.z));
+        int sy = down.x + int((uint(down.y) + uint(px.y - from.y) * uint(down.w)) / uint(down.z));
+        if ((flags & 1) != 0) {
+            sx = (across.w >> 4) - 1 - sx;
+        }
+        if ((flags & 2) != 0) {
+            sy = (down.w >> 4) - 1 - sy;
+        }
+        ivec4 t = ivec4(texelFetch(u_image, from.zw + ivec2(sx, sy), 0) * 255.0 + 0.5);
+        o = vec4(vec3((t.rgb * t.a + 127) / 255), float(t.a)) / 255.0;
+    } else if (kind == 7) {
+        // SPEC-L.35.4 in the CPU's integers.
+        ivec4 t = ivec4(texelFetch(u_image, px - ivec2(v_shape.xy), 0) * 255.0 + 0.5);
+        ivec4 c8 = ivec4(c * 255.0 + 0.5);
+        ivec3 k = (c8.rgb * c8.a + 127) / 255;
+        o = vec4(vec3((t.rgb * k + 127) / 255), float((t.a * c8.a + 127) / 255)) / 255.0;
+    } else {
+        o = pm * (float(fill(px, int(v_shape.x), int(v_shape.y))) / 255.0);
+    }
+    o_color = o * clipped(p, v_misc.y);
+}
+"#;
+
+/// A picture laid on the window, pixel for pixel.
+pub const BLIT_VERTEX: &str = r#"
+uniform vec4 u_rect;
+uniform vec2 u_size;
+void main() {
+    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vec2 q = mix(u_rect.xy, u_rect.zw, corner);
+    gl_Position = vec4(q.x / u_size.x * 2.0 - 1.0, 1.0 - q.y / u_size.y * 2.0, 0.0, 1.0);
+}
+"#;
+
+/// See [`BLIT_VERTEX`].
+pub const BLIT_FRAGMENT: &str = r#"
+uniform sampler2D u_tex;
+uniform vec2 u_origin;
+uniform float u_height;
+uniform int u_flip;
+out vec4 o_color;
+void main() {
+    vec2 p = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
+    ivec2 t = ivec2(floor(p - u_origin));
+    if (u_flip == 1) {
+        t.y = textureSize(u_tex, 0).y - 1 - t.y;
+    }
+    o_color = texelFetch(u_tex, t, 0);
+}
+"#;
+
+/// [`evened`] as a pass over the finished picture, after `gl3d`'s
+/// `IMAGE_ROWS`.
+pub const EVEN: &str = r#"
+uniform sampler2D u_src;
+uniform ivec2 u_size;
+out vec4 f_color;
+ivec3 bytes(ivec2 p) {
+    return ivec3(at(u_src, p) * 255.0 + 0.5);
+}
+int light(ivec2 p) {
+    ivec3 c = bytes(p);
+    return 77 * c.r + 150 * c.g + 29 * c.b;
+}
+void main() {
+    ivec2 p = here(u_size);
+    ivec3 own = bytes(p);
+    f_color = vec4(vec3(own) / 255.0, 1.0);
+    int m = 77 * own.r + 150 * own.g + 29 * own.b;
+    int north = light(p + ivec2(0, -1));
+    int south = light(p + ivec2(0, 1));
+    int west = light(p + ivec2(-1, 0));
+    int east = light(p + ivec2(1, 0));
+    int high = max(m, max(max(north, south), max(west, east)));
+    int low = min(m, min(min(north, south), min(west, east)));
+    if (high - low < max(3200, high / 8)) {
+        return;
+    }
+    int nw = light(p + ivec2(-1, -1));
+    int ne = light(p + ivec2(1, -1));
+    int sw = light(p + ivec2(-1, 1));
+    int se = light(p + ivec2(1, 1));
+    int along_rows = abs(nw + sw - 2 * west) + 2 * abs(north + south - 2 * m)
+        + abs(ne + se - 2 * east);
+    int along_columns = abs(nw + ne - 2 * north) + 2 * abs(west + east - 2 * m)
+        + abs(sw + se - 2 * south);
+    bool row = along_rows >= along_columns;
+    ivec2 across = row ? ivec2(0, 1) : ivec2(1, 0);
+    ivec2 along = row ? ivec2(1, 0) : ivec2(0, 1);
+    ivec2 sides = row ? ivec2(north, south) : ivec2(west, east);
+    int most = max(abs(sides.x - m), abs(sides.y - m));
+    int much = 0;
+    int size = 1;
+    ivec2 other = p;
+    for (int s = 0; s < 2; s++) {
+        int q = s == 0 ? sides.x : sides.y;
+        ivec2 to = s == 0 ? -across : across;
+        int differs = abs(q - m);
+        if (differs == 0 || 2 * differs < most) {
+            continue;
+        }
+        ivec2 far = ivec2(12);
+        for (int w = 0; w < 2; w++) {
+            ivec2 way = w == 0 ? -along : along;
+            for (int k = 1; k <= 12; k++) {
+                ivec2 r = p + k * way;
+                if (2 * abs(light(r) - m) >= differs || 2 * abs(light(r + to) - q) >= differs) {
+                    if (w == 0) {
+                        far.x = k;
+                    } else {
+                        far.y = k;
+                    }
+                    break;
+                }
+            }
+        }
+        ivec2 near = p + (far.x <= far.y ? -far.x : far.y) * along;
+        ivec3 there = 2 * ivec3(light(near), light(near + to), light(near - to));
+        bvec3 less = lessThan(there, ivec3(m + q));
+        if (less.x == (m < q) || less.y == (m < q) || less.z != (m < q)) {
+            continue;
+        }
+        int pixels = far.x + far.y - 1;
+        int part = pixels + 1 - 2 * min(far.x, far.y);
+        if (part * size > much * pixels) {
+            much = part;
+            size = pixels;
+            other = p + to;
+        }
+    }
+    if (much == 0) {
+        return;
+    }
+    // Rounded down for what is below 0 too, as the reference's.
+    ivec3 more = (bytes(other) - own) * much + size;
+    ivec3 whole = more / (2 * size);
+    whole -= ivec3(lessThan(more, whole * (2 * size)));
+    f_color = vec4(vec3(own + whole) / 255.0, 1.0);
 }
 "#;

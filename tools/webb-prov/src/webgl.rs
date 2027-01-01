@@ -11,6 +11,8 @@
 //! buffer this module gives, as [`text`] says. Only on wasm32: there is no
 //! WebGL anywhere else.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU32, Ordering};
 use vy_render::gles::{
@@ -163,6 +165,12 @@ extern "C" {
 /// made in the Worker (`openGl` in `web/vy-webb-gl.mjs`). WebGL 2 is
 /// OpenGL ES 3.0.
 pub struct WebGl;
+
+thread_local! {
+    /// Where each program has each of its uniforms. The glue gives no number
+    /// twice, so a program made later is never mistaken for one that is gone.
+    static PLACES: RefCell<HashMap<u32, HashMap<Box<str>, u32>>> = RefCell::default();
+}
 
 fn id(n: u32) -> Option<NonZeroU32> {
     NonZeroU32::new(n)
@@ -425,10 +433,19 @@ impl Gl for WebGl {
         text(|dst, cap| get_shader_info_log(shader.0.get(), dst, cap))
     }
     unsafe fn get_uniform_location(&self, program: Program, name: &str) -> Option<UniformLocation> {
-        match get_uniform_location(program.0.get(), name.as_ptr(), name.len() as u32) {
-            0 => None,
-            n => Some(UniformLocation(n)),
-        }
+        // Asked for by name in every frame, and the same each time: the glue
+        // is asked once, and its text read once.
+        let of = program.0.get();
+        let at = PLACES.with_borrow_mut(|all| {
+            let its = all.entry(of).or_default();
+            if let Some(n) = its.get(name) {
+                return *n;
+            }
+            let n = get_uniform_location(of, name.as_ptr(), name.len() as u32);
+            its.insert(name.into(), n);
+            n
+        });
+        (at != 0).then_some(UniformLocation(at))
     }
     unsafe fn link_program(&self, program: Program) {
         link_program(program.0.get())

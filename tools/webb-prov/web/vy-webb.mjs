@@ -42,7 +42,7 @@
 // with page.signed(); page.identity() and page.idGrant() change what it
 // may ask.
 
-import { webglImports, openGl } from './vy-webb-gl.mjs';
+import { cardClock, cardName, webglImports, openGl } from './vy-webb-gl.mjs';
 
 /** A call stopped at the hard limit. */
 export class OverBudget extends Error {}
@@ -493,6 +493,15 @@ async function start(core, load) {
       x.webb_gpu_info();
       return JSON.parse(outText()).version;
     },
+    /**
+     * From now on tick() says what it asked of the card and how long that
+     * took (`?fart`). The card's name; null for a page without WebGL 2.
+     */
+    measure() {
+      if (!gpu.gl) return null;
+      gpu.clock ??= cardClock(gpu.gl);
+      return cardName(gpu.gl);
+    },
     /** How the last frame was drawn with WebGL 2 (webb_gpu_info), or null. */
     gpuInfo() {
       if (!gpu.gl) return null;
@@ -752,8 +761,10 @@ async function start(core, load) {
         // W3: the canvas is drawn here, at the size the window asks for.
         if (gpu.canvas.width !== width) gpu.canvas.width = width;
         if (gpu.canvas.height !== height) gpu.canvas.height = height;
+        const { calls, triangles } = gpu.drew;
         const t = performance.now();
-        if (x.webb_present_gl(width, height, scale) !== 1) throw new Error(outText());
+        const present = () => x.webb_present_gl(width, height, scale);
+        if ((gpu.clock ? gpu.clock.around(present) : present()) !== 1) throw new Error(outText());
         // What the drawing took on this thread: the GL calls, and any
         // wait for the GPU they make.
         const drawMs = performance.now() - t;
@@ -762,6 +773,9 @@ async function start(core, load) {
         // `byGpu` false: the frame was drawn by the CPU and uploaded, as
         // the window draws one the GPU path does not.
         const r = { fuel, frameMs, gpu: true, byGpu: info.gpu, drawMs, rect: null, pixels: null };
+        if (gpu.clock) {
+          r.measured = { calls: gpu.drew.calls - calls, triangles: gpu.drew.triangles - triangles, cardMs: gpu.clock.ms() };
+        }
         // Once: a GPU that cannot draw the 3D layer (no float framebuffers,
         // say) has the CPU draw it only when it is light, as the window
         // does (SPEC-11.3.4), and the viewer says so.
@@ -1064,6 +1078,7 @@ async function startWorker(opening, options, caller, onHost = null, rest = null)
       return drawnWith;
     },
     gpuInfo: call('gpuInfo'),
+    measure: call('measure'),
     init: call('init'),
     wantsFrame: call('wantsFrame'),
     frame: call('frame'),

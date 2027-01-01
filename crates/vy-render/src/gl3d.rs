@@ -38,7 +38,7 @@ use vy_glsl::{
 };
 
 use crate::gl::GlError;
-use crate::gles;
+use crate::gles::{self, Said};
 use crate::scene3d::{self, Layer, Sun};
 use crate::ImageCache;
 
@@ -51,28 +51,23 @@ const TTL_FRAMES: u64 = 600;
 
 /// The attributes of every program that draws a model, in the order of
 /// the locations its buffers have.
-const ATTRIBUTES: [&str; 13] = [
+const ATTRIBUTES: [&str; 6] = [
     "in_pos",
     "in_norm",
     "in_uv",
     "in_col",
     "in_joints",
     "in_weights",
-    "in_m0",
-    "in_m1",
-    "in_m2",
-    "in_n0",
-    "in_n1",
-    "in_n2",
-    "in_tint",
 ];
 
-/// Floats of an instance in the instances' buffer: three rows of the
-/// matrix, three columns of the normal matrix and the tint.
+/// Floats of an instance in the instances' texture: three rows of the
+/// matrix, three columns of the normal matrix and the tint. Six texels.
 const INSTANCE_FLOATS: usize = 12 + 9 + 3;
-/// The location of the first instance attribute, after [`ATTRIBUTES`]'s
-/// own six.
-const INSTANCE_AT: u32 = 6;
+/// The most rows of the instances' texture: a list's instances and its
+/// other meshes, 128 a row.
+const INSTANCE_ROWS: i32 = (m3::MAX_LIST_INSTANCES + m3::MAX_MESHES) as i32 / 128;
+/// The texture unit it is read from, which no pass has for anything else.
+const INSTANCES_UNIT: i32 = 10;
 
 /// Texels a row of the joints' texture has: three for each of 256 joints
 /// (SPEC-L.2.1). The joints of a frame's `BEND` lie one after the other
@@ -173,142 +168,400 @@ struct Draw {
     first: Option<i32>,
 }
 
-impl Draw {
-    unsafe fn issue(&self, gl: &dyn gles::Gl) {
-        gl.bind_vertex_array(Some(self.vao));
-        match self.first {
-            None => gl.draw_elements(gles::TRIANGLES, self.count, gles::UNSIGNED_SHORT, 0),
-            Some(first) => gl.draw_arrays(gles::TRIANGLES, first, self.count),
+/// The passes that draw the layer's meshes: what the eye sees, what a
+/// MIRROR does, and the sun's two maps.
+const EYE: u8 = 8;
+const NEAR_MAP: u8 = 4;
+const MIRRORED: u8 = 2;
+const FAR_MAP: u8 = 1;
+
+/// What may be seen of a drawn: in which passes, how deep in the picture
+/// its far side is, and which lights may reach it, one bit each.
+#[derive(Clone, Copy, Debug)]
+struct Seen {
+    passes: u8,
+    deep: f32,
+    lights: u32,
+}
+
+/// Drawn that are drawn alike and in one call: those of one model with the
+/// same image, gloss and flags, or one alone.
+#[derive(Debug)]
+struct Lot {
+    /// The first of them.
+    of: usize,
+    /// Where they lie among the instances: the passes that see them, the
+    /// first and how many, one stretch after the other.
+    runs: Vec<(u8, i32, i32)>,
+    /// How deep the nearest is that the eye sees, and the lights of all.
+    deep: f32,
+    lights: u32,
+}
+
+/// What the passes are told of a lot: its buffers, and of the drawn it is
+/// of the texel its joints start at (or -1), its `WIND`, its `CUT`'s image
+/// and edges, and its flags.
+struct Ready {
+    draw: Draw,
+    row: i32,
+    wind: Option<vy_dl::Wind>,
+    cut: Option<(gles::Texture, scene3d::Holes)>,
+    unlit: bool,
+    unlined: bool,
+    blend: Option<scene3d::Blend>,
+    /// Its image, and its `MATTER` (SPEC-L.19.1) with the map.
+    image: Option<gles::Texture>,
+    matter: Option<(gles::Texture, f32)>,
+}
+
+impl Lot {
+    /// Draws what `pass` sees of it, the instances from `first_at` on.
+    unsafe fn draw(
+        &self,
+        gl: &dyn gles::Gl,
+        draw: &Draw,
+        pass: u8,
+        first_at: Option<&gles::UniformLocation>,
+    ) {
+        gl.bind_vertex_array(Some(draw.vao));
+        let mut runs = self.runs.iter().filter(|r| r.0 & pass != 0).peekable();
+        while let Some(&(_, base, mut n)) = runs.next() {
+            while let Some(r) = runs.next_if(|r| r.1 == base + n) {
+                n += r.2;
+            }
+            gl.uniform_1_i32(first_at, base);
+            match draw.first {
+                Some(first) => gl.draw_arrays(gles::TRIANGLES, first, draw.count),
+                None if n == 1 => {
+                    gl.draw_elements(gles::TRIANGLES, draw.count, gles::UNSIGNED_SHORT, 0);
+                }
+                None => gl.draw_elements_instanced(
+                    gles::TRIANGLES,
+                    draw.count,
+                    gles::UNSIGNED_SHORT,
+                    0,
+                    n,
+                ),
+            }
         }
+    }
+
+    fn seen(&self, pass: u8) -> bool {
+        self.runs.iter().any(|r| r.0 & pass != 0)
     }
 }
 
-/// How a drawn is drawn: alone, as the first of a `MANY`'s instances
-/// drawn in one call (how many, and the first's place in the instances'
-/// buffer), or as one of the rest, drawn with the first.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Lot {
-    One,
-    Lead(i32, i32),
-    Rest,
-}
-
-/// The lots of `drawn`: each run of two or more instances of one `MANY`
-/// (one op, one model, not bent, not glass or water) is drawn in one
-/// call; and the instances' data, [`INSTANCE_FLOATS`] each.
+/// The lots of `drawn`, of which `seen` says what is seen, and the
+/// instances' data, [`INSTANCE_FLOATS`] each. What is bent, made, seen
+/// through or water is alone. What no pass sees has no instance.
 ///
-/// `deep` says how deep in the picture the far side of each is
-/// ([`depths`]): a run's instances lie with the nearest first.
-fn lots(drawn: &[scene3d::Drawn], deep: &[f32]) -> (Vec<Lot>, Vec<f32>) {
-    let mut lots = vec![Lot::One; drawn.len()];
-    let mut data = Vec::new();
+/// The instances of a lot lie so that those a pass sees are in few
+/// stretches, the eye's first, and within one the nearest first.
+fn lots(drawn: &[scene3d::Drawn], seen: &[Seen]) -> (Vec<Lot>, Vec<f32>) {
     let plain = |d: &scene3d::Drawn| {
         d.made.is_none() && d.joints.is_none() && d.water.is_none() && d.blend.is_none()
     };
-    let mut i = 0;
-    while i < drawn.len() {
-        let mut j = i + 1;
-        while j < drawn.len()
-            && plain(&drawn[i])
-            && plain(&drawn[j])
-            && drawn[j].at() == drawn[i].at()
-            && matches!((drawn[i].source, drawn[j].source), (Some(a), Some(b)) if std::sync::Arc::ptr_eq(a, b))
-        {
-            j += 1;
-        }
-        if j - i >= 2 {
-            let base = (data.len() / INSTANCE_FLOATS) as i32;
-            let mut near: Vec<usize> = (i..j).collect();
-            near.sort_by(|&a, &b| deep[a].total_cmp(&deep[b]));
-            for d in near.into_iter().map(|k| &drawn[k]) {
-                let m = d.mesh.matrix;
-                data.extend_from_slice(&m);
-                data.extend_from_slice(&normal_cols(&m));
-                data.extend_from_slice(&d.mesh.tint);
-            }
-            lots[i] = Lot::Lead((j - i) as i32, base);
-            for lot in &mut lots[i + 1..j] {
-                *lot = Lot::Rest;
+    let mut of: HashMap<(u32, u16, u32, u8), usize> = HashMap::new();
+    let mut all: Vec<Vec<usize>> = Vec::new();
+    let mut last = None;
+    for (i, d) in drawn.iter().enumerate() {
+        let m = &d.mesh;
+        let key = (m.model, m.image, m.gloss.to_bits(), m.flags);
+        let lot = match last {
+            _ if !plain(d) => None,
+            Some((k, lot)) if k == key => Some(lot),
+            _ => of.get(&key).copied(),
+        };
+        match lot {
+            Some(lot) => all[lot].push(i),
+            None => {
+                all.push(vec![i]);
+                if plain(d) {
+                    of.insert(key, all.len() - 1);
+                }
             }
         }
-        i = j;
+        if plain(d) {
+            last = Some((key, lot.unwrap_or(all.len() - 1)));
+        }
     }
-    (lots, data)
-}
-
-/// How deep along the line of sight `view` has the far side of each drawn:
-/// of the ball round its model, where its matrix puts it.
-fn depths(drawn: &[scene3d::Drawn], view: &[f32; 12], images: &ImageCache) -> Vec<f32> {
-    let deep = |d: &scene3d::Drawn| {
-        let rough = d.source.and_then(|_| images.models.rough(d.mesh.model));
-        let (mid, r) = rough.and_then(|r| r.ball()).unwrap_or(([0.0; 3], 0.0));
-        let m = &d.mesh.matrix;
-        let q = scene3d::apply(m, mid);
-        // The longest of the matrix's columns: enough to sort by.
-        let col = |c: usize| (0..3).map(|k| m[4 * k + c] * m[4 * k + c]).sum::<f32>();
-        let size = col(0).max(col(1)).max(col(2)).sqrt();
-        scene3d::apply(view, q)[2] + r * size
+    let mut data = Vec::new();
+    // The passes in an order where the next differs in one of them.
+    let turn = |p: u8| {
+        let p = p ^ EYE;
+        let p = p ^ (p >> 1);
+        p ^ (p >> 2)
     };
-    drawn.iter().map(deep).collect()
+    let lots = all.into_iter().map(|mut all| {
+        let first = all[0];
+        all.retain(|&i| seen[i].passes != 0);
+        all.sort_by(|&a, &b| {
+            let (a, b) = (&seen[a], &seen[b]);
+            (turn(a.passes).cmp(&turn(b.passes))).then(a.deep.total_cmp(&b.deep))
+        });
+        let mut lot = Lot {
+            of: first,
+            runs: Vec::new(),
+            deep: f32::INFINITY,
+            lights: 0,
+        };
+        for i in all {
+            let (s, mesh) = (&seen[i], &drawn[i].mesh);
+            match lot.runs.last_mut() {
+                Some(r) if r.0 == s.passes => r.2 += 1,
+                _ => {
+                    let at = (data.len() / INSTANCE_FLOATS) as i32;
+                    lot.runs.push((s.passes, at, 1));
+                }
+            }
+            if s.passes & EYE != 0 {
+                lot.deep = lot.deep.min(s.deep);
+            }
+            lot.lights |= s.lights;
+            data.extend_from_slice(&mesh.matrix);
+            data.extend_from_slice(&normal_cols(&mesh.matrix));
+            data.extend_from_slice(&mesh.tint);
+        }
+        lot
+    });
+    (lots.collect(), data)
 }
 
-/// `order` with what covers what is behind it drawn from the front to the
-/// back, so that a pixel is coloured once and not for each thing that
-/// stands in it: only what is whole, whose order says nothing, and each
-/// side of `split`, where the lines are drawn, for itself. A run goes by
-/// its nearest.
+/// Half a space in the world, where `n · p + d` is not below 0, with `n` of
+/// length 1.
+type Half = [f32; 4];
+
+/// The halves whose common part `rows` of the world must be in to be drawn:
+/// `of` says each as so much of each row of it, and so much beside.
+fn halves(rows: &[f32; 12], of: &[[f32; 4]]) -> Vec<Half> {
+    let half = |k: &[f32; 4]| {
+        let h: Half = core::array::from_fn(|c| {
+            let beside = if c == 3 { k[3] } else { 0.0 };
+            k[0] * rows[c] + k[1] * rows[4 + c] + k[2] * rows[8 + c] + beside
+        });
+        let long = (h[0] * h[0] + h[1] * h[1] + h[2] * h[2]).sqrt();
+        h.map(|v| v / long)
+    };
+    of.iter().map(half).collect()
+}
+
+/// What is not outside one of `halves`, of a ball: when the numbers cannot
+/// say, it is there.
+fn there(halves: &[Half], (mid, r): ([f32; 3], f32)) -> bool {
+    halves.iter().all(|h| {
+        let at = h[0] * mid[0] + h[1] * mid[1] + h[2] * mid[2];
+        let slack = 1e-3 + 1e-5 * (at.abs() + h[3].abs() + r);
+        // So that what is no number is there.
+        let gone = at + h[3] < -(r + slack);
+        !gone
+    })
+}
+
+/// The pixels of a window, from the left and the top: the first and one past
+/// the last.
+type Pixels = [i32; 4];
+
+/// The pixels of a MIRROR's image that the layer's WATER may read in a window
+/// of `w` x `h`: round where its triangles land, and as far out as its waves
+/// move it (SPEC-L.23.2). `None` when the eye sees no water.
+fn mirrored(
+    layer: &Layer,
+    drawn: &[scene3d::Drawn],
+    (w, h, scale): (u32, u32, f32),
+) -> Option<(vy_dl::Mirror, Pixels)> {
+    let (sc, m) = (layer.scene, layer.mirror.filter(|_| layer.look.is_some())?);
+    let none = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    let (mut lo, mut hi) = none;
+    for d in drawn.iter().filter(|d| d.water.is_some()) {
+        let eye = |p: &[f32; 3]| scene3d::apply(&sc.view, scene3d::apply(&d.mesh.matrix, *p));
+        let at: Vec<[f32; 3]> = d.model.positions.iter().map(eye).collect();
+        for t in d.model.indices.chunks_exact(3) {
+            let t = [t[0], t[1], t[2]].map(|i| at[usize::from(i)]);
+            let (mut a, mut b) = none;
+            let mut add = |e: [f32; 3]| {
+                for (k, v) in scene3d::to_window(sc, scale, e).into_iter().enumerate() {
+                    (a[k], b[k]) = (a[k].min(v), b[k].max(v));
+                }
+            };
+            if t.iter().all(|e| e[2] >= sc.near && e[2] <= sc.far) {
+                t.into_iter().for_each(&mut add);
+            } else {
+                let cut = scene3d::clip(t.to_vec(), |e| e[2], sc.near, sc.far, scene3d::lerp3);
+                cut.into_iter().for_each(&mut add);
+            }
+            // One beside the window has no point that reads.
+            let in_it = |k: usize, most: u32| b[k] >= -1.0 && a[k] <= f64::from(most) + 1.0;
+            if in_it(0, w) && in_it(1, h) {
+                for k in 0..2 {
+                    (lo[k], hi[k]) = (lo[k].min(a[k]), hi[k].max(b[k]));
+                }
+            }
+        }
+    }
+    let more = f64::from(m.ripple * scale) + 3.0;
+    let side = |v: f64, most: u32| v.clamp(0.0, f64::from(most)) as i32;
+    let it = [
+        side(lo[0] - more, w),
+        side(lo[1] - more, h),
+        side(hi[0] + more, w),
+        side(hi[1] + more, h),
+    ];
+    (it[0] < it[2] && it[1] < it[3]).then_some((m, it))
+}
+
+/// What may be seen of each of `drawn`, by the ball round it where it
+/// stands: nothing outside what a pass draws changes a point of it.
+fn seen(
+    layer: &Layer,
+    drawn: &[scene3d::Drawn],
+    images: &ImageCache,
+    (w, h, scale): (u32, u32, f32),
+    mirror: Option<(vy_dl::Mirror, Pixels)>,
+    maps: [Option<&Sun>; 2],
+) -> Vec<Seen> {
+    let sc = layer.scene;
+    let (f, [cx, cy]) = (sc.focal, sc.centre);
+    let window = |at: Pixels| {
+        let [x0, y0, x1, y1] = at.map(|v| v as f32 / scale);
+        [
+            [f, 0.0, cx - x0, 0.0],
+            [-f, 0.0, x1 - cx, 0.0],
+            [0.0, -f, cy - y0, 0.0],
+            [0.0, f, y1 - cy, 0.0],
+            [0.0, 0.0, 1.0, -sc.near],
+            [0.0, 0.0, -1.0, sc.far],
+        ]
+    };
+    let whole = [0, 1, 2].map(|k| {
+        let axis = |v: f32| {
+            core::array::from_fn(|i| {
+                if i == 3 {
+                    1.0
+                } else if i == k {
+                    v
+                } else {
+                    0.0
+                }
+            })
+        };
+        [axis(1.0), axis(-1.0)]
+    });
+    let eye = halves(&sc.view, &window([0, 0, w as i32, h as i32]));
+    let mirrored = mirror.map(|(m, at)| {
+        let mut all = halves(&scene3d::mirror_view(&sc.view, m.height), &window(at));
+        all.push([0.0, 1.0, 0.0, -m.height]);
+        all
+    });
+    let map = |sun: &Sun| {
+        let rows = core::array::from_fn(|i| sun.rows[i / 4][i % 4]);
+        halves(&rows, whole.as_flattened())
+    };
+    let maps = maps.map(|sun| sun.map(map));
+    let one = |d: &scene3d::Drawn| {
+        let rough = d.source.and_then(|_| images.models.rough(d.mesh.model));
+        let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
+        let it = rough.and_then(|r| r.placed(0, &stand));
+        let it = match layer.wind_for(d) {
+            Some(wind) => it.map(|it| it.blown(d.mesh.matrix[7], &wind)),
+            None => it,
+        };
+        // What has no measures may be anywhere.
+        let ball = it.map_or(([0.0; 3], f32::INFINITY), |it| it.ball());
+        let pass = |on: bool, halves: Option<&Vec<Half>>, bit: u8| match halves {
+            Some(h) if on && there(h, ball) => bit,
+            _ => 0,
+        };
+        let solid = d.water.is_none() && d.blend.is_none();
+        let (mid, r) = ball;
+        let near = |l: &vy_dl::Light| {
+            let d = [0, 1, 2].map(|k| f64::from(l.at[k]) - f64::from(mid[k]));
+            let far = f64::from(l.reach + r) * 1.001 + 1e-3;
+            let gone = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > far * far;
+            !gone
+        };
+        Seen {
+            passes: pass(true, Some(&eye), EYE)
+                | pass(solid, mirrored.as_ref(), MIRRORED)
+                | pass(d.casts(), maps[0].as_ref(), NEAR_MAP)
+                | pass(d.casts(), maps[1].as_ref(), FAR_MAP),
+            deep: scene3d::apply(&sc.view, mid)[2] + r,
+            lights: (layer.lights.iter().enumerate())
+                .map(|(i, l)| u32::from(near(l)) << i)
+                .sum(),
+        }
+    };
+    drawn.iter().map(one).collect()
+}
+
+/// `order`, which are lots, with what covers what is behind it drawn from
+/// the front to the back, so that a pixel is coloured once and not for each
+/// thing that stands in it: only what is whole, whose order says nothing,
+/// and each side of `split`, where the lines are drawn, for itself. A lot
+/// goes by its nearest.
 fn from_the_front(
     order: &mut [usize],
     split: usize,
     drawn: &[scene3d::Drawn],
-    lots: &[Lot],
-    deep: &[f32],
+    lots: &[(Lot, Ready)],
 ) {
-    let key = |i: usize| match lots[i] {
-        Lot::Lead(n, _) => (i..i + n as usize)
-            .map(|k| deep[k])
-            .fold(f32::INFINITY, f32::min),
-        _ => deep[i],
+    let whole = |i: &usize| {
+        let d = &drawn[lots[*i].0.of];
+        d.blend.is_none() && d.water.is_none()
     };
-    let whole = |i: &usize| drawn[*i].blend.is_none() && drawn[*i].water.is_none();
     let (one, other) = order.split_at_mut(split.min(order.len()));
     for part in [one, other] {
         let n = part.iter().take_while(|i| whole(i)).count();
-        part[..n].sort_by(|&a, &b| key(a).total_cmp(&key(b)));
+        part[..n].sort_by(|&a, &b| lots[a].0.deep.total_cmp(&lots[b].0.deep));
     }
 }
 
-/// SPEC-L.29.1: `u_wind` for a drawn, its `WIND` or none.
-unsafe fn set_wind(
-    gl: &dyn gles::Gl,
-    at: Option<&gles::UniformLocation>,
-    wind: Option<vy_dl::Wind>,
-) {
-    match wind {
-        Some(w) => gl.uniform_4_f32(at, w.x, w.z, w.phase, 1.0),
-        None => gl.uniform_4_f32(at, 0.0, 0.0, 0.0, 0.0),
-    }
+/// What every program that draws a model is told of each: whether it is
+/// bent, its `WIND` (SPEC-L.29.1) and its `CUT`'s edges (SPEC-L.21.1).
+struct Common {
+    first: Option<gles::UniformLocation>,
+    bend: Said,
+    wind: Said,
+    cut: Said,
+    edges: [Said; 3],
 }
 
-/// Draws `draw` `n` times, instance `k` with the data at `base + k` of
-/// the instances' buffer `vbo` (SPEC-L.17.1).
-unsafe fn issue_instanced(gl: &dyn gles::Gl, draw: &Draw, n: i32, base: i32, vbo: gles::Buffer) {
-    gl.bind_vertex_array(Some(draw.vao));
-    gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
-    let stride = (INSTANCE_FLOATS * 4) as i32;
-    let mut at = base * stride;
-    for (k, size) in [4, 4, 4, 3, 3, 3, 3].into_iter().enumerate() {
-        let loc = INSTANCE_AT + k as u32;
-        gl.enable_vertex_attrib_array(loc);
-        gl.vertex_attrib_pointer_f32(loc, size, gles::FLOAT, false, stride, at);
-        gl.vertex_attrib_divisor(loc, 1);
-        at += size * 4;
+impl Common {
+    /// Of program `p`, which is in use; its textures of joints and of
+    /// instances are bound.
+    unsafe fn new(gl: &dyn gles::Gl, p: gles::Program, joints: [Option<gles::Texture>; 2]) -> Self {
+        let units = [("u_joints", JOINTS_UNIT), ("u_instances", INSTANCES_UNIT)];
+        for ((name, unit), t) in units.into_iter().zip(joints) {
+            gl.active_texture(gles::TEXTURE0 + unit as u32);
+            gl.bind_texture(gles::TEXTURE_2D, t);
+            gl.uniform_1_i32(gl.get_uniform_location(p, name).as_ref(), unit);
+        }
+        gl.active_texture(gles::TEXTURE0);
+        let of = |name: &str| Said::of(gl, p, name);
+        Common {
+            first: gl.get_uniform_location(p, "u_first"),
+            bend: of("u_bend"),
+            wind: of("u_wind"),
+            cut: of("u_cut"),
+            edges: ["u_edges[0]", "u_edges[1]", "u_edges[2]"].map(of),
+        }
     }
-    gl.draw_elements_instanced(gles::TRIANGLES, draw.count, gles::UNSIGNED_SHORT, 0, n);
-    for k in 0..7 {
-        let loc = INSTANCE_AT + k;
-        gl.vertex_attrib_divisor(loc, 0);
-        gl.disable_vertex_attrib_array(loc);
+
+    unsafe fn say(&mut self, gl: &dyn gles::Gl, row: i32, wind: Option<vy_dl::Wind>) {
+        self.bend.int(gl, row);
+        let wind = wind.map_or([0.0; 4], |w| [w.x, w.z, w.phase, 1.0]);
+        self.wind.four(gl, wind);
+    }
+
+    unsafe fn holes(&mut self, gl: &dyn gles::Gl, holes: Option<&scene3d::Holes>) {
+        self.cut.int(gl, i32::from(holes.is_some()));
+        if let Some(h) = holes {
+            for (at, e) in self.edges.iter_mut().zip(h.edges.chunks(4)) {
+                at.four(
+                    gl,
+                    core::array::from_fn(|i| e.get(i).copied().unwrap_or(0.0)),
+                );
+            }
+        }
     }
 }
 
@@ -364,34 +617,12 @@ pub(crate) struct Gl3d {
     /// The joints of a frame's `BEND`, one after the other, made the first
     /// time a frame has one, with the rows it has room for (SPEC-L.3.1).
     joints: Option<(gles::Texture, i32)>,
-    /// The instances of the frame's `MANY` drawn in one call each, made
-    /// the first time a frame has them.
-    instances: Option<gles::Buffer>,
+    /// The instances of a frame, a texture as the joints'.
+    instances: Option<(gles::Texture, i32)>,
     /// The vertices the client makes of a frame's `SPARKS` and `TRAIL`, a
     /// vertex array and its buffer, made the first time a frame has one
     /// (SPEC-L.5.3).
     made: Option<(gles::VertexArray, gles::Buffer)>,
-}
-
-/// Where the program `p` has what `HOLES` declares: `u_cut` and the three
-/// of `u_edges`.
-unsafe fn holes_at(gl: &dyn gles::Gl, p: gles::Program) -> [Option<gles::UniformLocation>; 4] {
-    ["u_cut", "u_edges[0]", "u_edges[1]", "u_edges[2]"].map(|n| gl.get_uniform_location(p, n))
-}
-
-/// SPEC-L.21.1: the edges of what is drawn next, or none.
-unsafe fn set_holes(
-    gl: &dyn gles::Gl,
-    at: &[Option<gles::UniformLocation>; 4],
-    holes: Option<&scene3d::Holes>,
-) {
-    gl.uniform_1_i32(at[0].as_ref(), i32::from(holes.is_some()));
-    if let Some(h) = holes {
-        for (at, e) in at[1..].iter().zip(h.edges.chunks(4)) {
-            let e: [f32; 4] = core::array::from_fn(|i| e.get(i).copied().unwrap_or(0.0));
-            gl.uniform_4_f32(at.as_ref(), e[0], e[1], e[2], e[3]);
-        }
-    }
 }
 
 unsafe fn compile(
@@ -604,6 +835,13 @@ impl Gl3d {
         Ok(Target { tex, fbo, w, h })
     }
 
+    unsafe fn drop_msaa(gl: &dyn gles::Gl, m: Msaa) {
+        gl.delete_framebuffer(m.fbo);
+        for b in m.buffers {
+            gl.delete_renderbuffer(b);
+        }
+    }
+
     unsafe fn drop_target(gl: &dyn gles::Gl, t: Target) {
         gl.delete_framebuffer(t.fbo);
         gl.delete_texture(t.tex);
@@ -619,7 +857,7 @@ impl Gl3d {
             let down = compile(gl, &header, POST_VERTEX, &shared(DOWN), &[])?;
             let blur = compile(gl, &header, POST_VERTEX, &shared(BLUR), &[])?;
             let composite = compile(gl, &header, POST_VERTEX, &shared(COMPOSITE), &[])?;
-            let even = compile(gl, &header, POST_VERTEX, &shared(crate::even::EVEN), &[])?;
+            let even = compile(gl, &header, POST_VERTEX, &shared(vy_glsl::EVEN), &[])?;
             let vao = gl.create_vertex_array().map_err(GlError::Setup)?;
             self.post = Some(Post {
                 down,
@@ -815,12 +1053,8 @@ impl Gl3d {
         h: u32,
         scale: f32,
         layer: &Layer,
-        drawn: &[scene3d::Drawn],
-        buffers: &[Draw],
-        rows: &[i32],
-        cuts: &[Option<(gles::Texture, scene3d::Holes)>],
-        lots: &[Lot],
-        instances: Option<gles::Buffer>,
+        lots: &[(Lot, Ready)],
+        textures: [Option<gles::Texture>; 2],
         shade: &vy_dl::Shade,
         toon: Option<&vy_dl::Toon>,
     ) -> Result<(bool, bool, bool), GlError> {
@@ -845,43 +1079,26 @@ impl Gl3d {
         let at = |name: &str| gl.get_uniform_location(p, name);
         gl.uniform_matrix_4_f32_slice(at("u_view").as_ref(), false, &mat4(&sc.view));
         gl.uniform_matrix_4_f32_slice(at("u_proj").as_ref(), false, &projection(sc, w, h, scale));
-        let (model_at, normal_at) = (at("u_model"), at("u_normal"));
         // SPEC-L.3.1: a BEND bent here too.
-        let bend_at = at("u_bend");
-        gl.active_texture(gles::TEXTURE0 + JOINTS_UNIT as u32);
-        gl.bind_texture(gles::TEXTURE_2D, self.joints.map(|(t, _)| t));
-        gl.uniform_1_i32(at("u_joints").as_ref(), JOINTS_UNIT);
-        gl.active_texture(gles::TEXTURE0);
+        let mut common = Common::new(gl, p, textures);
         // SPEC-L.21.2: a CUT's holes in the pass. Nothing on unit 0 until
         // a CUT binds its image: the pass's own texture, which it draws
         // into, may lie there from the frame before, and WebGL 2 refuses a
         // draw that could read what it writes (INVALID_OPERATION).
-        let cut_at = holes_at(gl, p);
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
         gl.bind_texture(gles::TEXTURE_2D, None);
-        let instanced_at = at("u_instanced");
-        let wind_at = at("u_wind");
-        let unlined_at = at("u_unlined");
-        for ((((d, draw), &row), cut), &lot) in
-            drawn.iter().zip(buffers).zip(rows).zip(cuts).zip(lots)
-        {
-            if d.blend.is_some() || i32::from(d.mesh.flags) & m3::UNLIT != 0 || lot == Lot::Rest {
+        let mut unlined = Said::of(gl, p, "u_unlined");
+        for (lot, it) in lots {
+            if it.unlit || it.blend.is_some() || !lot.seen(EYE) {
                 continue;
             }
-            gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
-            gl.uniform_1_i32(unlined_at.as_ref(), i32::from(d.unlined()));
-            set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
-            set_holes(gl, &cut_at, cut.as_ref().map(|(_, holes)| holes));
-            if let Some((t, _)) = cut {
+            common.say(gl, it.row, it.wind);
+            common.holes(gl, it.cut.as_ref().map(|(_, holes)| holes));
+            unlined.int(gl, i32::from(it.unlined));
+            if let Some((t, _)) = &it.cut {
                 gl.bind_texture(gles::TEXTURE_2D, Some(*t));
             }
-            gl.uniform_1_i32(bend_at.as_ref(), row);
-            gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
-            gl.uniform_matrix_3_f32_slice(normal_at.as_ref(), false, &normal_cols(&d.mesh.matrix));
-            match (lot, instances) {
-                (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
-                _ => draw.issue(gl),
-            }
+            lot.draw(gl, &it.draw, EYE, common.first.as_ref());
         }
         gl.bind_vertex_array(None);
         gl.disable(gles::DEPTH_TEST);
@@ -1318,10 +1535,7 @@ impl Gl3d {
             return Ok(m.fbo);
         }
         if let Some(m) = self.msaa.take() {
-            gl.delete_framebuffer(m.fbo);
-            for b in m.buffers {
-                gl.delete_renderbuffer(b);
-            }
+            Self::drop_msaa(gl, m);
         }
         let (m, status) = Self::new_msaa(gl, w, h, hdr)?;
         let fbo = m.fbo;
@@ -1352,18 +1566,12 @@ impl Gl3d {
             return Ok((m.fbo, t.fbo, t.tex));
         }
         if let Some((m, t)) = self.mirror.take() {
-            gl.delete_framebuffer(m.fbo);
-            for b in m.buffers {
-                gl.delete_renderbuffer(b);
-            }
+            Self::drop_msaa(gl, m);
             Self::drop_target(gl, t);
         }
         let (m, status) = Self::new_msaa(gl, w, h, true)?;
         if status != gles::FRAMEBUFFER_COMPLETE {
-            gl.delete_framebuffer(m.fbo);
-            for b in m.buffers {
-                gl.delete_renderbuffer(b);
-            }
+            Self::drop_msaa(gl, m);
             return Err(GlError::Unsupported("a multisampled frame of half floats"));
         }
         let t = Self::target(gl, w as i32, h as i32, false)?;
@@ -1593,64 +1801,18 @@ impl Gl3d {
                 None => rows.push(-1),
             }
         }
-        let row = 4 * JOINT_TEXELS as usize;
-        let height = data.len().div_ceil(row) as i32;
-        data.resize(height as usize * row, 0.0);
-        if height == 0 && self.joints.is_some() {
+        if data.is_empty() && self.joints.is_some() {
             return Ok(rows);
         }
-        if height == 0 {
-            data.resize(4 * JOINT_TEXELS as usize, 0.0);
-        }
-        let height = height.max(1);
-        let room = self.joints.map_or(0, |(_, r)| r);
-        let tex = match self.joints {
-            Some((t, _)) => t,
-            None => gl.create_texture().map_err(GlError::Draw)?,
-        };
-        gl.active_texture(gles::TEXTURE0 + JOINTS_UNIT as u32);
-        gl.bind_texture(gles::TEXTURE_2D, Some(tex));
-        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 4);
-        gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
-        let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-        if height > room {
-            // Room for twice the rows, at most the 256 the joints of a list
-            // fill (SPEC-L.2.3).
-            let rows_made = (2 * height).clamp(1, JOINT_ROWS);
-            gl.tex_image_2d(
-                gles::TEXTURE_2D,
-                0,
-                gles::RGBA32F as i32,
-                JOINT_TEXELS,
-                rows_made,
-                0,
-                gles::RGBA,
-                gles::FLOAT,
-                gles::PixelUnpackData::Slice(None),
-            );
-            for (k, v) in [
-                (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
-                (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
-                (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
-                (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
-            ] {
-                gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
-            }
-            gl.tex_parameter_i32(gles::TEXTURE_2D, gles::TEXTURE_MAX_LEVEL, 0);
-            self.joints = Some((tex, rows_made));
-        }
-        gl.tex_sub_image_2d(
-            gles::TEXTURE_2D,
-            0,
-            0,
-            0,
+        gles::floats(
+            gl,
+            &mut self.joints,
+            JOINTS_UNIT,
+            data,
             JOINT_TEXELS,
-            height,
-            gles::RGBA,
-            gles::FLOAT,
-            gles::PixelUnpackData::Slice(Some(&bytes)),
-        );
-        gl.active_texture(gles::TEXTURE0);
+            JOINT_ROWS,
+        )
+        .map_err(GlError::Draw)?;
         Ok(rows)
     }
 
@@ -1763,9 +1925,34 @@ impl Gl3d {
         // SPEC-L.5.3: the vertices of the frame's SPARKS and TRAIL, as the
         // reference makes them, in one buffer.
         let made = self.made(gl, drawn)?;
-        let mut buffers = Vec::with_capacity(drawn.len());
-        for (d, m) in drawn.iter().zip(made) {
-            buffers.push(match (d.source, m) {
+        // SPEC-L.3.1: the joints of the frame's BEND, one after the other.
+        let rows = self.joints(gl, drawn)?;
+        // SPEC-D.7.5: the sun's shadow map; and a FAR's, where the first
+        // does not reach (SPEC-L.25.1).
+        let far = layer
+            .far
+            .filter(|_| shadows)
+            .map(|f| (f, Sun::new(&scene3d::far_scene(sc, &f))));
+        // What is drawn alike in one call, of what each pass sees.
+        let maps = [shadows.then_some(&sun), far.as_ref().map(|f| &f.1)];
+        // With a MIRROR its image, of what the eye's water may read.
+        let pool = mirrored(layer, drawn, (w, h, scale));
+        let seen = seen(layer, drawn, images, (w, h, scale), pool, maps);
+        let (lots, data) = lots(drawn, &seen);
+        gles::floats(
+            gl,
+            &mut self.instances,
+            INSTANCES_UNIT,
+            data,
+            JOINT_TEXELS,
+            INSTANCE_ROWS,
+        )
+        .map_err(GlError::Draw)?;
+        let textures = [self.joints, self.instances].map(|t| t.map(|(t, _)| t));
+        let mut ready = Vec::with_capacity(lots.len());
+        for lot in lots {
+            let d = &drawn[lot.of];
+            let draw = match (d.source, made[lot.of]) {
                 (Some(source), _) => {
                     let (vao, count) = self.model(gl, cache, d.mesh.model, source)?;
                     Draw {
@@ -1776,50 +1963,41 @@ impl Gl3d {
                 }
                 (None, Some(draw)) => draw,
                 (None, None) => unreachable!("a drawn without a model is made"),
-            });
-        }
-        // SPEC-L.3.1: the joints of the frame's BEND, one after the other.
-        let rows = self.joints(gl, drawn)?;
-        // A MANY's instances, one call a run (SPEC-L.17.1).
-        let deep = depths(drawn, &sc.view, images);
-        let (lots, data) = lots(drawn, &deep);
-        if !data.is_empty() {
-            let vbo = match self.instances {
-                Some(b) => b,
-                None => {
-                    let b = gl.create_buffer().map_err(GlError::Draw)?;
-                    self.instances = Some(b);
-                    b
-                }
             };
-            gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
-            let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
-            gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &bytes, gles::STREAM_DRAW);
-            gl.bind_buffer(gles::ARRAY_BUFFER, None);
-        }
-        let instances = self.instances;
-        let joints_tex = self.joints.map(|(t, _)| t);
-        let bind_joints = |p: gles::Program| {
-            gl.active_texture(gles::TEXTURE0 + JOINTS_UNIT as u32);
-            gl.bind_texture(gles::TEXTURE_2D, joints_tex);
-            gl.uniform_1_i32(gl.get_uniform_location(p, "u_joints").as_ref(), JOINTS_UNIT);
-            gl.active_texture(gles::TEXTURE0);
-        };
-        // SPEC-L.21: the image and the edge of each drawn's CUT, the
-        // texture the layer's program reads too.
-        let mut cuts = Vec::with_capacity(drawn.len());
-        for d in drawn {
-            cuts.push(match layer.cut_for(d) {
+            // SPEC-L.21: the image and the edge of a CUT, the texture the
+            // layer's program reads too.
+            let cut = match layer.cut_for(d) {
                 Some((_, holes)) => Some((self.image(gl, images, d.mesh.image, linear)?, holes)),
                 None => None,
-            });
+            };
+            let unlit = i32::from(d.mesh.flags) & m3::UNLIT != 0;
+            let image = match d.image {
+                Some(_) => Some(self.image(gl, images, d.mesh.image, linear)?),
+                None => None,
+            };
+            // SPEC-L.19.1: a lit MESH whose image has a MATTER, its map.
+            let matter = layer
+                .matter_of(d.mesh.image)
+                .filter(|_| d.blend.is_none() && !unlit && image.is_some());
+            let matter = match matter {
+                Some(m) => Some((self.image(gl, images, m.map, linear)?, m.glow)),
+                None => None,
+            };
+            let it = Ready {
+                draw,
+                row: rows[lot.of],
+                wind: layer.wind_for(d),
+                cut,
+                unlit,
+                unlined: d.unlined(),
+                blend: d.blend,
+                image,
+                matter,
+            };
+            ready.push((lot, it));
         }
-        // SPEC-D.7.5: the sun's shadow map; and a FAR's, where the first
-        // does not reach (SPEC-L.25.1).
-        let far = layer.far.filter(|_| shadows).map(|f| {
-            let fs = Sun::new(&scene3d::far_scene(sc, &f));
-            (f, self::light(&fs))
-        });
+        let lots = ready;
+        let far = far.map(|(f, fs)| (f, self::light(&fs)));
         if far.is_some() {
             self.far_used = self.frame;
         }
@@ -1834,11 +2012,11 @@ impl Gl3d {
             }),
             None => None,
         };
-        let mut maps = vec![(self.shadow_fbo, light)];
+        let mut maps = vec![(self.shadow_fbo, light, NEAR_MAP)];
         if let (Some((_, fl)), Some((_, fbo))) = (far, far_map) {
-            maps.push((fbo, fl));
+            maps.push((fbo, fl, FAR_MAP));
         }
-        for (map_fbo, map_light) in maps.into_iter().filter(|_| shadows) {
+        for (map_fbo, map_light, pass) in maps.into_iter().filter(|_| shadows) {
             gl.bind_framebuffer(gles::FRAMEBUFFER, Some(map_fbo));
             gl.viewport(0, 0, SIDE, SIDE);
             gl.clear_depth_f32(1.0);
@@ -1849,7 +2027,9 @@ impl Gl3d {
                 (self.shadow_program, false),
                 (self.shadow_cut_program, true),
             ] {
-                if !cuts.iter().any(|c| c.is_some() == holes) {
+                let its = |(lot, it): &&(Lot, Ready)| it.cut.is_some() == holes && lot.seen(pass);
+                let mut its = lots.iter().filter(its).peekable();
+                if its.peek().is_none() {
                     continue;
                 }
                 gl.use_program(Some(p));
@@ -1858,32 +2038,16 @@ impl Gl3d {
                     false,
                     &map_light,
                 );
-                let model_at = gl.get_uniform_location(p, "u_model");
-                let bend_at = gl.get_uniform_location(p, "u_bend");
-                let cut_at = gl.get_uniform_location(p, "u_cut");
+                let mut common = Common::new(gl, p, textures);
+                let mut cut_at = Said::of(gl, p, "u_cut");
                 gl.uniform_1_i32(gl.get_uniform_location(p, "u_tex").as_ref(), 0);
-                gl.active_texture(gles::TEXTURE0);
-                bind_joints(p);
-                let instanced_at = gl.get_uniform_location(p, "u_instanced");
-                let wind_at = gl.get_uniform_location(p, "u_wind");
-                for ((((d, draw), &row), cut), &lot) in
-                    drawn.iter().zip(&buffers).zip(&rows).zip(&cuts).zip(&lots)
-                {
-                    if !d.casts() || lot == Lot::Rest || cut.is_some() != holes {
-                        continue;
-                    }
-                    gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
-                    set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
-                    if let Some((t, holes)) = cut {
-                        gl.uniform_1_f32(cut_at.as_ref(), holes.edges[0]);
+                for (lot, it) in its {
+                    common.say(gl, it.row, it.wind);
+                    if let Some((t, holes)) = &it.cut {
+                        cut_at.float(gl, holes.edges[0]);
                         gl.bind_texture(gles::TEXTURE_2D, Some(*t));
                     }
-                    gl.uniform_1_i32(bend_at.as_ref(), row);
-                    gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&d.mesh.matrix));
-                    match (lot, instances) {
-                        (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
-                        _ => draw.issue(gl),
-                    }
+                    lot.draw(gl, &it.draw, pass, common.first.as_ref());
                 }
             }
         }
@@ -1901,21 +2065,7 @@ impl Gl3d {
             };
             let sh = shade.unwrap_or(none);
             let toon = layer.toon.filter(|_| layer.inks());
-            self.shade_passes(
-                gl,
-                w,
-                h,
-                scale,
-                layer,
-                drawn,
-                &buffers,
-                &rows,
-                &cuts,
-                &lots,
-                instances,
-                &sh,
-                toon.as_ref(),
-            )?
+            self.shade_passes(gl, w, h, scale, layer, &lots, textures, &sh, toon.as_ref())?
         } else {
             (false, false, false)
         };
@@ -1930,7 +2080,7 @@ impl Gl3d {
         gl.depth_mask(true);
         // The frame, 4 x multisampled; with a MIRROR its image first, in a
         // frame of its own cleared to nothing (SPEC-L.23.1).
-        let mirror_op = layer.mirror.filter(|_| linear);
+        let mirror_op = pool.map(|(m, _)| m);
         let mirror_frame = match mirror_op {
             Some(_) => {
                 self.mirror_used = self.frame;
@@ -1956,7 +2106,12 @@ impl Gl3d {
                 gl.clear_color(clear[0], clear[1], clear[2], 1.0);
             }
             gl.clear_depth_f32(1.0);
+            gl.depth_mask(true);
             gl.clear(gles::COLOR_BUFFER_BIT | gles::DEPTH_BUFFER_BIT);
+            if let Some((_, [x0, y0, x1, y1])) = pool.filter(|_| in_mirror) {
+                gl.enable(gles::SCISSOR_TEST);
+                gl.scissor(x0, h as i32 - y1, x1 - x0, y1 - y0);
+            }
             let p = self.program;
             gl.use_program(Some(p));
             let at = |name: &str| gl.get_uniform_location(p, name);
@@ -2070,12 +2225,13 @@ impl Gl3d {
             gl.bind_texture(gles::TEXTURE_2D, ao_tex);
             gl.uniform_1_i32(at("u_ao").as_ref(), 2);
             gl.active_texture(gles::TEXTURE0);
-            let relief_at = at("u_relief");
-            let (rim_at, rim_width_at) = (at("u_rim"), at("u_rim_width"));
-            let sheer_at = at("u_sheer");
-            let turned_at = at("u_turned");
-            let cut_at = holes_at(gl, p);
-            let (has_map_at, glow_at) = (at("u_has_map"), at("u_glow"));
+            let said = |name: &str| Said::of(gl, p, name);
+            let mut relief_is = said("u_relief");
+            let (mut rim_is, mut rim_width) = (said("u_rim"), said("u_rim_width"));
+            let mut sheer_is = said("u_sheer");
+            let mut turned = said("u_turned");
+            let mut reached = said("u_reached");
+            let (mut has_map, mut glow) = (said("u_has_map"), said("u_glow"));
             gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
             // SPEC-L.31: a CLOUDS's image, its bytes as numbers; nothing on
             // its unit without one.
@@ -2098,101 +2254,94 @@ impl Gl3d {
             gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
             gl.bind_texture(gles::TEXTURE_2D, None);
             gl.active_texture(gles::TEXTURE0);
-            let (water_at, water_colour_at) = (at("u_water"), at("u_water_colour"));
+            let (mut water, water_colour_at) = (said("u_water"), at("u_water_colour"));
             let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
-            let (model_at, normal_at) = (at("u_model"), at("u_normal"));
-            let (tint_at, gloss_at) = (at("u_tint"), at("u_gloss"));
-            let (unlit_at, receive_at, has_tex_at) =
-                (at("u_unlit"), at("u_receive"), at("u_has_tex"));
-            let (blend_at, opacity_at) = (at("u_blend"), at("u_opacity"));
-            let vertex_alpha_at = at("u_vertex_alpha");
-            let bend_at = at("u_bend");
-            bind_joints(p);
-            let instanced_at = at("u_instanced");
-            let wind_at = at("u_wind");
+            let mut gloss = said("u_gloss");
+            let (mut unlit, mut receive) = (said("u_unlit"), said("u_receive"));
+            let mut has_tex = said("u_has_tex");
+            let (mut blend, mut opacity) = (said("u_blend"), said("u_opacity"));
+            let mut vertex_alpha = said("u_vertex_alpha");
+            let mut common = Common::new(gl, p, textures);
+            // What lies on the image's and the map's units, and how what is
+            // drawn is blended.
+            let (mut tex, mut map) = (None, None);
+            let mut blends = None;
             // SPEC-L.7.4: with lines, what is lit first, then the lines, then
             // the unlit and what is seen through.
             let inks = layer.toon.filter(|_| lines && !in_mirror);
-            let (mut order, inks_at) = scene3d::drawing_order(drawn, inks.is_some());
-            from_the_front(&mut order, inks_at, drawn, &lots, &deep);
+            let (order, inks_at) = scene3d::drawing_order(drawn, inks.is_some());
+            let mut of = vec![None; drawn.len()];
+            for (k, (lot, _)) in lots.iter().enumerate() {
+                of[lot.of] = Some(k);
+            }
+            let split = order.len().min(inks_at);
+            let inks_at = order[..split].iter().filter(|&&i| of[i].is_some()).count();
+            let mut order: Vec<usize> = order.into_iter().filter_map(|i| of[i]).collect();
+            from_the_front(&mut order, inks_at, drawn, &lots);
+            let pass = if in_mirror { MIRRORED } else { EYE };
             for (turn, i) in order.into_iter().map(Some).chain([None]).enumerate() {
                 if let Some(t) = inks.filter(|_| turn == inks_at) {
                     let shaft = shafts(layer.look);
                     let exposure = layer.look.map_or(1.0, |l| l.exposure);
                     self.lay_lines(gl, sc, t.ink_rgb, exposure, shaft);
                     gl.use_program(Some(p));
+                    blends = None;
                 }
                 let Some(i) = i else { break };
-                let (d, draw, row, cut, lot) = (&drawn[i], &buffers[i], rows[i], &cuts[i], lots[i]);
+                let (lot, it) = &lots[i];
+                let d = &drawn[lot.of];
                 // Water and what is laid over are not in the mirror
-                // (SPEC-L.23.1).
-                if (in_mirror && (d.water.is_some() || d.blend.is_some())) || lot == Lot::Rest {
+                // (SPEC-L.23.1), and never seen there.
+                if !lot.seen(pass) {
                     continue;
                 }
-                gl.uniform_1_i32(instanced_at.as_ref(), i32::from(lot != Lot::One));
-                set_wind(gl, wind_at.as_ref(), layer.wind_for(d));
-                gl.uniform_1_i32(vertex_alpha_at.as_ref(), i32::from(d.made.is_some()));
+                common.say(gl, it.row, it.wind);
+                vertex_alpha.int(gl, i32::from(d.made.is_some()));
                 // SPEC-L.21.1: a CUT's edge.
-                set_holes(gl, &cut_at, cut.as_ref().map(|(_, holes)| holes));
+                common.holes(gl, it.cut.as_ref().map(|(_, holes)| holes));
                 let mesh = d.mesh;
-                gl.uniform_1_i32(turned_at.as_ref(), i32::from(d.joints.is_some()));
-                gl.uniform_1_i32(bend_at.as_ref(), row);
-                let flags = i32::from(mesh.flags);
+                turned.int(gl, i32::from(d.joints.is_some()));
+                reached.int(gl, lot.lights as i32);
                 // SPEC-H.3.2: a GLASS is laid over the samples, premultiplied,
                 // and leaves their depth.
-                match d.blend {
-                    None => {
-                        gl.disable(gles::BLEND);
-                        gl.depth_mask(true);
-                        gl.uniform_1_i32(blend_at.as_ref(), 0);
-                        gl.uniform_1_f32(opacity_at.as_ref(), 1.0);
-                    }
-                    Some(b) => {
-                        gl.enable(gles::BLEND);
-                        gl.depth_mask(false);
-                        if b.additive {
-                            gl.blend_func(gles::ONE, gles::ONE);
-                        } else {
-                            gl.blend_func(gles::ONE, gles::ONE_MINUS_SRC_ALPHA);
+                let how = d.blend.map(|b| b.additive);
+                if blends != Some(how) {
+                    blends = Some(how);
+                    gl.depth_mask(how.is_none());
+                    match how {
+                        None => gl.disable(gles::BLEND),
+                        Some(additive) => {
+                            gl.enable(gles::BLEND);
+                            let under = if additive {
+                                gles::ONE
+                            } else {
+                                gles::ONE_MINUS_SRC_ALPHA
+                            };
+                            gl.blend_func(gles::ONE, under);
                         }
-                        gl.uniform_1_i32(blend_at.as_ref(), if b.additive { 2 } else { 1 });
-                        gl.uniform_1_f32(opacity_at.as_ref(), b.opacity);
                     }
                 }
-                gl.uniform_matrix_4_f32_slice(model_at.as_ref(), false, &mat4(&mesh.matrix));
-                gl.uniform_matrix_3_f32_slice(
-                    normal_at.as_ref(),
-                    false,
-                    &normal_cols(&mesh.matrix),
-                );
-                gl.uniform_3_f32(tint_at.as_ref(), mesh.tint[0], mesh.tint[1], mesh.tint[2]);
-                gl.uniform_1_f32(gloss_at.as_ref(), mesh.gloss);
-                gl.uniform_1_i32(unlit_at.as_ref(), i32::from(flags & m3::UNLIT != 0));
-                gl.uniform_1_i32(receive_at.as_ref(), i32::from(d.receives()));
-                gl.uniform_1_i32(has_tex_at.as_ref(), i32::from(d.image.is_some()));
+                blend.int(gl, how.map_or(0, |additive| 1 + i32::from(additive)));
+                opacity.float(gl, d.blend.map_or(1.0, |b| b.opacity));
+                gloss.float(gl, mesh.gloss);
+                unlit.int(gl, i32::from(it.unlit));
+                receive.int(gl, i32::from(d.receives()));
+                has_tex.int(gl, i32::from(it.image.is_some()));
                 // SPEC-I.3.6: a lit MESH whose image has a relief.
-                let relief = if d.blend.is_none() && flags & m3::UNLIT == 0 {
-                    layer.relief_of(mesh.image).unwrap_or(0.0)
-                } else {
-                    0.0
-                };
-                gl.uniform_1_f32(relief_at.as_ref(), relief);
+                let lit = d.blend.is_none() && !it.unlit;
+                let relief = layer.relief_of(mesh.image).filter(|_| lit);
+                relief_is.float(gl, relief.unwrap_or(0.0));
                 // SPEC-L.11.1: a lit MESH whose image has a RIM.
-                let rim = layer
-                    .rim_of(mesh.image)
-                    .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
-                gl.uniform_1_f32(rim_at.as_ref(), rim.map_or(0.0, |r| r.strength));
+                let lit = lit && it.image.is_some();
+                let rim = layer.rim_of(mesh.image).filter(|_| lit);
+                rim_is.float(gl, rim.map_or(0.0, |r| r.strength));
+                rim_width.float(gl, rim.map_or(1.0, |r| r.width));
                 // SPEC-L.27.1: a lit MESH whose image has a SHEER.
-                let sheer = layer.sheer_of(mesh.image).filter(|_| {
-                    d.blend.is_none()
-                        && d.water.is_none()
-                        && flags & m3::UNLIT == 0
-                        && d.image.is_some()
-                });
-                gl.uniform_1_f32(sheer_at.as_ref(), sheer.unwrap_or(0.0));
-                gl.uniform_1_f32(rim_width_at.as_ref(), rim.map_or(1.0, |r| r.width));
+                let sheer = layer.sheer_of(mesh.image);
+                let sheer = sheer.filter(|_| lit && d.water.is_none());
+                sheer_is.float(gl, sheer.unwrap_or(0.0));
                 // SPEC-L.15: a WATER's colour, time and waves.
-                gl.uniform_1_i32(water_at.as_ref(), i32::from(d.water.is_some()));
+                water.int(gl, i32::from(d.water.is_some()));
                 if let Some(wt) = d.water {
                     let c = wt.colour;
                     gl.uniform_3_f32(water_colour_at.as_ref(), c[0], c[1], c[2]);
@@ -2203,28 +2352,24 @@ impl Gl3d {
                         gl.uniform_4_f32(at.as_ref(), way[0], way[1], w[2], gone);
                     }
                 }
-                // SPEC-L.19.1: a lit MESH whose image has a MATTER, its map.
-                let matter = layer
-                    .matter_of(mesh.image)
-                    .filter(|_| d.blend.is_none() && flags & m3::UNLIT == 0 && d.image.is_some());
-                gl.uniform_1_i32(has_map_at.as_ref(), i32::from(matter.is_some()));
-                gl.uniform_1_f32(glow_at.as_ref(), matter.map_or(0.0, |m| m.glow));
-                if let Some(m) = matter {
-                    let t = self.image(gl, images, m.map, linear)?;
+                // SPEC-L.19.1: its MATTER, and the image itself.
+                has_map.int(gl, i32::from(it.matter.is_some()));
+                glow.float(gl, it.matter.map_or(0.0, |m| m.1));
+                let t = it.matter.map(|m| m.0);
+                if t.is_some() && map != t {
+                    map = t;
                     gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
-                    gl.bind_texture(gles::TEXTURE_2D, Some(t));
+                    gl.bind_texture(gles::TEXTURE_2D, t);
                     gl.active_texture(gles::TEXTURE0);
                 }
-                if d.image.is_some() {
-                    let t = self.image(gl, images, mesh.image, linear)?;
-                    gl.bind_texture(gles::TEXTURE_2D, Some(t));
+                if it.image.is_some() && tex != it.image {
+                    tex = it.image;
+                    gl.bind_texture(gles::TEXTURE_2D, tex);
                 }
-                match (lot, instances) {
-                    (Lot::Lead(n, base), Some(vbo)) => issue_instanced(gl, draw, n, base, vbo),
-                    _ => draw.issue(gl),
-                }
+                lot.draw(gl, &it.draw, pass, common.first.as_ref());
             }
             if let (true, Some((f, resolved, _))) = (in_mirror, mirror_frame) {
+                gl.disable(gles::SCISSOR_TEST);
                 // Each pixel the mean of its samples: the colours they got over
                 // 4, and how many got one over 4 (SPEC-L.23.1).
                 gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(f));
@@ -2331,15 +2476,10 @@ impl Gl3d {
     pub(crate) unsafe fn page_drawn(&mut self, gl: &dyn gles::Gl, layer: bool) {
         self.frame += 1;
         if !layer {
-            // Emptied and not deleted: the arrays of every model drawn with
-            // it still point to it, and GL keeps a deleted buffer, with all
-            // it holds, until the last of them is gone (granskning 0165).
-            if let Some(b) = self.instances {
-                gl.bind_buffer(gles::ARRAY_BUFFER, Some(b));
-                gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &[], gles::STREAM_DRAW);
-                gl.bind_buffer(gles::ARRAY_BUFFER, None);
-            }
-            if let Some((t, _)) = self.joints.take() {
+            for (t, _) in [self.joints.take(), self.instances.take()]
+                .into_iter()
+                .flatten()
+            {
                 gl.delete_texture(t);
             }
             if let Some((vao, vbo)) = self.made.take() {
@@ -2347,10 +2487,7 @@ impl Gl3d {
                 gl.delete_buffer(vbo);
             }
             if let Some(m) = self.msaa.take() {
-                gl.delete_framebuffer(m.fbo);
-                for b in m.buffers {
-                    gl.delete_renderbuffer(b);
-                }
+                Self::drop_msaa(gl, m);
             }
             if let Some(post) = self.post.as_mut() {
                 for t in [post.hdr.take(), post.bytes.take()].into_iter().flatten() {
@@ -2371,10 +2508,7 @@ impl Gl3d {
         // first: kept while layers have them, and a while after.
         if !layer || frame - self.mirror_used > TTL_FRAMES {
             if let Some((m, t)) = self.mirror.take() {
-                gl.delete_framebuffer(m.fbo);
-                for b in m.buffers {
-                    gl.delete_renderbuffer(b);
-                }
+                Self::drop_msaa(gl, m);
                 Self::drop_target(gl, t);
             }
         }
@@ -2417,10 +2551,10 @@ impl Gl3d {
 mod tests {
     use super::*;
 
-    /// SPEC-L.17.1: a `MANY`'s instances are each a `MESH`; the GPU draws a
-    /// run of them in one call, with each instance's matrix, normal matrix
-    /// and tint from a buffer. A `MESH` beside them, and a `MANY` of one,
-    /// are drawn alone.
+    /// SPEC-L.17.1: a `MANY`'s instances are each a `MESH`; the GPU draws what
+    /// is of one model and drawn alike in one call, each with its matrix,
+    /// normal matrix and tint from a texture, and nothing that a pass does not
+    /// see. A `MESH` beside them that shines more is drawn alone.
     #[test]
     fn spec_l_17_1_a_manys_instances_are_drawn_in_one_call() {
         use vy_dl::{Many, Mesh, Op, Scene};
@@ -2465,31 +2599,80 @@ mod tests {
             shadow_reach: 20.0,
             clear: [0.0; 3],
         };
-        let mesh = Op::Mesh(Mesh {
-            model: 1,
-            matrix: id,
-            image: 0,
-            tint: [1.0; 3],
-            gloss: 0.0,
-            flags: 6,
-        });
-        let ops = [Op::Scene(scene), mesh, many(3), many(1)];
+        let mesh = |gloss: f32| {
+            Op::Mesh(Mesh {
+                model: 1,
+                matrix: id,
+                image: 0,
+                tint: [1.0; 3],
+                gloss,
+                flags: 6,
+            })
+        };
+        let ops = [Op::Scene(scene), mesh(0.0), mesh(0.5), many(3), many(1)];
         let layer = scene3d::layer(&ops, &images).unwrap();
-        let still = vec![0.0; layer.meshes.len()];
-        let (lots, data) = lots(&layer.meshes, &still);
-        assert_eq!(
-            lots,
-            [Lot::One, Lot::Lead(3, 0), Lot::Rest, Lot::Rest, Lot::One]
+        let still = Seen {
+            passes: EYE,
+            deep: 0.0,
+            lights: 0,
+        };
+        let of = |seen: &[Seen]| {
+            let (lots, data) = lots(&layer.meshes, seen);
+            let runs = lots.into_iter().map(|l| (l.of, l.runs)).collect::<Vec<_>>();
+            (runs, data)
+        };
+        let (runs, data) = of(&[still; 6]);
+        assert_eq!(runs, [(0, vec![(EYE, 0, 5)]), (1, vec![(EYE, 5, 1)])]);
+        assert_eq!(data.len(), 6 * INSTANCE_FLOATS);
+        // The second of the MANY's three: its matrix's rows, its normal
+        // matrix's columns and its tint.
+        let third = &data[2 * INSTANCE_FLOATS..3 * INSTANCE_FLOATS];
+        assert_eq!(&third[..12], &at(1.0));
+        assert_eq!(&third[12..21], &normal_cols(&at(1.0)));
+        assert_eq!(&third[21..], &[1.0, 0.5, 0.25]);
+        assert!(INSTANCE.contains(&format!("INSTANCE_ROW = {};", JOINT_TEXELS / 6)));
+        // Those of them each pass sees lie together, the eye's nearest first;
+        // what none sees is not there.
+        let see = |passes, deep| Seen {
+            passes,
+            deep,
+            ..still
+        };
+        let both = EYE | NEAR_MAP;
+        let seen = [
+            see(NEAR_MAP, 1.0),
+            see(0, 1.0),
+            see(both, 3.0),
+            see(EYE, 4.0),
+            see(both, 2.0),
+            see(0, 0.0),
+        ];
+        let (runs, data) = of(&seen);
+        let its = vec![(EYE, 0, 1), (both, 1, 2), (NEAR_MAP, 3, 1)];
+        assert_eq!(runs, [(0, its), (1, vec![])]);
+        assert_eq!(data[INSTANCE_FLOATS + 3], 2.0);
+    }
+
+    /// What is outside what is drawn is left out, and never what may touch
+    /// it: a ball is there until all of it is behind one of the sides.
+    #[test]
+    fn what_no_pass_can_see_is_left_out() {
+        let id = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        // From -1 to 1 along x, and along z from 2 on, twice as large there.
+        let all = halves(
+            &id,
+            &[
+                [1.0, 0.0, 0.0, 1.0],
+                [-1.0, 0.0, 0.0, 1.0],
+                [0.0, 0.0, 2.0, -4.0],
+            ],
         );
-        assert_eq!(data.len(), 3 * INSTANCE_FLOATS);
-        // The second instance: its matrix's rows, its normal matrix's
-        // columns and its tint.
-        let second = &data[INSTANCE_FLOATS..2 * INSTANCE_FLOATS];
-        assert_eq!(&second[..12], &at(1.0));
-        assert_eq!(&second[12..21], &normal_cols(&at(1.0)));
-        assert_eq!(&second[21..], &[1.0, 0.5, 0.25]);
-        assert!(INSTANCE.contains("in vec3 in_tint;"));
-        assert_eq!(ATTRIBUTES[INSTANCE_AT as usize], "in_m0");
+        assert!(there(&all, ([1.9, 50.0, 3.0], 1.0)));
+        assert!(!there(&all, ([2.1, 50.0, 3.0], 1.0)));
+        assert!(!there(&all, ([-2.1, 0.0, 3.0], 1.0)));
+        assert!(there(&all, ([0.0, 0.0, 1.1], 1.0)));
+        assert!(!there(&all, ([0.0, 0.0, 0.9], 1.0)));
+        assert!(there(&all, ([f32::NAN, 0.0, 0.0], 1.0)));
     }
 
     /// SPEC-D.7.4, SPEC-D.7.5: the numbers of the frozen rules that the

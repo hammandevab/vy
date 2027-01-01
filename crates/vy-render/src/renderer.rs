@@ -130,6 +130,9 @@ pub struct Renderer {
     /// one: about what they cost in the next.
     #[cfg(feature = "gpu")]
     on_top: u64,
+    /// What the page's meshes cost when they were last counted.
+    #[cfg(feature = "gpu")]
+    counted: crate::counted::Counted,
 }
 
 /// A frame resolved for drawing (steps 1 and 2 of the module docs): what
@@ -195,6 +198,8 @@ impl Renderer {
             no_layers: false,
             #[cfg(feature = "gpu")]
             on_top: 0,
+            #[cfg(feature = "gpu")]
+            counted: Default::default(),
         }
     }
 
@@ -519,12 +524,13 @@ impl Renderer {
                     // counted out only when it may not (SPEC-9.3.3).
                     let spare = self.on_top.saturating_add(budget / SPARE_SHARE);
                     let (models, w, h) = (&images.models, width, height);
-                    let quick =
-                        crate::scene3d::charge_at_most(&layer, models, w, h, scale, budget, spare);
-                    at_most = quick.is_some();
-                    let charge = quick.unwrap_or_else(|| {
-                        crate::scene3d::charge(&layer, width, height, scale, budget)
-                    });
+                    let (charge, about) = self.counted.charge(
+                        &layer,
+                        (images.id(), models),
+                        (w, h, scale),
+                        (budget, spare),
+                    );
+                    at_most = about;
                     charge_took = Some(started.elapsed());
                     match target.draw_layer(gl, &layer, charge.meshes, width, height, scale, images)
                     {

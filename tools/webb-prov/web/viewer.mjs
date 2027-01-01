@@ -232,6 +232,47 @@ function browsers(e, lock = false) {
   return e.ctrlKey || e.altKey;
 }
 
+/**
+ * The speed meter (`?fart`): a picture of it says what a page is slow for.
+ * `card` is what the browser draws with; the returned function takes each
+ * picture's tick() and the size it was drawn in, and the meter says twice a
+ * second what the middle one of them took.
+ */
+function speedMeter(card, over) {
+  const box = document.createElement('pre');
+  box.id = 'vy-fart';
+  box.textContent = 'Mäter …';
+  over.append(box);
+  let all = [];
+  let from = performance.now();
+  let before = from;
+  const middle = (of) => {
+    const v = all.map(of).filter((x) => x !== null).sort((a, b) => a - b);
+    return v.length > 0 ? v[v.length >> 1] : null;
+  };
+  const ms = (v) => (v === null ? 'okänt' : `${v.toFixed(1).replace('.', ',')} ms`);
+  return (r, { w, h, scale, pw, ph }) => {
+    const now = performance.now();
+    all.push({ every: now - before, page: r.frameMs, draw: r.drawMs, ...r.measured });
+    before = now;
+    if (now - from < 500) return;
+    const every = middle((a) => a.every);
+    const page = middle((a) => a.page);
+    const draw = middle((a) => a.draw);
+    const longest = Math.max(...all.map((a) => a.every));
+    box.textContent = [
+      `${Math.round(1000 * all.length / (now - from))} bilder i sekunden, den längsta ${ms(longest)}`,
+      `sidan ${ms(page)}, ritningen ${ms(draw)}, väntan ${ms(Math.max(0, every - page - draw))}`,
+      `grafikkortet ${ms(middle((a) => a.cardMs))}`,
+      `${middle((a) => a.calls)} ritanrop, ${Math.round(middle((a) => a.triangles) / 1000)} tusen trianglar`,
+      `${pw} × ${ph} punkter (${w} × ${h}, skala ${scale} av ${devicePixelRatio})`,
+      card,
+    ].join('\n');
+    all = [];
+    from = now;
+  };
+}
+
 async function main() {
   // The script runs: the server's "loading" (and the line the stylesheet
   // shows if it stays) gives way.
@@ -384,6 +425,10 @@ async function main() {
   // ---- frames: one tick in flight at a time ----------------------------------
   let busy = false;
   let resting = false;
+  // `?fart` in the address: how fast the page goes, and where the time goes,
+  // over the page's corner.
+  const meter = gpu && new URLSearchParams(location.search).has('fart')
+    ? speedMeter(await page.measure(), document.getElementById('vy').parentElement) : null;
   const loop = async () => {
     if (stopped) return;
     requestAnimationFrame(loop);
@@ -421,6 +466,7 @@ async function main() {
           maxPixels = fine.took(at - drawnAt) ?? maxPixels;
           drawnAt = at;
         }
+        meter?.(r, size);
         canvas.dataset.frameLastMs = r.frameMs.toFixed(1);
         frameTimes.push(r.frameMs);
         if (frameTimes.length > DRAWS) frameTimes.shift();
