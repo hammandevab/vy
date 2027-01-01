@@ -15,7 +15,7 @@ use crate::math::{
     add, at, cos, cross, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z,
     turned, unit, M34, V3,
 };
-use crate::models::{self, part, Lay};
+use crate::models::{self, Lay};
 use crate::props;
 use crate::rig::{self, Hold, Stance};
 use alloc::vec::Vec;
@@ -42,39 +42,38 @@ pub mod image {
     pub const ROOF: u16 = 10;
     pub const METAL: u16 = 11;
     pub const SKY: u16 = 12;
-    pub const CLOTH: u16 = 13;
-    pub const WOOD: u16 = 14;
-    pub const PAVING: u16 = 15;
-    pub const HOUSE_PLASTER: u16 = 16;
-    pub const HOUSE_BRICK: u16 = 17;
-    pub const GRASS: u16 = 18;
-    pub const LEAVES: u16 = 19;
-    pub const HAY: u16 = 20;
-    pub const ROCK: u16 = 21;
+    pub const WOOD: u16 = 13;
+    pub const PAVING: u16 = 14;
+    pub const HOUSE_PLASTER: u16 = 15;
+    pub const HOUSE_BRICK: u16 = 16;
+    pub const GRASS: u16 = 17;
+    pub const LEAVES: u16 = 18;
+    pub const HAY: u16 = 19;
+    pub const ROCK: u16 = 20;
     /// The factory's (Arena 28): yellow and black stripes, and grating.
-    pub const HAZARD: u16 = 22;
-    pub const GRATING: u16 = 23;
+    pub const HAZARD: u16 = 21;
+    pub const GRATING: u16 = 22;
     /// Its walls' steel sheet, and the goods on its racks (granskning
     /// 0106, fynd 7: they were the container's and the crate's).
-    pub const CLADDING: u16 = 24;
-    pub const GOODS: u16 = 25;
+    pub const CLADDING: u16 = 23;
+    pub const GOODS: u16 = 24;
     /// The jungle's (Arena 29): its thick of leaves, its floor of earth
     /// and fallen leaves, and a stream's water.
-    pub const JUNGLE: u16 = 26;
-    pub const FOREST: u16 = 27;
-    pub const WATER: u16 = 28;
+    pub const JUNGLE: u16 = 25;
+    pub const FOREST: u16 = 26;
+    pub const WATER: u16 = 27;
     /// The mountain's (Arena 30): snow, and a frozen lake's ice.
-    pub const SNOW: u16 = 29;
-    pub const ICE: u16 = 30;
+    pub const SNOW: u16 = 28;
+    pub const ICE: u16 = 29;
     /// Its thickets of firs under snow.
-    pub const FIRS: u16 = 31;
+    pub const FIRS: u16 = 30;
     /// Virveln's (Arena 32): its stands full of people, and the fair's
     /// tents in red and white.
-    pub const STANDS: u16 = 32;
-    pub const TENTS: u16 = 33;
+    pub const STANDS: u16 = 31;
+    pub const TENTS: u16 = 32;
     /// The first of Skärgården's files (`crate::skar`, Arena 36): its
     /// pictures, its ground and what stands on it.
-    pub const SKAR: u16 = 34;
+    pub const SKAR: u16 = 33;
     /// The first of the files of the hands and the weapons in them
     /// (`crate::hands`), after Skärgården's.
     pub const HANDS: u16 = SKAR + vy_place::FILES + vy_place::BUILT_FILES + 2;
@@ -1037,6 +1036,8 @@ impl Default for Three {
 
 impl Three {
     pub fn new() -> Three {
+        // (What a page before this drew is nothing to this one.)
+        drawn();
         Three {
             skar: crate::skar::Skar::new(),
             hands: crate::hands::Hands::new(),
@@ -3382,7 +3383,8 @@ impl Three {
         let zoom = (v.eye.focal * 0.7536 / v.eye.centre[1]).max(1.0);
         let seen = off * if c.race() { 1.7 } else { 1.0 } / zoom;
         let mut who = who(c, i);
-        who.weapon = (!c4 && (wid != weapons::KNIFE || fig.blade == 0)).then_some(wid);
+        who.weapon = wid;
+        who.made = !c4 && (wid != weapons::KNIFE || fig.blade == 0);
         self.teams.stand(&base, &pose, &stance, who, seen);
         if pose.armed {
             let made = self.teams.arms();
@@ -3986,7 +3988,7 @@ fn shirt(c: &Client) -> [f32; 3] {
 /// Who figure `i` of the world is (`crate::lag`): of its team, and where
 /// everyone is on their own the player is of the blue and the rest of the
 /// red.
-fn who(c: &Client, i: usize) -> crate::lag::Who {
+pub(crate) fn who(c: &Client, i: usize) -> crate::lag::Who {
     let team = c.world.fig[i.min(SLOTS - 1)].team();
     let alone = c.world.setup.mode == mode::LAST;
     crate::lag::Who {
@@ -4002,7 +4004,8 @@ fn who(c: &Client, i: usize) -> crate::lag::Who {
         },
         place: i,
         helmet: c.world.fig[i.min(SLOTS - 1)].has(flag::HELMET),
-        weapon: None,
+        weapon: weapons::KNIFE,
+        made: false,
     }
 }
 
@@ -4716,80 +4719,6 @@ fn hold(wid: u8) -> Hold {
             Hold::Short
         }
         _ => Hold::Long,
-    }
-}
-
-/// How a hand holds, in the weapon's frame: where the wrist is, and for a
-/// gun the way from it to the knuckles and the way the palm faces.
-type Grip = (V3, Option<(V3, V3)>);
-
-/// How the player's two hands hold weapon `wid` in the first person, the
-/// other hand first and the trigger hand second (`Three::held`). A gun's
-/// hands are put so that what they close round, the hole of the fist
-/// (`models::FIST`), is its grip and its fore-end (`arms::grip`,
-/// `arms::fore`), and so that it runs through the hole as a grip runs
-/// across a palm (`models::GRIP_SLANT`).
-/// A hand closed round what runs through `at` towards `top` (the way its
-/// thumb is), its palm facing `palm` (square to `top`): the right hand
-/// (the model mirrored) or the left. In the hand's frame what it holds
-/// runs towards the thumb along (∓1, −GRIP_SLANT, 0); the way to the
-/// knuckles follows from that and from the palm.
-fn closed(at: V3, top: V3, palm: V3, right: bool) -> Grip {
-    let g = unit(top, [0.0, 1.0, 0.0]);
-    let z = unit(sub(palm, scale(g, dot(palm, g))), [-1.0, 0.0, 0.0]);
-    let k = models::GRIP_SLANT;
-    let across = cross(z, g);
-    let across = if right { scale(across, -1.0) } else { across };
-    let to_knuckles = unit(add(scale(g, k), across), [0.0, 0.0, 1.0]);
-    let y = scale(to_knuckles, -1.0);
-    let (fy, fz) = models::FIST;
-    let wrist = sub(at, add(scale(y, fy), scale(z, fz)));
-    (wrist, Some((to_knuckles, z)))
-}
-
-/// The middle of a grenade, in its own frame (`models::grenade`): what
-/// the hand that holds it closes round.
-pub(crate) const NADE_MIDDLE: V3 = [0.0, 0.036, 0.0];
-
-/// The right hand closed round a grenade, upright in the fist, in the
-/// grenade's frame.
-pub(crate) fn round_nade() -> Grip {
-    closed(NADE_MIDDLE, [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], true)
-}
-
-fn grips(wid: u8, make: u8) -> [Option<Grip>; 2] {
-    let (grip_at, rake) = crate::arms::grip(wid);
-    let raked = |v: V3| crate::math::turned(&turn_x(rake), v);
-    let trigger = closed(grip_at, raked([0.0, 1.0, 0.0]), [-1.0, 0.0, 0.0], true);
-    match hold(wid) {
-        Hold::Long => [
-            Some(closed(
-                crate::arms::fore(wid),
-                [0.0, 0.0, 1.0],
-                [0.0, 1.0, 0.0],
-                false,
-            )),
-            Some(trigger),
-        ],
-        Hold::Short => [None, Some(trigger)],
-        // The knife's handle, in the knife's frame: along it, or for the
-        // curved knife tilted up as its handle is (`arms::knife`). The
-        // fist closes round it with the thumb towards the blade.
-        Hold::Blade => {
-            let along = if make == 3 {
-                [
-                    0.0,
-                    sin(crate::arms::CURVED_HANDLE),
-                    cos(crate::arms::CURVED_HANDLE),
-                ]
-            } else {
-                [0.0, 0.0, 1.0]
-            };
-            [None, Some(closed([0.0; 3], along, [-1.0, 0.0, 0.0], true))]
-        }
-        // A bike's hands are on its grips (`Three::ridden`), and a skier's
-        // on its poles (`Three::skied`).
-        Hold::Bike | Hold::Skis => [None, None],
     }
 }
 
@@ -5541,158 +5470,6 @@ pub(crate) mod tests {
         // The same picture at twice the pixels each way has more room,
         // not less.
         assert!(at(1280.0, 800.0, 2.0, 1.0) > usual);
-    }
-
-    /// The owner: the hands held the weapon the wrong way, the fingers
-    /// round nothing beside the grip. Each gun's trigger hand closes round
-    /// its grip, and a long gun's other hand round its fore-end: the hole
-    /// of the fist lies where `arms` says, whichever way the hand is
-    /// turned and whether the model is mirrored for the right hand.
-    #[test]
-    fn the_hands_close_round_the_grip_and_the_fore_end() {
-        let hole = [0.0, models::FIST.0, models::FIST.1];
-        // (The guns: a blade is held as the knife, Arena 25.)
-        for wid in (1..weapons::WEAPONS.len() as u8).filter(|&w| !weapons::melee(w)) {
-            let [other, trigger] = grips(wid, 0);
-            let held = |g: Grip, mirrored: bool| -> V3 {
-                let (wrist, how) = g;
-                let (to_knuckles, palm) = how.expect("a gun's hand closes");
-                let hand = crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm);
-                let hand = if mirrored {
-                    mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
-                } else {
-                    hand
-                };
-                at(&hand, hole)
-            };
-            let near = |a: V3, b: V3| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-4);
-            let g = held(trigger.expect("a trigger hand"), true);
-            assert!(near(g, crate::arms::grip(wid).0), "{wid}: {g:?}");
-            match (hold(wid), other) {
-                (Hold::Long, Some(o)) => {
-                    let f = held(o, false);
-                    assert!(near(f, crate::arms::fore(wid)), "{wid}: {f:?}");
-                }
-                (Hold::Short, None) => {}
-                (h, o) => panic!("{wid}: {h:?} {o:?}"),
-            }
-        }
-    }
-
-    /// The owner: the knife and its looks were silly, the hand open
-    /// beside the knife. The hand closes round every knife's handle, the
-    /// hole of its fist on the handle's middle, the handle running through
-    /// it as a grip runs across a palm, the thumb's end towards the blade;
-    /// and only one hand holds it. A grenade is held in the fist too.
-    #[test]
-    fn the_hand_closes_round_the_knife_s_handle() {
-        let hole = [0.0, models::FIST.0, models::FIST.1];
-        let thumbward = [-1.0, -models::GRIP_SLANT, 0.0];
-        for make in 0..weapons::blade::KINDS as u8 {
-            let [other, trigger] = grips(weapons::KNIFE, make);
-            assert!(other.is_none(), "{make}");
-            let (wrist, how) = trigger.expect("a hand round the handle");
-            let (to_knuckles, palm) = how.expect("closed");
-            let hand = mul(
-                &crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm),
-                &sized([-1.0, 1.0, 1.0]),
-            );
-            let middle = at(&hand, hole);
-            assert!(middle.iter().all(|v| v.abs() < 1e-4), "{make}: {middle:?}");
-            let along = unit(
-                sub(at(&hand, add(hole, scale(thumbward, 0.05))), middle),
-                [0.0; 3],
-            );
-            let handle = if make == 3 {
-                let a = crate::arms::CURVED_HANDLE;
-                [0.0, libm::sinf(a), libm::cosf(a)]
-            } else {
-                [0.0, 0.0, 1.0]
-            };
-            assert!(dot(along, handle) > 0.9999, "{make}: {along:?}");
-        }
-        // And a grenade in the hand: the fist round its middle.
-        let (wrist, how) = round_nade();
-        let (to_knuckles, palm) = how.expect("closed");
-        let hand = mul(
-            &crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm),
-            &sized([-1.0, 1.0, 1.0]),
-        );
-        let middle = at(&hand, hole);
-        assert!(
-            (0..3).all(|i| (middle[i] - NADE_MIDDLE[i]).abs() < 1e-4),
-            "{middle:?}"
-        );
-    }
-
-    /// The owner: the hands looked painted by a child. A grip lies across
-    /// a palm slanted, from the heel of the hand to the root of the first
-    /// finger (`models::GRIP_SLANT`): each hand is turned so that the line
-    /// that runs slanted through its fist is the line of its grip or its
-    /// fore-end, the thumb's end of it towards the top of the grip and
-    /// the front of the fore-end.
-    #[test]
-    fn a_grip_runs_across_the_palm_as_in_a_hand() {
-        let hole = [0.0, models::FIST.0, models::FIST.1];
-        let thumbward = [-1.0, -models::GRIP_SLANT, 0.0];
-        let along = |g: Grip, mirrored: bool| -> V3 {
-            let (wrist, how) = g;
-            let (to_knuckles, palm) = how.expect("a gun's hand closes");
-            let hand = crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm);
-            let hand = if mirrored {
-                mul(&hand, &sized([-1.0, 1.0, 1.0]))
-            } else {
-                hand
-            };
-            unit(
-                sub(
-                    at(&hand, add(hole, scale(thumbward, 0.05))),
-                    at(&hand, hole),
-                ),
-                [0.0; 3],
-            )
-        };
-        // (The guns: a blade is held as the knife, Arena 25.)
-        for wid in (1..weapons::WEAPONS.len() as u8).filter(|&w| !weapons::melee(w)) {
-            let [other, trigger] = grips(wid, 0);
-            let rake = crate::arms::grip(wid).1;
-            let up = crate::math::turned(&turn_x(rake), [0.0, 1.0, 0.0]);
-            let a = along(trigger.expect("a trigger hand"), true);
-            assert!(dot(a, up) > 0.9999, "{wid}: {a:?}");
-            if let Some(o) = other {
-                let f = along(o, false);
-                assert!(dot(f, [0.0, 0.0, 1.0]) > 0.9999, "{wid}: {f:?}");
-            }
-        }
-    }
-
-    /// The fingers that close round a grip lie on it: from the middle
-    /// joint to the tip, none sinks into a grip as deep as a pistol's
-    /// more than a little, nor stands off it, at any finger's place along
-    /// the slanted grip; the first finger too when it goes round a
-    /// fore-end (`models::ROUND_FIRST`).
-    #[test]
-    fn the_fingers_lie_round_the_grip() {
-        let (yc, zc) = models::FIST;
-        let (a, b) = (0.025f32, 0.016f32);
-        let mut fingers: Vec<models::Finger> = models::FINGERS[1..].to_vec();
-        fingers.push(models::Finger {
-            bends: models::ROUND_FIRST,
-            ..models::FINGERS[0]
-        });
-        for f in &fingers {
-            let j = f.joints();
-            let half = |p: V3, q: V3| scale(add(p, q), 0.5);
-            for p in [j[1], half(j[1], j[2]), j[2], half(j[2], j[3]), j[3]] {
-                let (dy, dz) = (p[1] - (yc + models::GRIP_SLANT * p[0]), p[2] - zc);
-                let rho = libm::sqrtf((dy / a) * (dy / a) + (dz / b) * (dz / b));
-                let ang = libm::atan2f(dz / b, dy / a);
-                let (ca, sb) = (a * cos(ang), b * sin(ang));
-                let local = libm::sqrtf(ca * ca + sb * sb);
-                let gap = (rho - 1.0) * local - f.r;
-                assert!((-0.004..0.009).contains(&gap), "{}: {p:?} {gap}", f.x);
-            }
-        }
     }
 
     #[test]

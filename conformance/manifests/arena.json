@@ -19,7 +19,6 @@
     {"path": "../../modules/arena/res/roof.webp", "mime": "image/webp", "w": 512, "h": 512},
     {"path": "../../modules/arena/res/metal.webp", "mime": "image/webp", "w": 512, "h": 512},
     {"path": "../../modules/arena/res/sky.webp", "mime": "image/webp", "w": 512, "h": 512},
-    {"path": "../../modules/arena/res/cloth.webp", "mime": "image/webp", "w": 512, "h": 512},
     {"path": "../../modules/arena/res/wood.webp", "mime": "image/webp", "w": 512, "h": 512},
     {"path": "../../modules/arena/res/paving.webp", "mime": "image/webp", "w": 512, "h": 512},
     {"path": "../../modules/arena/res/house_plaster.webp", "mime": "image/webp", "w": 512, "h": 512},

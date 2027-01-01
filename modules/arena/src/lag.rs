@@ -86,8 +86,10 @@ pub struct Who {
     pub place: usize,
     /// Whether it has a helmet.
     pub helmet: bool,
-    /// What it has in hand, if that is made for the hands (`ARMS`).
-    pub weapon: Option<u8>,
+    /// What it has in hand, and whether that is to be drawn as it is made
+    /// for the hands (`ARMS`).
+    pub weapon: u8,
+    pub made: bool,
 }
 
 /// The joints that are placed, in the order of [`Rest`].
@@ -267,8 +269,8 @@ fn sole(p: f32, run: f32) -> f32 {
 }
 
 /// Where every node of a body made as `rest` says is, for the rig's `pose`
-/// of a figure that does what `s` says.
-fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance) -> Vec<M34> {
+/// of a figure that does what `s` says with `weapon` in hand.
+fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance, weapon: u8) -> Vec<M34> {
     let part = |k: usize| &pose.parts[k].1;
     let origin = |m: &M34| [m[3], m[7], m[11]];
     let front = |m: &M34| [m[2], m[6], m[10]];
@@ -352,7 +354,7 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance) -> Vec<M34> {
         // The hand: round what it holds, or as the rig lets it hang.
         let (shoulder, arm, elbow, wrist) = (j, j + 1, j + 2, j + 3);
         let rig_fore = part(10 + 3 * k);
-        let held = holds(pose, s, side);
+        let held = holds(pose, s, weapon, side);
         let (there, end) = match &held {
             Some(on) => hand(on, side, rest.at[wrist]),
             None => {
@@ -413,7 +415,7 @@ fn placed(rest: &Rest, pose: &rig::Pose, s: &Stance) -> Vec<M34> {
 }
 
 /// What the hand on `side` holds in the rig's `pose`, if it holds anything.
-fn holds(pose: &rig::Pose, s: &Stance, side: f32) -> Option<On> {
+fn holds(pose: &rig::Pose, s: &Stance, weapon: u8, side: f32) -> Option<On> {
     let on = |m: &M34, point: V3, ahead: V3, thumb: V3, cupped: bool| {
         Some(On {
             point: at(m, point),
@@ -459,13 +461,12 @@ fn holds(pose: &rig::Pose, s: &Stance, side: f32) -> Option<On> {
             thumb: turned(chest, [0.1, 1.0, -0.2]),
             cupped: true,
         }),
-        (_, true) => on(
-            w,
-            [0.0, -0.052, -0.022],
-            [0.0, 0.0, 1.0],
-            [0.0, 1.0, 0.28],
-            false,
-        ),
+        (_, true) => {
+            // Round the grip, which is raked back on some.
+            let (grip, rake) = crate::arms::grip(weapon);
+            let up = turned(&turn_x(rake), [0.0, 1.0, 0.0]);
+            on(w, grip, [0.0, 0.0, 1.0], up, false)
+        }
         (how, false) if s.reloading => {
             // To the belt for a new magazine and up with it, again and again
             // while it loads.
@@ -485,13 +486,10 @@ fn holds(pose: &rig::Pose, s: &Stance, side: f32) -> Option<On> {
                 cupped: true,
             })
         }
-        (Hold::Long, false) => on(
-            w,
-            [0.0, -0.012, 0.29],
-            [0.92, 0.22, 0.30],
-            [-0.3, 0.0, 0.95],
-            true,
-        ),
+        (Hold::Long, false) => {
+            let fore = add(crate::arms::fore(weapon), [0.0, -0.012, 0.0]);
+            on(w, fore, [0.92, 0.22, 0.30], [-0.3, 0.0, 0.95], true)
+        }
         (Hold::Short, false) => on(
             w,
             [-0.012, -0.062, 0.012],
@@ -559,7 +557,8 @@ impl Teams {
         SHAPES.iter().all(|s| self.body(s[0]).is_some())
     }
 
-    /// Whether all of them are there.
+    /// Whether all of them are there: for a test.
+    #[cfg(test)]
     pub fn whole(&self) -> bool {
         self.store.borrow().is_there()
     }
@@ -595,10 +594,10 @@ impl Teams {
         let Some(rest) = &*rest else {
             return false;
         };
-        let world = placed(rest, pose, s);
+        let world = placed(rest, pose, s, who.weapon);
         let weapon = ARMS
             .iter()
-            .position(|(wid, name)| who.weapon == Some(*wid) && self.body(name).is_some())
+            .position(|(wid, name)| who.made && who.weapon == *wid && self.body(name).is_some())
             .filter(|_| pose.armed && off < ARMS_SEEN)
             .map(|k| (k, mul(at, &pose.weapon)));
         self.drawn.borrow_mut().push(Stands {
@@ -752,6 +751,15 @@ pub(crate) mod tests {
         }
     }
 
+    /// A weapon held as `s` holds one.
+    fn arm(s: &Stance) -> u8 {
+        match s.hold {
+            Hold::Long => weapons::AUTO_RIFLE,
+            Hold::Short => weapons::PISTOL,
+            _ => weapons::KNIFE,
+        }
+    }
+
     /// What a figure does in a round, one moment of each, and its name.
     pub(crate) fn moments() -> Vec<(String, Stance)> {
         let s = stance();
@@ -878,6 +886,150 @@ pub(crate) mod tests {
         all
     }
 
+    /// Whatever a figure does its body holds together: its skull is where the
+    /// rules hit it, no foot goes through the ground, its hands are on its
+    /// weapon, and no limb is drawn out to more than a tenth over its length.
+    #[test]
+    fn a_body_holds_together_in_every_moment() {
+        for team in 0..2 {
+            let asset = Asset::parse(bytes(team)[0]).unwrap();
+            let rest = Rest::of(&asset).unwrap();
+            let node = |name: &str| asset.node(name).unwrap();
+            for (name, s) in moments() {
+                let pose = rig::pose(&s);
+                let world = placed(&rest, &pose, &s, arm(&s));
+                assert!(world.iter().flatten().all(|v| v.is_finite()), "{name}");
+                let place = |n: &str| at(&world[node(n)], [0.0; 3]);
+                // The middle of the skull, over the joint of the head.
+                let skull = at(&world[node("Head")], [0.0, 0.115, -0.012]);
+                let rules = if s.low > 0.5 { 1.12 } else { 1.62 };
+                // (As the rig's own test has it: how high. Where it goes in
+                // leaning back to aim is the rig's.)
+                let off = (skull[1] - rules).abs();
+                if s.out < 0.0 && s.slide < 0.5 && !matches!(s.hold, Hold::Bike | Hold::Skis) {
+                    assert!(off < 0.14, "{name}: the skull {off:.3} m off");
+                    let sole = |n: &str| at(&world[node(n)], [0.0, 0.0, 0.08]);
+                    for foot in ["LeftToeBase", "RightToeBase"] {
+                        let low = sole(foot)[1];
+                        assert!(low > -0.02, "{name}: {foot} at {low:.3} m");
+                    }
+                }
+                for side in ["Left", "Right"] {
+                    for (a, b) in [("UpLeg", "Leg"), ("Leg", "Foot"), ("Arm", "ForeArm")] {
+                        let (a, b) = (format!("{side}{a}"), format!("{side}{b}"));
+                        let long = len(sub(place(&b), place(&a)));
+                        let was = |n: &str| rest.under[node(n)].1;
+                        let made = len(sub(was(&b), was(&a)));
+                        assert!(long < 1.13 * made, "{name}: {a} {long:.3} of {made:.3}");
+                    }
+                }
+                if pose.armed && matches!(s.hold, Hold::Long | Hold::Short) {
+                    let hand = at(&world[node("RightHand")], [0.0; 3]);
+                    let grip = at(&pose.weapon, crate::arms::grip(arm(&s)).0);
+                    let off = len(sub(hand, grip));
+                    assert!((0.05..0.11).contains(&off), "{name}: {off:.3} m");
+                }
+            }
+        }
+    }
+
+    /// The three shapes of a body have the same joints at the same places, and
+    /// each is a good deal simpler than the one before it.
+    #[test]
+    fn a_body_far_away_is_the_same_body_and_simpler() {
+        for team in 0..2 {
+            let all = bytes(team).map(|b| Asset::parse(b).unwrap());
+            let turns = |a: &Asset<'_>| -> u32 {
+                let of = |m: &[u8]| u32::from_le_bytes(m[4..8].try_into().unwrap()) / 3;
+                a.parts.iter().map(|p| of(p.model)).sum()
+            };
+            let n = all.each_ref().map(turns);
+            assert!(n[0] < 7_500 && 2 * n[1] < n[0] && 3 * n[2] < 2 * n[1], "{n:?}");
+            let near = Rest::of(&all[0]).unwrap();
+            for a in &all[1..] {
+                let rest = Rest::of(a).unwrap();
+                assert_eq!(rest.node, near.node);
+                for (p, q) in rest.at.iter().zip(&near.at) {
+                    assert!(len(sub(*p, *q)) < 1e-3);
+                }
+            }
+        }
+    }
+
+    /// The files lie in the page's list where the code says: the list is made
+    /// by `tools/arena_cases.py`.
+    #[test]
+    fn the_files_are_where_the_code_says() {
+        let list = include_str!("../../../conformance/manifests/arena.json");
+        let paths: Vec<&str> = list
+            .split("\"path\": \"")
+            .skip(1)
+            .map(|s| s.split('"').next().unwrap())
+            .collect();
+        let named = |id: ResourceId, end: &str| {
+            let path = paths[usize::from(id.0) - 1];
+            assert!(path.ends_with(end), "{} is {path}, not {end}", id.0);
+        };
+        for (team, name) in ["kustjagare", "skogskarl"].iter().enumerate() {
+            for (n, end) in [".webp", "-yta.webp", ".vyt", "-mellan.vyt", "-langt.vyt", "-hjalm.vyt"]
+                .iter()
+                .enumerate()
+            {
+                named(file(team, n as u16), &format!("lag/{name}{end}"));
+            }
+        }
+        for (k, name) in ["pistol", "karbin", "kniv"].iter().enumerate() {
+            named(ResourceId(image::TEAMS + 12 + k as u16), &format!("hand/{name}-mellan.vyt"));
+        }
+    }
+
+    /// The goggles and the helmet that are put on a head leave its eyes free
+    /// (granskning 0062, fynd 3): nothing of them before the face comes lower
+    /// than the top of the whites of the eyes.
+    #[test]
+    fn a_helmet_leaves_the_eyes_free() {
+        for (team, bytes) in [
+            &include_bytes!("../res/lag/kustjagare-hjalm.vyt")[..],
+            include_bytes!("../res/lag/skogskarl-hjalm.vyt"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let asset = Asset::parse(bytes).unwrap();
+            let head = Rest::of(&asset).unwrap().at[HEAD];
+            let eyes = head[1] + 0.116;
+            for part in &asset.parts {
+                let n = u32::from_le_bytes(part.model[..4].try_into().unwrap()) as usize;
+                let f = |at: usize| f32::from_le_bytes(part.model[at..at + 4].try_into().unwrap());
+                for i in 0..n {
+                    let p: V3 = core::array::from_fn(|k| f(8 + 36 * i + 4 * k));
+                    // Between the outer corners of the eyes, over the mouth:
+                    // the strap under the chin is no rim.
+                    let before = p[2] > 0.085 && p[0].abs() < 0.05 && p[1] > head[1] + 0.06;
+                    assert!(!before || p[1] > eyes, "team {team}: {p:?}, the eyes at {eyes}");
+                }
+            }
+        }
+    }
+
+    /// All the page can build and load is within three quarters of what a
+    /// page may hold in models (SPEC-D.4.4).
+    #[test]
+    fn everything_is_within_the_room_for_models() {
+        vy_sdk::mock::reset();
+        crate::skar_tests::hand_over();
+        let mut t = crate::three::Three::new();
+        while t.build(0, true).unwrap() {}
+        for _ in 0..2_000 {
+            t.hands.loads(0).unwrap();
+            t.teams.loads(0).unwrap();
+        }
+        assert!(t.hands.ready() && t.teams.whole());
+        let held: u64 = vy_sdk::mock::with(|h| h.models.values().map(|m| m.0).sum());
+        std::println!("{:.1} MiB of 64", held as f64 / 1_048_576.0);
+        assert!(held < 48 * 1_048_576, "{held}");
+    }
+
     /// Writes every moment's body as it is drawn, for a look at them and a
     /// measure of their outlines: `LAG_OUT` names the folder.
     #[test]
@@ -894,24 +1046,13 @@ pub(crate) mod tests {
             b.extend((all.len() as u32).to_le_bytes());
             for (name, s) in &all {
                 let pose = rig::pose(s);
-                let world = placed(&rest, &pose, s);
+                let world = placed(&rest, &pose, s, arm(s));
                 b.extend((name.len() as u32).to_le_bytes());
                 b.extend(name.as_bytes());
                 b.extend((world.len() as u32).to_le_bytes());
                 for m in world.iter().chain([&pose.weapon]) {
                     m.iter().for_each(|v| b.extend(v.to_le_bytes()));
                 }
-                // The old body in the same pose, its corners in threes.
-                let mut old: Vec<V3> = Vec::new();
-                for (p, m) in &pose.parts {
-                    let shape = crate::figures::figure(team * 3, *p);
-                    for i in &shape.indices {
-                        let v = shape.positions[*i as usize];
-                        old.push(at(m, v));
-                    }
-                }
-                b.extend((old.len() as u32).to_le_bytes());
-                old.iter().flatten().for_each(|v| b.extend(v.to_le_bytes()));
             }
             std::fs::write(format!("{out}/lage-{team}.bin"), b).unwrap();
         }

@@ -2342,111 +2342,20 @@ fn ball(m: &mut Model, c: V3, r: f32, around: usize, col: Rgb) {
     loft(m, &rings, around, 1);
 }
 
-/// The parts of a figure, each about its own joint: a figure is drawn by
-/// placing them (`crate::rig`). A limb's part hangs from its joint along
-/// −y; the hips, the chest and the head stand on theirs.
+/// The parts of a figure, each about its own joint: the rig places them
+/// (`crate::rig`), and a team's body is bent after them (`crate::lag`). A
+/// limb's part hangs from its joint along −y; the hips, the chest and the
+/// head stand on theirs.
 pub mod part {
     pub const PELVIS: usize = 0;
     pub const CHEST: usize = 1;
     pub const HEAD: usize = 2;
-    pub const HELMET: usize = 3;
     pub const UPPER_ARM: usize = 4;
     pub const FOREARM: usize = 5;
     pub const HAND: usize = 6;
     pub const THIGH: usize = 7;
     pub const SHIN: usize = 8;
     pub const BOOT: usize = 9;
-    /// The hand under a long gun's fore-end in the first person: as
-    /// `HAND`, its thumb along the near side of what it holds and its
-    /// first finger round it with the others.
-    pub const HAND_ON_FORE: usize = 10;
-    /// The head under a helmet: as `HEAD` with what the agent wears on
-    /// it taken off.
-    pub const HEAD_BARE: usize = 11;
-    pub const PARTS: usize = 12;
-}
-
-/// The middle of the hole of a closed hand, in its frame (y and z, at
-/// x = 0): what it holds runs through it across the palm, slanted
-/// (`GRIP_SLANT`, `part::HAND`).
-pub const FIST: (f32, f32) = (-0.07, 0.032);
-
-/// How what a closed hand holds runs across the palm: towards the thumb
-/// (−x) by one, it comes this much farther from the wrist (−y), as a
-/// grip lies in a hand from the heel of it to the root of the first
-/// finger.
-pub const GRIP_SLANT: f32 = 0.3;
-
-/// A finger of the hand (`part::HAND`): where its knuckle is (x and y),
-/// how long its three bones are from the knuckle out, how thick it is,
-/// and how far it bends at each of its three joints, in degrees towards
-/// the palm (+z), each on from the one before. The sculpted hand
-/// (`res/make_figures.py`) bends its fingers so, and the weapons are put
-/// in it by `FIST` and `GRIP_SLANT`; a test holds the hand to these
-/// (`the_sculpted_hand_closes_where_its_fingers_bend`).
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub struct Finger {
-    pub x: f32,
-    pub y: f32,
-    pub bones: [f32; 3],
-    pub r: f32,
-    pub bends: [f32; 3],
-}
-
-/// The hand's fingers, the first to the little: the first lies along
-/// the trigger, the others round a grip as deep as a pistol's (`FIST`).
-#[cfg(test)]
-pub const FINGERS: [Finger; 4] = [
-    Finger {
-        x: -0.027,
-        y: -0.094,
-        bones: [0.044, 0.026, 0.021],
-        r: 0.0092,
-        bends: [10.0, 48.0, 22.0],
-    },
-    Finger {
-        x: -0.009,
-        y: -0.098,
-        bones: [0.048, 0.029, 0.023],
-        r: 0.0096,
-        bends: [78.0, 84.0, 20.0],
-    },
-    Finger {
-        x: 0.0095,
-        y: -0.096,
-        bones: [0.045, 0.027, 0.022],
-        r: 0.0092,
-        bends: [84.0, 72.0, 25.0],
-    },
-    Finger {
-        x: 0.027,
-        y: -0.088,
-        bones: [0.036, 0.021, 0.019],
-        r: 0.0082,
-        bends: [76.0, 56.0, 35.0],
-    },
-];
-
-/// How the first finger bends when it goes round what is held with the
-/// others (`part::HAND_ON_FORE`).
-#[cfg(test)]
-pub const ROUND_FIRST: [f32; 3] = [60.0, 84.0, 30.0];
-
-#[cfg(test)]
-impl Finger {
-    /// The joints of the finger, from the knuckle to the tip's end.
-    pub fn joints(&self) -> [V3; 4] {
-        let mut p = [self.x, self.y, 0.001];
-        let mut out = [p; 4];
-        let mut a = 0.0f32;
-        for k in 0..3 {
-            a += self.bends[k] / 360.0 * TAU;
-            p = crate::math::add(p, scale([0.0, -cos(a), sin(a)], self.bones[k]));
-            out[k + 1] = p;
-        }
-        out
-    }
 }
 
 /// Weapon `id` of the rules, its grip at the origin and its barrel along

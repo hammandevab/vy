@@ -356,6 +356,13 @@ impl Hands {
         }
     }
 
+    /// Where what they hold is, and the weapon made for them: for a test.
+    #[cfg(test)]
+    pub fn held_at(&self) -> Option<(M34, Option<M34>)> {
+        let held = self.held.borrow();
+        held.as_ref().map(|h| (h.at, h.made.map(|(_, at)| at)))
+    }
+
     /// How deep their images are: before the first matter.
     pub fn reliefs(&self, f: &mut Frame) -> Result<(), VyError> {
         for (k, [image, _]) in self.images().into_iter().enumerate() {
@@ -408,7 +415,7 @@ impl Hands {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::string::ToString;
     use std::vec::Vec;
@@ -422,6 +429,22 @@ mod tests {
 
     fn arms() -> Asset<'static> {
         Asset::parse(FILES[0].1).expect("the arms")
+    }
+
+    /// The right forearm of hands that hold a knife in `frame`, the eye at
+    /// the origin: where its elbow is and its wrist.
+    pub(crate) fn right_forearm(frame: &M34) -> (V3, V3) {
+        let arms = arms();
+        let named = |c: &vy_sdk::asset::Clip<'_>| c.name == "Knivhall";
+        let mut pose = arms.rest();
+        arms.sample(arms.clips.iter().position(named).unwrap(), 0.0, &mut pose);
+        let mut world = arms.world(&pose);
+        elbows(&arms, &mut world, frame, &vy_sdk::m3::Mesh::IDENTITY);
+        let of = |part: &str| {
+            let m = &world[arms.node(part).unwrap()];
+            point(frame, [m[3], m[7], m[11]])
+        };
+        (of("RightFore"), of("RightHand"))
     }
 
     /// The files lie in the page's list where the code says, after every
