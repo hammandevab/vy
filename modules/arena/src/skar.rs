@@ -21,6 +21,8 @@ use vy_sdk::snd::{self, SoundId};
 /// has been dropped in it floats: a hand's depth, in which the rules wade.
 pub const WATER: f32 = 0.08;
 const AFLOAT: f32 = WATER + 0.015;
+/// How high over the rules' ground the snow's waves go, at the most.
+const ON_SNOW: f32 = 0.045;
 /// What a frame costs besides the place, the meshes and their triangles, over
 /// what the place itself reckons with: the page's own work and what stands on
 /// the screen; and a million more, kept for the smoke, the shots and the
@@ -285,10 +287,14 @@ impl Skar {
     }
 }
 
-/// Where something that lies at `at` on map `k` is drawn: in the sea it floats.
+/// Where something that lies at `at` on map `k` is drawn: in the sea it floats,
+/// and on the mountain it lies on the snow, which goes up and down a little over
+/// the rules' ground.
 pub fn lies(k: usize, mut at: V3) -> V3 {
-    if at_sea(k) {
-        at[1] = at[1].max(AFLOAT);
+    match which(k) {
+        Some(SEA) => at[1] = at[1].max(AFLOAT),
+        Some(_) => at[1] += ON_SNOW,
+        None => (),
     }
     at
 }

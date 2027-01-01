@@ -580,7 +580,7 @@ sista del, så att ingen ser igenom den, inte ens på snedden, och tornets utsik
 skidor, och den som tar ett par åker skidor som man cyklar, i samma fart, med stavarna i händerna
 (trådens version 28; `docs/notes/arena-30.md`). Skidorna glider i snön varje stavtag, som på
 Lavinen, och låter inte som cykeldäck (Arena 34). Från Arena 38 har Fjället en egen dräkt, som Skärgården: en klar eftermiddag i februari,
-skogsväggar av snötyngda granar, stup med snökanter, hus i panel och virke och en linbana, allt gjort av reglernas egna klossar
+sprucken klippa med snö på avsatserna, istappar och granar på krönet, hus i panel och virke och en linbana, allt gjort av reglernas egna klossar
 (`recept/fjallet.toml` i smedjan, `docs/notes/arena-38.md`). Reglerna är orörda.
 
 **Skärgården** (Arena 31). En bana för Flaggan, 88 × 60 meter, en skärgård en sommarkväll: havet en
