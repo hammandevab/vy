@@ -120,7 +120,7 @@ const DEPTH: f32 = 0.016;
 /// How much light their clothes give of themselves, those of the team's
 /// colour the most: nothing that is seen in the sun, and enough that the
 /// teams are told apart in the deepest shade.
-const SEEN: f32 = 0.10;
+const SEEN: f32 = 0.04;
 
 /// How many of the nearest are drawn in their nearest shape: a whole team
 /// close about the eye is more than a frame has room for.
@@ -135,7 +135,7 @@ pub const SLEEVES: [[f32; 3]; 2] = [[0.050, 0.076, 0.108], [0.215, 0.032, 0.018]
 
 /// What a faction's clothes are multiplied by where they have the team's
 /// colour, their cloth being a pale grey.
-const COLOURS: [V3; 2] = [[0.055, 0.22, 0.83], [0.72, 0.085, 0.045]];
+const COLOURS: [V3; 2] = [[0.028, 0.12, 0.34], [0.33, 0.056, 0.040]];
 
 /// What the body is multiplied by under a faction's clothes: the
 /// Infiltrators' is all but black.
@@ -146,9 +146,20 @@ fn under(of: u8) -> V3 {
     }
 }
 
+/// How thick the thighs and the shins under a faction's clothes are drawn:
+/// those of a long robe stay under it in a duck too, when it is drawn tight
+/// over the knees.
+fn slender(of: u8) -> [f32; 2] {
+    match of {
+        faction::MAGES => [0.66, 0.70],
+        faction::CHEMISTS => [0.84, 1.0],
+        _ => [1.0; 2],
+    }
+}
+
 /// How much light a faction's clothes give of themselves: what shines on
 /// them does, and the rest as `SEEN` says, which their maps have.
-const SHINES: f32 = 1.4;
+const SHINES: f32 = 0.6;
 
 /// Who a figure is.
 #[derive(Clone, Copy, Debug)]
@@ -223,6 +234,22 @@ fn fit(asset: &Asset<'_>) -> Fit {
         (HIPS, [m[3], m[7], m[11]])
     });
     under.collect()
+}
+
+/// What makes the leg bone from `a` to `b`, in the body as it was made, `k`
+/// times as thick.
+fn thinned(a: V3, b: V3, k: f32) -> M34 {
+    let mid = scale(add(a, b), 0.5);
+    let keep = 1.0 - k;
+    let mut m = sized([k, 1.0, k]);
+    // (It leans a little: about its own line, not about what stands upright.)
+    let down = b[1] - a[1];
+    for r in [0, 2] {
+        let lean = (b[r] - a[r]) / down;
+        m[4 * r + 1] = keep * lean;
+        m[4 * r + 3] = keep * (mid[r] - lean * mid[1]);
+    }
+    m
 }
 
 /// Where a file's nodes are when the joints are taken as `go` says.
@@ -932,6 +959,10 @@ impl Teams {
     /// team at once, every helmet, and every weapon of a kind.
     pub fn bends(&self, f: &mut Frame) -> Result<(), VyError> {
         let drawn = self.drawn.borrow();
+        let rest = self.rest.borrow();
+        let Some(rest) = &*rest else {
+            return Ok(());
+        };
         let mut fits = self.fits.borrow_mut();
         for ((name, tints), i) in self.bent(&drawn) {
             let Some(body) = self.body(name) else {
@@ -945,7 +976,22 @@ impl Teams {
                     made
                 }
             };
-            let world = bent(&fit, &drawn[i].joints);
+            let s = &drawn[i];
+            let under = SHAPES[s.team()].contains(&name) || name == SEATED;
+            let [thigh, shin] = match self.dressed(&s.who) {
+                Some(_) if under => slender(s.who.faction),
+                _ => [1.0; 2],
+            };
+            let mut joints = s.joints;
+            if thigh < 1.0 {
+                for j in SIDE {
+                    for (bone, k) in [(j + 4, thigh), (j + 5, shin)] {
+                        let thin = thinned(rest.at[bone], rest.at[bone + 1], k);
+                        joints[bone] = mul(&joints[bone], &thin);
+                    }
+                }
+            }
+            let world = bent(&fit, &joints);
             body.bends_at(f, &drawn[i].at, &world, |k, m| {
                 m.tint = tints[k.min(1)];
                 m.gloss = 0.1;

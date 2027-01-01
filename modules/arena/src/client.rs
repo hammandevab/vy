@@ -2671,12 +2671,10 @@ impl Client {
                 rolls[i] = heard && alive && fig.riding() && !body.air && p.speed() > ROLL_SPEED;
             }
             p.was = at;
+            // (One that was out before the page saw it lies already: its
+            // `out_at` is long ago, as it began.)
             if p.alive && !alive && fig.present {
                 p.out_at = now;
-            }
-            if !p.alive && !alive {
-                // Out before the page saw it: it lies already.
-                p.out_at = p.out_at.min(now - 10_000);
             }
             p.alive = alive;
         }
