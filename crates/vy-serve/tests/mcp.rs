@@ -1435,11 +1435,12 @@ fn a_loopback_client_is_called_back_on_any_port() {
 /// Nothing of a token, a code, a verifier, a client's id or state, the
 /// code the person types, or a query is in the server's log. The server is
 /// the binary, with its log as Railway keeps it: an assistant connected,
-/// refreshed, a page built and published.
+/// refreshed, a page built and published, a recipe forged.
 #[test]
 fn nothing_of_a_token_or_a_code_is_logged() {
     use std::io::BufRead;
     let (bygg, _) = fake();
+    let (smithy, _) = fake_smithy();
     let dir = temp_dir("log");
     let pages = dir.join("site");
     std::fs::create_dir_all(&pages).unwrap();
@@ -1452,6 +1453,8 @@ fn nothing_of_a_token_or_a_code_is_logged() {
         .env("VY_ID_DIR", dir.join("id"))
         .env("VY_SIDOR_ZONE", ZONE)
         .env("VY_BYGG_URL", format!("http://127.0.0.1:{bygg}"))
+        .env("VY_SMEDJA_URL", format!("http://127.0.0.1:{smithy}"))
+        .env("VY_SMEDJA_KEY", SMITHY_KEY)
         .env("VY_BIND", "127.0.0.1")
         .env("PORT", "0")
         .stdout(std::process::Stdio::null())
@@ -1510,6 +1513,9 @@ fn nothing_of_a_token_or_a_code_is_logged() {
         serde_json::json!({"job": job, "page": "hej"}),
     );
     assert_eq!(published["isError"], false);
+    let recipe = serde_json::json!({"recipe": "ett hemligt recept"});
+    let forged = tool(&server, &access2, "vy_smith", recipe);
+    assert_eq!(forged["isError"], false);
     let _ = child.kill();
     let _ = child.wait();
     while let Ok(line) = lines.recv_timeout(Duration::from_millis(500)) {
@@ -1535,6 +1541,9 @@ fn nothing_of_a_token_or_a_code_is_logged() {
         "state=",
         "Bearer",
         &vy_manifest::hex(&key),
+        SMITHY_KEY,
+        &format!("127.0.0.1:{smithy}"),
+        "hemligt",
     ] {
         assert!(!all.contains(secret), "{secret} is in the log:\n{all}");
     }
@@ -1644,6 +1653,305 @@ fn a_body_that_never_comes_holds_no_worker() {
     }
     assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
     drop(held);
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The key the made-up smithy takes.
+const SMITHY_KEY: &str = "prov-prov-prov-prov-prov-prov-prov";
+
+/// A smithy that answers as the real one does, and counts its forgings: a
+/// recipe with `fel` in it does not hold, one with `plats` is a place, and
+/// any other a figure.
+fn fake_smithy() -> (u16, Arc<AtomicUsize>) {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let port = server.server_addr().to_ip().unwrap().port();
+    let forged = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&forged);
+    let base64 = vy_bygg::wire::base64;
+    let file = move |path: String, role: &str| {
+        let mut v = serde_json::json!({
+            "path": path, "roll": role, "mime": "application/octet-stream",
+            "base64": base64(path.as_bytes()),
+        });
+        if path.ends_with(".webp") {
+            (v["mime"], v["w"], v["h"]) = ("image/webp".into(), 8.into(), 8.into());
+        }
+        v
+    };
+    let answer = move |v: &serde_json::Value| {
+        let recipe = v["recept"].as_str().unwrap();
+        if recipe.contains("fel") {
+            return serde_json::json!({"version": 1, "ok": false, "fel": [
+                {"rad": 2, "fel": "ordet \"hat\" finns inte", "i stället": "Det finns: hatt"},
+            ]});
+        }
+        let place = recipe.contains("plats");
+        let sketch = v["prov"] == true;
+        let roles = ["bild", "yta", "bild2", "yta2", "form"];
+        let files: Vec<_> = match (sketch, place) {
+            (true, _) => Vec::new(),
+            (_, true) => (0..32)
+                .map(|k| file(format!("res/p{k}.bin"), "plats"))
+                .collect(),
+            _ => roles
+                .iter()
+                .enumerate()
+                .map(|(k, role)| {
+                    let end = if k == 4 { "vyt" } else { "webp" };
+                    file(format!("res/ada{k}.{end}"), role)
+                })
+                .collect(),
+        };
+        serde_json::json!({
+            "version": 1, "ok": true, "slag": if place { "plats" } else { "figur" },
+            "namn": "ada", "prov": sketch, "sekunder": 2.0, "filer": files,
+            "bild": base64(PICTURE), "obs": ["tomma händer"],
+            "rorelser": if place || sketch { serde_json::json!([]) }
+                else { serde_json::json!([["Star", 4.0, 0.0], ["Ga", 1.2, 1.1]]) },
+        })
+    };
+    std::thread::spawn(move || {
+        for mut request in server.incoming_requests() {
+            let key = request.headers().iter().any(|h| {
+                h.field.equiv("Authorization") && h.value.as_str() == format!("Bearer {SMITHY_KEY}")
+            });
+            let mut body = Vec::new();
+            request.as_reader().read_to_end(&mut body).unwrap();
+            let (status, v) = match (key, request.url()) {
+                (false, _) => (
+                    401,
+                    serde_json::json!({"ok": false, "fel": [{"fel": "nyckeln"}]}),
+                ),
+                (_, "/guide") => (
+                    200,
+                    serde_json::json!({
+                        "version": 1,
+                        "delar": [{"titel": "Början", "text": "# Början"}, {"titel": "Figurer", "text": "# Alla ord"}],
+                        "recept": [{"namn": "ada", "slag": "figur", "om": "en vandrare", "text": "namn = \"ada\""}],
+                    }),
+                ),
+                _ => {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    (200, answer(&serde_json::from_slice(&body).unwrap()))
+                }
+            };
+            let out = tiny_http::Response::from_data(v.to_string()).with_status_code(status);
+            let _ = request.respond(out);
+        }
+    });
+    (port, forged)
+}
+
+/// The site with builds and a smithy, whose key is `key`.
+fn site_with_smithy(name: &str, key: &str) -> (Handle, PathBuf, Arc<AtomicUsize>) {
+    let dir = temp_dir(name);
+    let pages = dir.join("site");
+    std::fs::create_dir_all(&pages).unwrap();
+    let (bygg, _) = fake();
+    let (smithy, forged) = fake_smithy();
+    let server = start(
+        Config {
+            id_dir: Some(dir.join("id")),
+            sidor_zone: Some(ZONE.into()),
+            bygg_url: Some(format!("http://127.0.0.1:{bygg}")),
+            smedja: Some((
+                format!("http://127.0.0.1:{smithy}"),
+                vy_serve::SmedjaKey::new(key).unwrap(),
+            )),
+            webb_issuer_key: Some(WebbIssuerKey::from_seed(WEBB_SEED)),
+            ..Config::local(&pages)
+        },
+        false,
+    )
+    .unwrap();
+    (server, dir, forged)
+}
+
+fn named(text: &str, what: &str) -> String {
+    let line = text.lines().find(|l| l.starts_with(what));
+    line.unwrap_or_else(|| panic!("no {what} in {text}"))[what.len()..].to_string()
+}
+
+/// A recipe goes from a chat to a page: the guide, a sketch, what is wrong
+/// with a recipe, a place and a figure in the same draft, and a build of it,
+/// which is published. The threat analysis, test 3: another account has none
+/// of it.
+#[test]
+fn a_recipe_becomes_a_page() {
+    let (server, dir, forged) = site_with_smithy("smedja", SMITHY_KEY);
+    let (ada, _) = connect(&server, &account(&server, "ada"));
+    let (bo, _) = connect(&server, &account(&server, "bosse"));
+    let list = call(
+        &server,
+        &ada,
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    );
+    assert!(list.text().contains("vy_smith") && list.text().contains("vy_recipe_guide"));
+    let ask = |who: &str, name: &str, args: serde_json::Value| {
+        let r = tool(&server, who, name, args);
+        (
+            r["isError"] == true,
+            first_text(&r),
+            r["content"][1]["data"].as_str().map(str::to_string),
+        )
+    };
+    // The guide: its beginning, a part, a recipe, and the page's own part last.
+    let (no, text, _) = ask(&ada, "vy_recipe_guide", serde_json::json!({}));
+    assert!(
+        !no && text.contains("part 1 to 2") && text.contains("- ada (figur): en vandrare"),
+        "{text}"
+    );
+    let (_, text, _) = ask(&ada, "vy_recipe_guide", serde_json::json!({"part": 1}));
+    assert_eq!(text, "# Alla ord");
+    let (_, text, _) = ask(&ada, "vy_recipe_guide", serde_json::json!({"part": 2}));
+    assert!(text.contains("src/forged.rs"), "{text}");
+    let (_, text, _) = ask(
+        &ada,
+        "vy_recipe_guide",
+        serde_json::json!({"recipe": "ada"}),
+    );
+    assert_eq!(text, "namn = \"ada\"");
+    for bad in [
+        serde_json::json!({"part": 3}),
+        serde_json::json!({"recipe": "../ada"}),
+    ] {
+        assert!(ask(&ada, "vy_recipe_guide", bad).0);
+    }
+    // What is wrong, with its line; and a sketch, which makes no draft.
+    let (no, text, _) = ask(
+        &ada,
+        "vy_smith",
+        serde_json::json!({"recipe": "fel", "sketch": true}),
+    );
+    assert!(
+        no && text.contains("line 2: ordet \"hat\" finns inte\n  instead: Det finns: hatt"),
+        "{text}"
+    );
+    let (no, text, picture) = ask(
+        &ada,
+        "vy_smith",
+        serde_json::json!({"recipe": "x", "sketch": true}),
+    );
+    assert!(
+        !no && !text.contains("draft:") && picture.is_some(),
+        "{text}"
+    );
+    for bad in [
+        serde_json::json!({}),
+        serde_json::json!({"recipe": 4}),
+        serde_json::json!({"recipe": "x", "sketch": "ja"}),
+        serde_json::json!({"recipe": "x", "page": "../x"}),
+        serde_json::json!({"recipe": "x", "from": "0".repeat(32)}),
+        serde_json::json!({"recipe": "x", "from": "game:x", "page": "y"}),
+        serde_json::json!({"recipe": "x", "forging": "0".repeat(32)}),
+        serde_json::json!({"forging": "0".repeat(32)}),
+        serde_json::json!({"recipe": "#".repeat(40_000)}),
+    ] {
+        assert!(ask(&ada, "vy_smith", bad.clone()).0, "{bad}");
+    }
+    assert_eq!(forged.load(Ordering::SeqCst), 2);
+    // A place, and a figure in the same page.
+    let (no, text, picture) = ask(
+        &ada,
+        "vy_smith",
+        serde_json::json!({"recipe": "plats", "page": "en-plats"}),
+    );
+    assert!(!no && picture.is_some(), "{text}");
+    let first = named(&text, "draft: ");
+    let (no, text, _) = ask(
+        &ada,
+        "vy_smith",
+        serde_json::json!({"recipe": "x", "from": first}),
+    );
+    assert!(
+        !no && text.contains("Ga 1.20 s 1.10 m") && text.contains("Note: tomma händer"),
+        "{text}"
+    );
+    let draft = named(&text, "draft: ");
+    let read =
+        serde_json::json!({"job": draft, "read": ["src/lib.rs", "src/forged.rs", "manifest.json"]});
+    let (_, text, _) = ask(&ada, "vy_preview", read.clone());
+    assert!(
+        text.contains("pub static ADA")
+            && text.contains("ResourceId(37)")
+            && text.contains("En plats"),
+        "{text}"
+    );
+    // It is no one else's, and nobody publishes it before it is built.
+    assert!(ask(&bo, "vy_preview", read).0);
+    for (name, args) in [
+        (
+            "vy_smith",
+            serde_json::json!({"recipe": "x", "from": draft}),
+        ),
+        ("vy_build", serde_json::json!({"from": draft, "files": {}})),
+        ("vy_publish", serde_json::json!({"job": draft, "page": "x"})),
+    ] {
+        assert!(ask(&bo, name, args).0, "{name}");
+    }
+    let (no, text, _) = ask(
+        &ada,
+        "vy_publish",
+        serde_json::json!({"job": draft, "page": "x"}),
+    );
+    assert!(no && text.contains("a draft"), "{text}");
+    let (_, text, _) = ask(&ada, "vy_preview", serde_json::json!({"job": draft}));
+    assert!(text.contains("state: draft"), "{text}");
+    let (no, text, _) = ask(
+        &ada,
+        "vy_build",
+        serde_json::json!({"from": draft, "files": {}}),
+    );
+    assert!(!no, "{text}");
+    // A figure put in the game's page: its own sources stay.
+    let (no, text, _) = ask(
+        &ada,
+        "vy_smith",
+        serde_json::json!({"recipe": "x", "from": "game:spel"}),
+    );
+    assert!(!no, "{text}");
+    let game = serde_json::json!({"job": named(&text, "draft: "), "read": ["src/rules.rs", "src/forged.rs"]});
+    assert!(!ask(&ada, "vy_preview", game).0);
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The threat analysis, test 1: with a key the smithy does not take nothing is
+/// forged, and the assistant is told nothing of the address or the key;
+/// without a smithy there are no such tools.
+#[test]
+fn a_smithy_that_does_not_know_the_site_forges_nothing() {
+    let wrong = "fel-fel-fel-fel-fel-fel-fel-fel-fel";
+    let (server, dir, forged) = site_with_smithy("smedja-fel", wrong);
+    let (ada, _) = connect(&server, &account(&server, "ada"));
+    for (name, args) in [
+        ("vy_recipe_guide", serde_json::json!({})),
+        ("vy_smith", serde_json::json!({"recipe": "x"})),
+    ] {
+        let r = tool(&server, &ada, name, args);
+        let text = first_text(&r);
+        assert!(r["isError"] == true && text.contains("401"), "{text}");
+        assert!(
+            !text.contains(wrong) && !text.contains("127.0.0.1"),
+            "{text}"
+        );
+    }
+    assert_eq!(forged.load(Ordering::SeqCst), 0);
+    server.stop();
+    let _ = std::fs::remove_dir_all(dir);
+
+    let (bygg, _) = fake();
+    let (server, dir) = site("smedja-utan", Some(bygg), &[]);
+    let (ada, _) = connect(&server, &account(&server, "ada"));
+    let list = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    assert!(!call(&server, &ada, list).text().contains("vy_smith"));
+    let a = call(
+        &server,
+        &ada,
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "vy_smith", "arguments": {"recipe": "x"}}}),
+    );
+    assert!(a.text().contains("Unknown tool"), "{}", a.text());
     server.stop();
     let _ = std::fs::remove_dir_all(dir);
 }

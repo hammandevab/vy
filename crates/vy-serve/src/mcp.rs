@@ -28,6 +28,7 @@
 //! (`VY_SIDOR_ZONE` and `VY_BYGG_URL`). Nothing of a body or a token is
 //! logged.
 
+pub(crate) mod forged;
 mod game;
 pub(crate) mod oauth;
 mod tools;
@@ -701,19 +702,19 @@ impl Site {
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": server_info(),
-                    "instructions": tools::INSTRUCTIONS,
+                    "instructions": tools::instructions(self.smedja.on()),
                 })
             }
             "ping" if !modern => json!({}),
             "server/discover" if modern => json!({
                 "supportedVersions": MODERN_VERSIONS.iter().chain(&LEGACY_VERSIONS).collect::<Vec<_>>(),
                 "capabilities": {"tools": {"listChanged": false}},
-                "instructions": tools::INSTRUCTIONS,
+                "instructions": tools::instructions(self.smedja.on()),
                 "ttlMs": 3_600_000,
                 "cacheScope": "private",
             }),
             "tools/list" => {
-                let mut r = json!({"tools": tools::list()});
+                let mut r = json!({"tools": tools::list(self.smedja.on())});
                 if modern {
                     r["ttlMs"] = 3_600_000.into();
                     r["cacheScope"] = "private".into();

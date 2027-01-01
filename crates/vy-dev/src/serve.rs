@@ -214,6 +214,7 @@ fn site_config(dir: &Path, port: u16, pub_path: &Path) -> Config {
         sidor_owners: Vec::new(),
         sidor_max_bytes: None,
         bygg_url: None,
+        smedja: None,
     }
 }
 

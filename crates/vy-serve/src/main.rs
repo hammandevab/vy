@@ -27,7 +27,10 @@
 //! queues), `--bygg-url` (`VY_BYGG_URL`: the build service, `vy-bygg`, as
 //! `http://<host>:<port>` on a private network; with it and users' pages,
 //! accounts build pages on the site under `/_vy/bygg/`,
-//! docs/bygg/README.md, steg 2) and `VY_WEBB_ISSUER_KEY` (only in
+//! docs/bygg/README.md, steg 2), `VY_SMEDJA_URL` and `VY_SMEDJA_KEY` (only
+//! in the environment: the smithy's address on the private network and its
+//! key, 32 characters or more; with both, and with builds, an assistant
+//! forges figures and places from recipes) and `VY_WEBB_ISSUER_KEY` (only in
 //! the environment: the web issuer's key as 64 hex digits, which the
 //! operator makes with `openssl rand -hex 32`; with it a site that is an
 //! ID service pairs browsers from VyberWeb, docs/webb/W4.md step C, and
@@ -84,6 +87,27 @@ fn main() -> ExitCode {
         Some(Err(_)) => {
             eprintln!("error: VY_SIDOR_MAX_MB is not a number");
             return usage();
+        }
+    };
+    // The smithy's address and key: the environment's, and never said. One
+    // without the other is a mistake, and there is no smithy then.
+    let smedja_key = env("VY_SMEDJA_KEY").map(|k| vy_serve::SmedjaKey::new(&k));
+    let smedja = match (env("VY_SMEDJA_URL"), smedja_key) {
+        (Some(url), Some(Some(key))) => Some((url, key)),
+        (None, None) => None,
+        (_, Some(None)) => {
+            eprintln!(
+                "smedja: VY_SMEDJA_KEY is not 32 to 256 characters without spaces: no smithy"
+            );
+            None
+        }
+        (None, _) => {
+            eprintln!("smedja: VY_SMEDJA_KEY without VY_SMEDJA_URL: no smithy");
+            None
+        }
+        (_, None) => {
+            eprintln!("smedja: VY_SMEDJA_URL without VY_SMEDJA_KEY: no smithy");
+            None
         }
     };
     // The web issuer's key (SPEC-7.2.7): the environment's, never a flag,
@@ -194,6 +218,7 @@ fn main() -> ExitCode {
         sidor_owners,
         sidor_max_bytes,
         bygg_url,
+        smedja,
     };
     let handle = match start(config.clone(), !quiet) {
         Ok(h) => h,
