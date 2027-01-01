@@ -18,7 +18,7 @@ SKAR = {"plats.bin": 0, "mark.bin": 0, "orter.bin": 0, "trad.bin": 0, "sten.bin"
         "stig.webp": 4, "havsbotten.webp": 1024, "badd-yta.webp": 4, "berg.webp": 1024, "orter.webp": 512, "block.webp": 4, "klippa.webp": 4,
         "ek.webp": 4, "bjork.webp": 4, "ronn.webp": 4, "tall.webp": 1024, "gran.webp": 4, **{f"himmel-{k}.webp": 1024 for k in range(6)},
         "himmel-topp.webp": 512, "himmel-berg.webp": 1024, **{f"himmel-moln-{k}.webp": 1024 for k in range(3)}, "gnista.png": 64,
-        "bygg.bin": 0, "snar.webp": 1024, "kort.webp": 1024, "panel.webp": 1024, "virke.webp": 1024, "tak.webp": 1024, "syn.bin": 0}
+        "bygg.bin": 0, "snar.webp": 1024, "kort.webp": 1024, "panel.webp": 1024, "virke.webp": 1024, "tak.webp": 1024, "syn.bin": 0, "vader.webp": 4}
 FILES = [(f"modules/arena/res/{x}.webp", "image/webp", 512, 512) for x in RES]
 for x, w in SKAR.items():
     where = "modules/kullen/res" if x in KULLEN else "modules/arena/res/skar"

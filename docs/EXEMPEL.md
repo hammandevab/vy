@@ -14,10 +14,11 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Block | `block` | `storage` 512 KB | 22 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 88 filer om 12,9 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 89 filer om 12,9 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 480 KB, 23 bilder och 20 modeller om 12 MB, och samma regelmodul på servern |
 | Gläntan | `glantan` | inga | 220 KB, 31 bilder och 9 filer om 9 MB, de flesta Kullens |
+| Vinterbyn | `vinterbyn` | inga | 255 KB, 33 bilder och 11 filer om 9 MB, några av dem Kullens |
 | Kullen, spelmallen | `kulle` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 263 KB, två figurer om 1,3 MB, tre bilder, och en regelmodul på servern |
 
 Gemensamt: Tab och Skift+Tab går mellan kontrollerna (fokus är värdens, SPEC-10.3.1) och sidan
@@ -1129,6 +1130,17 @@ handboken heter `docs/PLATS.md` i smedjan.
 
 Skogen är 165 träd och 317 stenar. När de som syns blir för dyra ritas de enklare på håll, så att en bildruta kostar högst omkring 5,4
 miljoner (`vy_sdk::thrift`). Fallet: `glantan-1280x800@1`.
+
+## Vinterbyn (`vinterbyn`)
+
+En liten by som går ned mot en frusen sjö, en natt med månsken och norrsken, att gå omkring i med Kullens vandrare. Också den är ett recept på
+några sidor (`recept/vinterbyn.toml` i smedjan), ritad av `crates/vy-place`. Receptet säger att det är vinter och natt, och då görs resten: snö på
+marken, taken, murarna och grenarna, drivor i lä, en upptrampad stig, istappar, fönster som lyser ut på snön, rök, snöfall och is med sprickor i.
+Det stora huset går att gå in i: `Place::open` håller ögat under innertaket där.
+
+Norrskenet är ridåer utan bild som glider mellan fyra former, stjärnorna fyrkanter med en mjuk fläck, och snöfallet och röken räknas ur tiden
+ensam (`weather.rs`), så att samma ögonblick alltid är samma bild. Isen är en `WATER` utan vågor med en `MIRROR`: byn och ljusen speglar sig i den.
+Fallen: `vinterbyn-1280x800@1` och `vinterbyn-844x390@2`.
 
 ## Kullen (`kullen`)
 

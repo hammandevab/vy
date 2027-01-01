@@ -16,9 +16,10 @@ use vy_sdk::sight::Sight;
 use vy_sdk::space::{add, cross, dot, place, scale, sub, unit, TAU, V3};
 
 /// How many files they are, after the place's own: the models, and pictures of
-/// the thicket, of its shoots, of boards, of timber and of a roof, and what is
-/// seen from where. As `BYGGDA` in `smide/ny_plats.py` has them.
-pub const BUILT_FILES: u16 = 7;
+/// the thicket, of its shoots, of boards, of timber and of a roof, what is seen
+/// from where, and a picture of what is in the air. As `BYGGDA` in
+/// `smide/ny_plats.py` has them.
+pub const BUILT_FILES: u16 = 8;
 const MODELS: u16 = 0;
 const THICKET: u16 = 1;
 const SHOOTS: u16 = 2;
@@ -26,22 +27,25 @@ const BOARDS: u16 = 3;
 const TIMBER: u16 = 4;
 const ROOF: u16 = 5;
 const SEEN: u16 = 6;
+const WEATHER: u16 = 7;
 
 /// Where a layer has its picture.
 #[derive(Clone, Copy, PartialEq)]
 enum Of {
     /// One of these files.
     Built(u16),
-    /// The place's own rock, and what lies under its water.
+    /// The place's own rock, what lies under its water or on its ice, and its
+    /// ground.
     Rock,
     Bed,
+    Ground,
     /// Its corners' colours alone.
     Plain,
 }
 
 /// The layers of `bygg.bin`: the picture, how light, how it shines, and
 /// whether it throws a shadow.
-const LAYERS: [(Of, f32, f32, bool); 11] = [
+const LAYERS: [(Of, f32, f32, bool); 15] = [
     (Of::Built(THICKET), 1.15, 0.03, true),
     (Of::Built(SHOOTS), 1.15, 0.04, false),
     (Of::Built(BOARDS), 1.0, 0.06, true),
@@ -53,11 +57,22 @@ const LAYERS: [(Of, f32, f32, bool); 11] = [
     (Of::Bed, 1.0, 0.25, false),
     (Of::Plain, 1.0, 0.0, false),
     (Of::Plain, 1.0, 0.9, false),
+    (Of::Ground, 1.0, 0.10, true),
+    (Of::Plain, 1.0, 0.0, false),
+    (Of::Plain, 1.0, 0.0, false),
+    (Of::Bed, 1.0, 0.6, false),
 ];
 /// The daylight in a window that nobody sees out through: as light as the sky
 /// is. And the panes one does see through.
 const DAY: usize = 9;
 const PANES: usize = 10;
+/// A window with a lamp behind it, what its light does to the ground before it,
+/// and what is seen in the ice: cracks, bubbles and frost.
+const LIT: usize = 12;
+const SHEEN: usize = 13;
+const ICE: usize = 14;
+/// Those that are glass.
+const CLEAR: [usize; 4] = [SHALLOWS, PANES, SHEEN, ICE];
 /// The one that is glass: what lies under the water, for a client that does
 /// not see down through it.
 const SHALLOWS: usize = 8;
@@ -240,6 +255,11 @@ impl Built {
         }
     }
 
+    /// The picture of what is in the air (`super::weather`).
+    pub fn weather(&self) -> ResourceId {
+        self.id(WEATHER)
+    }
+
     fn id(&self, k: u16) -> ResourceId {
         ResourceId(self.first + k)
     }
@@ -292,11 +312,12 @@ impl Built {
         self.before + self.coats.len()
     }
 
-    fn image(&self, of: Of, rock: ResourceId, bed: ResourceId) -> Option<ResourceId> {
+    fn image(&self, of: Of, [rock, bed, ground]: [ResourceId; 3]) -> Option<ResourceId> {
         match of {
             Of::Built(k) => Some(self.id(k)),
             Of::Rock => Some(rock),
             Of::Bed => Some(bed),
+            Of::Ground => Some(ground),
             Of::Plain => None,
         }
     }
@@ -306,7 +327,7 @@ impl Built {
         &self,
         f: &mut Frame,
         sight: &Sight,
-        (rock, bed): (ResourceId, ResourceId),
+        own: [ResourceId; 3],
         day: f32,
     ) -> Result<f32, VyError> {
         let mut laid = 0.0;
@@ -317,14 +338,17 @@ impl Built {
             };
             let shade = || sight.sees_shadow(*mid, *r) || about(sight, *mid, *r);
             let seen = sight.sees(*mid, *r) || casts && shade();
-            if matches!(*layer, SHALLOWS | PANES) || !seen || !among(parts, self.before + k) {
+            if CLEAR.contains(layer) || !seen || !among(parts, self.before + k) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
-            mesh.image = self.image(of, rock, bed);
+            mesh.image = self.image(of, own);
             (mesh.gloss, mesh.tint, mesh.casts) = (gloss, [tint; 3], casts);
             if *layer == DAY {
                 (mesh.unlit, mesh.receives, mesh.tint) = (true, false, [0.45 * day; 3]);
+            }
+            if *layer == LIT {
+                (mesh.unlit, mesh.receives, mesh.tint) = (true, false, [2.0; 3]);
             }
             f.mesh(*id, &mesh)?;
             laid += fuel + THING;
@@ -385,13 +409,26 @@ impl Built {
         let parts = self.seen.from(sight.eye());
         for (k, (layer, (id, _), (mid, r))) in self.coats.iter().enumerate() {
             let seen = sight.sees(*mid, *r) && among(parts, self.before + k);
-            if !matches!(*layer, SHALLOWS | PANES) || !seen {
+            if !CLEAR.contains(layer) || !seen {
                 continue;
             }
             if *layer == PANES {
                 let mut pane = Glass::new(place([0.0; 3], 0.0), 0.05);
                 (pane.gloss, pane.tint) = (0.9, [0.5; 3]);
                 f.glass(*id, &pane)?;
+                continue;
+            }
+            if *layer == SHEEN {
+                let mut sheen = Glass::new(place([0.0; 3], 0.0), 1.0);
+                sheen.additive = true;
+                f.glass(*id, &sheen)?;
+                continue;
+            }
+            if *layer == ICE {
+                let mut ice = Glass::new(place([0.0; 3], 0.0), 1.0);
+                (ice.image, ice.gloss) = (Some(bed), 0.3);
+                (ice.unlit, ice.receives) = (false, false);
+                f.glass(*id, &ice)?;
                 continue;
             }
             // The bottom as it is seen through a hand's depth of sea.

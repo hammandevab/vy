@@ -1,0 +1,9 @@
+{
+  "nodes": [
+    {"id": 1, "parent_id": 0, "role": 10, "role_name": "image", "x": 0, "y": 0, "w": 1280, "h": 800, "text": "En liten by vid en frusen sjö en vinternatt. Det lyser i fönstren, och norrsken står över taken. En vandrare står på stigen."},
+    {"id": 2, "parent_id": 0, "role": 1, "role_name": "text", "x": 370.33002, "y": 746, "w": 85.79001, "h": 22, "text": "Gå: WASD"},
+    {"id": 3, "parent_id": 0, "role": 1, "role_name": "text", "x": 474.12003, "y": 746, "w": 126.22, "h": 22, "text": "Se dig om: Mus"},
+    {"id": 4, "parent_id": 0, "role": 1, "role_name": "text", "x": 618.34, "y": 746, "w": 124.67999, "h": 22, "text": "Rusa: Håll Skift"},
+    {"id": 5, "parent_id": 0, "role": 1, "role_name": "text", "x": 761.02, "y": 746, "w": 148.65002, "h": 22, "text": "Hoppa: Mellanslag"}
+  ]
+}
