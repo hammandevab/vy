@@ -1,5 +1,5 @@
-//! The ground of a place made from a recipe (`smide/ny_plats.py` in the vy2
-//! repository): how high it is, what one cannot walk through, and where one
+//! The ground of a place made from a recipe (`smide/ny_plats.py` in the
+//! smithy): how high it is, what one cannot walk through, and where one
 //! begins. The page draws the same file, and a room walks on it.
 //!
 //! ```ignore

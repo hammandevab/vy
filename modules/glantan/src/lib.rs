@@ -1,7 +1,7 @@
 //! Gläntan: a glade with a brook, just after sunrise, to walk about in.
 //!
 //! Nothing of the place is written here. It is made from a recipe of one page
-//! (`recept/glantan.toml` in the vy2 repository) and drawn by
+//! (`recept/glantan.toml` in the smithy) and drawn by
 //! [`vy_place::Place`]: the ground, the sky, the trees, what grows and
 //! the water. What is here is the one who walks in it, the eye behind him and
 //! the words on the screen. Copy it for a place of your own.

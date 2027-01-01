@@ -1,8 +1,8 @@
 //! The place: how high the hill is and what stands on it. The rules walk on
 //! it, the page draws it, and the eye keeps out of it: there is one hill.
 //!
-//! How high it is lies in `mark.bin`, which `smide/kullen.py` of the vy2
-//! repository makes from the places below and a few heights between them.
+//! How high it is lies in `mark.bin`, which `smide/kullen.py` of the
+//! smithy makes from the places below and a few heights between them.
 //! Make it your own: another table or another [`height`], other trees. The
 //! tests in `tests.rs` walk into every corner of it.
 

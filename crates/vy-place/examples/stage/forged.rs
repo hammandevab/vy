@@ -18,8 +18,9 @@ pub struct Figure {
     pub file: ResourceId,
     /// A simpler shape for when it is far off, drawn with `bends_as`.
     pub far: Option<ResourceId>,
-    /// What it holds: its picture, what that is made of, and its shape.
-    pub held: Option<[ResourceId; 3]>,
+    /// What it holds: a name for it, its picture, what that is made of, and
+    /// its shape.
+    pub held: Option<(&'static str, [ResourceId; 3])>,
     pub moves: &'static [(&'static str, f32, f32)],
 }
 
@@ -35,7 +36,10 @@ pub static KOLERSKA: Figure = Figure {
     matter2: ResourceId(36),
     file: ResourceId(37),
     far: None,
-    held: Some([ResourceId(39), ResourceId(40), ResourceId(41)]),
+    held: Some((
+        "kolerska-haller",
+        [ResourceId(39), ResourceId(40), ResourceId(41)],
+    )),
     moves: &[("Star", 6.8, 0.0), ("Ga", 1.3, 1.09)],
 };
 

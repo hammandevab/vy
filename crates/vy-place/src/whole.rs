@@ -1,6 +1,6 @@
 //! A whole place made from a recipe, drawn with a few calls.
 //!
-//! `smide/ny_plats.py` of the vy2 repository makes the files and lists them in
+//! `smide/ny_plats.py` of the smithy makes the files and lists them in
 //! the page's manifest, in the order [`FILES`] counts them. The page says
 //! where the first of them is, and has the ground to walk on, the sky, what
 //! grows and the water:

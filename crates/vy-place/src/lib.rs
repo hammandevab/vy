@@ -1,5 +1,5 @@
 //! A place out of files: ground, trees, stones and what grows, made by the
-//! tools of the vy2 repository (`smide/`) and drawn by any page.
+//! tools of the smithy (`smide/`) and drawn by any page.
 //!
 //! The files are small because they say what a thing is and not every corner
 //! of it. A [`Pack`] holds many models, tightly written, which an [`Opening`]

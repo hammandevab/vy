@@ -10,6 +10,7 @@
 
 use std::path::Path;
 use std::process::ExitCode;
+use vy_bygg::wire::MAX_PREVIEW_BYTES;
 use vy_manifest::{Draft, SigningKey};
 
 /// A key everyone may know: the package made here is a check and is never
@@ -128,7 +129,7 @@ pub fn main(args: &[String]) -> ExitCode {
     };
     // 3. The picture, as `vy-cli render`, when the module holds the ABI.
     if verdict["abi_ok"] == true {
-        let drawn = (|| -> Result<(), String> {
+        let drawn = (|| -> Result<Vec<String>, String> {
             let (capabilities, identity, messaging) = vy_cli::grants(&grant)
                 .map_err(|n| format!("--grant: unknown capability {n:?} (SPEC-8.2.1)"))?;
             let resources = draft
@@ -151,14 +152,99 @@ pub fn main(args: &[String]) -> ExitCode {
                 resources,
                 dump_semantic: None,
             };
-            vy_cli::render_to_files(module_path, &Path::new(out).join("preview.png"), &settings)
-                .map(|_| ())
-                .map_err(|e| format!("{e:#}"))
+            let path = Path::new(out).join("preview.png");
+            let drawn = vy_cli::render_to_files(module_path, &path, &settings)
+                .map_err(|e| format!("{e:#}"))?;
+            let costs: Vec<u64> = drawn.frame_stats.iter().map(|f| f.fuel).collect();
+            let mut said: Vec<String> = costs_said(&costs).into_iter().collect();
+            let mut image = drawn.image;
+            let whole = (image.width, image.height);
+            // Grass and leaves hardly pack: a picture that is too large to
+            // send is sent smaller, and not left out.
+            while std::fs::metadata(&path).map_err(|e| e.to_string())?.len()
+                > MAX_PREVIEW_BYTES as u64
+            {
+                let half = (image.width / 2, image.height / 2);
+                image.data = halved(&image.data, image.width as usize, image.height as usize);
+                (image.width, image.height) = half;
+                let png = image.encode_png().map_err(|e| e.to_string())?;
+                std::fs::write(&path, png).map_err(|e| e.to_string())?;
+            }
+            if (image.width, image.height) != whole {
+                said.push(format!(
+                    "picture: too large to send whole, and shown at {}x{}",
+                    image.width, image.height
+                ));
+            }
+            Ok(said)
         })();
-        if let Err(e) = drawn {
-            frames_said.push_str(&format!("\npicture: {e}"));
+        for line in drawn.unwrap_or_else(|e| vec![format!("picture: {e}")]) {
+            frames_said.push('\n');
+            frames_said.push_str(&line);
         }
     }
     verdict["frames"] = frames_said.into();
     say(&verdict)
+}
+
+/// What the frames before the picture cost, when there were any: a page that
+/// loads first and then draws costs the most long after the few frames the
+/// draft is tried with.
+fn costs_said(costs: &[u64]) -> Option<String> {
+    let (at, worst) = costs.iter().enumerate().max_by_key(|(_, c)| **c)?;
+    let (ms, budget) = (vy_runtime::FUEL_PER_MS, vy_runtime::FRAME_BUDGET_FUEL);
+    let over = costs.iter().filter(|c| **c > budget).count();
+    let all = costs.len();
+    let (at, cost) = (at + 1, *worst as f64 / ms as f64);
+    Some(match over {
+        0 => format!("picture: of its {all} frames the costliest, number {at}, used {cost:.1} ms of logical time ({worst} fuel)"),
+        _ => format!(
+            "warning: {over} of the picture's {all} frames used more than the {} ms budget, the costliest, number {at}, {cost:.1} ms ({worst} fuel): the page stutters, and is paused when two in a row do",
+            budget / ms
+        ),
+    })
+}
+
+/// The RGBA picture `data`, `w` by `h`, at half its size: each pixel the mean
+/// of four.
+fn halved(data: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(w / 2 * (h / 2) * 4);
+    for y in 0..h / 2 {
+        for x in 0..w / 2 {
+            for c in 0..4 {
+                let at =
+                    |i: usize, j: usize| u32::from(data[((y * 2 + j) * w + x * 2 + i) * 4 + c]);
+                out.push(((at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) / 4) as u8);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture at half its size has every pixel of it, the odd row and
+    /// column left out.
+    #[test]
+    fn a_picture_is_halved() {
+        let grey = |v: u8| [v, v, v, 255];
+        let data: Vec<u8> = [0, 100, 9, 200, 100, 9, 9, 9, 9]
+            .into_iter()
+            .flat_map(grey)
+            .collect();
+        assert_eq!(halved(&data, 3, 3), grey(100));
+        assert_eq!(halved(&[1, 2, 3, 4], 1, 1), Vec::<u8>::new());
+    }
+
+    /// The costliest frame is said, and that it is over the budget.
+    #[test]
+    fn the_costs_are_said() {
+        assert_eq!(costs_said(&[]), None);
+        let fine = costs_said(&[1_000_000, 7_100_000, 2]).unwrap();
+        assert!(fine.contains("number 2, used 7.1 ms"), "{fine}");
+        let over = costs_said(&[9_000_000, 9_500_000, 2]).unwrap();
+        assert!(over.starts_with("warning: 2 of the picture's 3"), "{over}");
+    }
 }
