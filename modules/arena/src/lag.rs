@@ -135,7 +135,7 @@ pub const SLEEVES: [[f32; 3]; 2] = [[0.050, 0.076, 0.108], [0.150, 0.029, 0.019]
 
 /// What a faction's clothes are multiplied by where they have the team's
 /// colour, their cloth being a pale grey.
-const COLOURS: [V3; 2] = [[0.028, 0.12, 0.34], [0.36, 0.056, 0.038]];
+const COLOURS: [V3; 2] = [[0.026, 0.108, 0.29], [0.36, 0.056, 0.038]];
 
 /// What the body is multiplied by under a faction's clothes: the
 /// Infiltrators' is all but black.
@@ -1372,10 +1372,11 @@ pub(crate) mod tests {
                 named(outfit(f, n as u16), &format!("lag/{name}{end}"));
             }
         }
-        // What comes when the page has begun is theirs, and the last.
+        // What comes when the page has begun is theirs, and Fjället's after it.
         assert!(list.contains(&format!("\"later\": {}", outfit(0, 0).0)));
         let last = outfit(usize::from(faction::COUNT) - 1, 5);
-        assert_eq!(paths.len(), usize::from(last.0));
+        assert_eq!(crate::three::image::FJALL, last.0 + 1);
+        assert!(paths.len() > usize::from(last.0));
     }
 
     /// The goggles and the helmet that are put on a head leave its eyes free
