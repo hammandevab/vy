@@ -82,7 +82,9 @@ impl Dress {
                     && p.parent().is_some_and(|p| p.ends_with(folder))
             })
         };
-        std::fs::read(of(self.folder).or_else(|| of("skar")).unwrap()).unwrap()
+        // (And some of it is Kullen's.)
+        let path = of(self.folder).or_else(|| of("skar")).or_else(|| of("res"));
+        std::fs::read(path.unwrap()).unwrap()
     }
 
     fn map(&self) -> &'static Map {
@@ -265,8 +267,9 @@ fn leafy(d: &Dress) -> Vec<[P3; 3]> {
             );
             let at = |a: f32, u: f32| {
                 [0, 1, 2].map(|c| {
-                    let up = 0.36 * o[c] + [0.0, 0.9, 0.0][c];
-                    let up = up * turn.cos() + side[c] * turn.sin();
+                    // (Out from the wall, up it or down.)
+                    let up = 0.36 * o[c] * turn.cos().abs() + [0.0, 0.9, 0.0][c] * turn.cos();
+                    let up = up + side[c] * turn.sin();
                     let across = side[c] * turn.cos() - [0.0, 0.9, 0.0][c] * turn.sin();
                     p[c] + 0.5 * high * a * across + high * u * up
                 })
@@ -329,7 +332,18 @@ fn places(d: &Dress, step: i32) -> Vec<V> {
     // On the mountain they stand on three levels, and in a tower; but nobody on
     // the firs, on a roof, or on what the cable car hangs on.
     let high = if d.name == SEA.name { 3 * M } else { 13 * M };
-    let bare = [look::FALU, look::ROOF, look::FIRS, look::STEEL, look::CABLE];
+    let bare: &[u8] = if d.name == SEA.name {
+        &[look::FALU, look::ROOF]
+    } else {
+        &[
+            look::FALU,
+            look::ROOF,
+            look::FIRS,
+            look::STEEL,
+            look::CABLE,
+            look::GONDOLA,
+        ]
+    };
     let g = map.ground();
     let mut out = Vec::new();
     for i in 0..2 * map.hx / step {
@@ -342,7 +356,7 @@ fn places(d: &Dress, step: i32) -> Vec<V> {
                 let e = if d.name == SEA.name { 0 } else { M / 2 };
                 let wall = map.solids.iter().any(|s| {
                     s.z1 == top
-                        && (bare.contains(&s.look) || s.look == look::GONDOLA)
+                        && bare.contains(&s.look)
                         && (s.x0 - e..s.x1 + e).contains(&p.0)
                         && (s.y0 - e..s.y1 + e).contains(&p.1)
                 });
