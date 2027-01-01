@@ -1802,7 +1802,7 @@ impl State {
         if self.setup.map != ANY_MAP {
             self.map = self.setup.map;
         } else if !maps::get(self.map).plays(self.setup.mode) {
-            self.map = maps::next_for(self.setup.mode, self.map);
+            self.map = maps::opens_on(self.setup.mode, self.map);
         }
     }
 
