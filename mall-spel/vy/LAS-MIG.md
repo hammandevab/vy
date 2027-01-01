@@ -1,6 +1,6 @@
 # Vy:s SDK
 
-Det här är `vy-sdk` och det den bygger på, från commit 3faed35d2ef889134124e3ab799d753f39c9986a
+Det här är `vy-sdk` och det den bygger på, från commit 67b970538493029a6b357b9c9ab3d0662d38b0fd
 i https://github.com/hammandevab/vy. Projektet bygger med det som ligger här, utan nät.
 
 Läs gärna; ändra inget. `vy-dev upgrade` byter hela mappen mot den `vy-dev` du har, och
