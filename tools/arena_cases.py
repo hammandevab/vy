@@ -29,11 +29,16 @@ HANDS = {"hander.vyt": 0, "hander.webp": 1024, "hander-yta.webp": 512, "hander-t
 HANDS |= {f"{w}{e}": n // k for w, k in (("pistol", 1), ("karbin", 1), ("kniv", 2)) for e, n in ((".vyt", 0), (".webp", 1024), ("-yta.webp", 512))}
 for x, w in HANDS.items():
     FILES.append((f"modules/arena/res/hand/{x}", "image/webp" if w else "application/octet-stream", w, w))
-# The two teams' figures (`modules/arena/src/lag.rs`): the smithy's `lag/gor.py` makes them.
-for x in ("kustjagare", "skogskarl"):
-    for e, w in ((".webp", 1024), ("-yta.webp", 512), (".vyt", 0), ("-mellan.vyt", 0), ("-langt.vyt", 0), ("-hjalm.vyt", 0), ("-halsduk.vyt", 0)):
-        FILES.append((f"modules/arena/res/lag/{x}{e}", "image/webp" if w else "application/octet-stream", w, w))
+# The two teams' figures (`modules/arena/src/lag.rs`), which the smithy's `lag/gor.py` makes.
+def worn(x, ends):
+    FILES.extend((f"modules/arena/res/lag/{x}{e}", "image/webp" if w else "application/octet-stream", w, w) for e, w in ((".webp", 1024), ("-yta.webp", 512), *((f"{n}.vyt", 0) for n in ("", "-mellan", "-langt", *ends))))
+worn("kustjagare", ("-halsduk", "-hjalm", "-huvud", "-rygg", "-vast"))
+worn("skogskarl", ("-halsduk", "-hjalm", "-huvud", "-rygg", "-vast", "-skort", "-topp"))
 FILES += [(f"modules/arena/res/hand/{x}-mellan.vyt", "application/octet-stream", 0, 0) for x in ("pistol", "karbin", "kniv")]
+# What the factions have on (`lag/dress.py` there), last: of these the page needs at most two, and not to begin (SPEC-M.4.1).
+LATER = len(FILES) + 1
+for x in ("infiltratorer", "barbarer", "magiker", "kemister", "cyborger"):
+    worn(x, ("-hjalm",))
 res = "\n".join(f'  {{path = "{p}"' + (f", w = {w}, h = {h}" if w else "") + "}," for p, _, w, h in FILES)
 lines = ",\n".join(f'    {{"path": "../../{p}", "mime": "{m}"' + (f', "w": {w}, "h": {h}' if w else "") + "}" for p, m, w, h in FILES)
 
@@ -380,5 +385,6 @@ s = open(p, encoding="utf-8").read()
 a = s.index('  "resources": [')
 b = s.index('  ],', a)
 s = s[:a] + '  "resources": [\n' + lines + "\n" + s[b:]
+s = re.sub(r'(  \],\n)(  "later": \d+,\n)?', f'\\g<1>  "later": {LATER},\n', s, count=1)
 open(p, "w", encoding="utf-8").write(s)
 print("ok")
