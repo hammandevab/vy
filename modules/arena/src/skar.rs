@@ -115,6 +115,50 @@ static MOUNTAIN: [u16; (FILES + BUILT_FILES) as usize] = {
     ]
 };
 
+/// The map that lies behind the start menu: the one in the sea.
+pub fn behind() -> u8 {
+    (0..MAPS.len()).find(|&k| at_sea(k)).unwrap_or(0) as u8
+}
+
+/// From where it is seen behind the menu, and what is looked at, metres; and
+/// how long each view lasts, and how long it is going over into the next, ms.
+const VIEWS: [(V3, V3); 4] = [
+    // The flag on the island in the middle, from the water by the boathouse.
+    ([-11.0, 2.1, -4.8], [0.0, 1.9, 1.5]),
+    // The cottage.
+    ([-16.3, 3.7, 8.6], [-27.0, 3.3, 3.9]),
+    // The gate of rock over the sound.
+    ([-30.0, 1.8, 16.0], [-15.0, 2.0, 16.0]),
+    // From home.
+    ([-36.0, 3.2, 0.0], [-20.0, 2.6, 0.0]),
+];
+const VIEW: i64 = 14_000;
+const OVER: f32 = 900.0;
+/// How far left of it the eye looks, radians: it is seen right of the games.
+const BESIDE: f32 = 0.14;
+
+/// The eye behind the menu at `now`: each of the views in turn, going slowly
+/// sideways, and how dark it is, darkest when one goes over into the next.
+pub fn looks(now: i64) -> (Eye, f32) {
+    let now = now.max(0);
+    let (from, to) = VIEWS[(now / VIEW) as usize % VIEWS.len()];
+    let t = (now % VIEW) as f32;
+    let most = VIEW as f32;
+    let way = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let far = libm::sqrtf(way[0] * way[0] + way[2] * way[2]).max(0.1);
+    let aside = 0.5 * (t / most - 0.5) / far;
+    let at = [from[0] + way[2] * aside, from[1], from[2] - way[0] * aside];
+    let edge = (t.min(most - t) / OVER).min(1.0);
+    let eye = Eye {
+        at,
+        yaw: libm::atan2f(to[0] - at[0], to[2] - at[2]) - BESIDE + 0.07 * (t / most - 0.5),
+        pitch: libm::atan2f(way[1], far),
+        focal: 1.0,
+        centre: [0.0; 2],
+    };
+    (eye, 1.0 - 0.75 * edge)
+}
+
 /// The places, which of them is played on, and whether each is there.
 pub struct Skar {
     places: [Place; 2],
@@ -146,12 +190,13 @@ impl Skar {
     }
 
     /// A frame of `dt` seconds on map `k` begins, seen from `eye`; the one before
-    /// drew `meshes` of the page's own, of `triangles` in all.
-    pub fn frames(&mut self, k: usize, dt: f32, eye: V3, drawn: (u64, u64)) {
+    /// drew so many meshes of the page's own, of so many triangles in all, and
+    /// what is made in this one takes `more`.
+    pub fn frames(&mut self, k: usize, dt: f32, eye: V3, (drawn, more): ((u64, u64), f32)) {
         let Some(k) = which(k) else { return };
         self.at = k;
         let crowd = if drawn.1 == 0 { CROWD } else { 0.0 };
-        let own = own(drawn) + KEPT + crowd;
+        let own = own(drawn) + KEPT + crowd + more;
         self.places[k].frames(dt, (eye, eye), own);
     }
 
@@ -310,6 +355,7 @@ impl Airs {
 
     /// What is to be heard at `now` by one who looks `yaw`, at `volume`:
     /// when each that began is over is put in `voices`.
+    #[inline(never)]
     pub fn play(&mut self, now: i64, yaw: f32, volume: f32, voices: &mut Vec<i64>) {
         // (After a while away they begin again, and do not catch up.)
         for next in &mut self.next {

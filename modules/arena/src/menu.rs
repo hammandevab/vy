@@ -1,19 +1,18 @@
 //! The start menu and the pause menu: who the player is, what to play
 //! and with whom, and how the mouse and the sound are set.
 //!
-//! The page does not go into a room by itself. Both menus are a bar down
-//! the left of the window, with the game's name and what one may do in
-//! it, and beside it a panel with what was chosen there (Arena 14: the
-//! owner wanted a real list of the rooms and to see clearly what one
-//! does, in another look than the blue and rounded one). The start
-//! menu's choices are to play (a game, at once, or a room from the list
-//! of those where people play, as the server tells of them), a room of
-//! one's own behind a code to give to friends, the settings and the
-//! keys. In a room, with the mouse free, the pause menu has the way back
-//! into the game and out of the room, what the room plays (which its
-//! host may change), the settings and the keys. The settings and the
-//! name are kept between visits when the page may keep anything
-//! (capability `storage`); what each key and button does is
+//! The page does not go into a room by itself. Both menus are a bar along
+//! the top of the window, with the game's name, what one may do in it, and
+//! who the player is or the way back into the game and out of the room. The
+//! start menu opens on the games themselves, large over the archipelago
+//! (Arena 37): one is chosen and played at once, and beside them are the
+//! rooms where people play, when there are any, as the server tells of them.
+//! Under the bar's other names a panel has a room of one's own behind a code
+//! to give to friends, the settings and the keys. In a room, with the mouse
+//! free, the pause menu has what the room plays (which its host may change),
+//! the settings and the keys. The settings and the name are kept between
+//! visits when the page may keep anything (capability `storage`); what each
+//! key and button does is
 //! [`crate::keys`].
 
 use crate::keys::{self, act, Keys};
@@ -24,6 +23,7 @@ use arena_rules::maps::{self, MAPS};
 use arena_rules::wire::Info;
 use arena_rules::{mode, Phase, Setup, ANY_MAP};
 use vy_sdk::event::key;
+use vy_sdk::hud::{shade, Side};
 use vy_sdk::prelude::*;
 use vy_sdk::sem::Role;
 use vy_sdk::ui::{
@@ -129,14 +129,23 @@ fn full(r: &Listed) -> bool {
 /// Where everything in a menu is.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Places {
-    /// The bar down the left and the panel beside it.
+    /// The bar along the top, and the panel under it: of the tab to play,
+    /// that of the rooms.
     pub bar: Rect,
     pub panel: Rect,
-    /// The game's name, or the pause's, at the top of the bar.
+    /// The game's name, first in the bar.
     pub title: Rect,
-    nav: [Rect; 4],
+    /// Where the page says what is the matter, at the foot of the window.
+    said: Rect,
+    /// The panel is low: less between what is in it, and shorter words.
+    low: bool,
+    /// Where a tab's own begins in the panel.
+    top: f32,
+    pub(crate) nav: [Rect; 4],
     name: Rect,
     name_label: Rect,
+    /// The games, and what is to be read against the picture with them.
+    games: Rect,
     code: Rect,
     code_label: Rect,
     mode: Rect,
@@ -166,11 +175,13 @@ pub struct Places {
 
 pub struct Menu {
     theme: Theme,
-    /// The game's name at the head of the bar, and smaller in a narrow
-    /// bar.
+    /// The game's name first in the bar, and smaller in a small window.
     head: StyleId,
     head_small: StyleId,
     title: StyleId,
+    /// A game's name on the tab to play, the chosen one's and another's.
+    game_on: StyleId,
+    game_off: StyleId,
     nav_on: StyleId,
     nav_off: StyleId,
     label: StyleId,
@@ -199,10 +210,11 @@ pub struct Menu {
     leave: Button,
     apply: Button,
     restart: Button,
-    /// The bar's tabs, which is up, and which has the focus from the
-    /// keyboard (a ring; a click shows what it chose without one).
+    /// The bar's tabs, and which is up. (One the keyboard is on has a ring;
+    /// a click shows what it chose without one.)
     nav: [Button; 4],
-    nav_keyboard: Option<usize>,
+    /// What the keyboard is on, if it was the keyboard that went there.
+    keyed: Option<NodeId>,
     pub tab: Tab,
     /// How many play in each open room, by game and number, as the
     /// server last said.
@@ -210,6 +222,8 @@ pub struct Menu {
     /// The rooms the server last told of, the fullest first, and the
     /// list they are shown in.
     pub rooms: Vec<Listed>,
+    /// The server has told of them.
+    heard: bool,
     pub list: List,
     join: Button,
     /// What each key does; the page reads them.
@@ -229,7 +243,8 @@ pub struct Menu {
 
 /// The menu's colours: a bar near black, a panel a little lighter and
 /// cards on it lighter again, lines between, and amber where something
-/// is chosen. Every surface is opaque and square: one that is neither
+/// is chosen. Every surface is opaque and square, but for the shade behind
+/// the games of the start menu, where nobody is playing: one that is neither
 /// goes through the client's raster pipeline at sixteen times the cost a
 /// pixel, and a menu over the world was most of what a frame may cost to
 /// draw (granskning 0052, fynd 1).
@@ -238,7 +253,6 @@ const PANEL: Color = Color::rgb(0x18, 0x19, 0x1C);
 const CARD: Color = Color::rgb(0x22, 0x24, 0x28);
 const LINE: Color = Color::rgb(0x33, 0x35, 0x3A);
 const AMBER: Color = Color::rgb(0xF0, 0xA2, 0x3A);
-const ON: Color = Color::rgb(0x26, 0x27, 0x2B);
 
 /// The controls' colours, for the SDK's controls: amber on near black.
 const PALETTE: Palette = Palette {
@@ -255,13 +269,21 @@ const PALETTE: Palette = Palette {
     rule: LINE,
 };
 
-/// How high each game's row is in the tab to play: four of them in the
-/// room three had (Arena 26), so that the list of rooms keeps its rows,
-/// and five since the race (Arena 32).
-const GAME_ROW: f32 = 18.0;
+/// How many rooms are seen at once beside the games, and how high each is.
+const ROOMS: usize = 5;
+const ROOM_ROW: f32 = 40.0;
 
 /// The game's names, in the order of [`GAMES`].
 pub const GAME_NAMES: [&str; 5] = ["Utslagning", "Zoner", "Sist kvar", "Flaggan", "Racet"];
+
+/// How many play in each, beside its name.
+const GAME_TEAMS: [&str; 5] = [
+    "fem mot fem",
+    "fem mot fem, anfall och försvar",
+    "var och en för sig",
+    "en mot en",
+    "sex lag om två",
+];
 
 /// The seats a player may ask for in a race (Arena 32), in the order
 /// `wire::write_join_seat` numbers them: either, a rider's, a
@@ -368,6 +390,8 @@ impl Menu {
             head: text_style(Font::Sans, 42.0, 800, ink)?,
             head_small: text_style(Font::Sans, 28.0, 800, ink)?,
             title: text_style(Font::Sans, 22.0, 800, ink)?,
+            game_on: text_style(Font::Sans, 24.0, 800, ink)?,
+            game_off: text_style(Font::Sans, 24.0, 700, Color::rgb(0xB9, 0xB6, 0xAE))?,
             nav_on: text_style(Font::Sans, 15.0, 800, ink)?,
             nav_off: text_style(Font::Sans, 15.0, 700, PALETTE.muted)?,
             label: text_style(Font::Sans, 13.0, 700, Color::rgb(0xC9, 0xC5, 0xBB))?,
@@ -409,10 +433,11 @@ impl Menu {
                 Button::secondary(-83),
             ],
             tab: Tab::Play,
-            nav_keyboard: None,
+            keyed: None,
             played: [[0; OPEN_ROOMS]; GAMES.len()],
             rooms: Vec::new(),
-            list: List::new(40.0),
+            heard: false,
+            list: List::new(ROOM_ROW),
             join: Button::secondary(-14),
             keys: Keys::load(),
             confirm_restart: false,
@@ -501,6 +526,7 @@ impl Menu {
     /// those its hosts show, the fullest first. How many play in each
     /// open room is kept as well, for a game played at once.
     pub fn told(&mut self, rooms: Vec<Listed>) {
+        self.heard = true;
         self.played = [[0; OPEN_ROOMS]; GAMES.len()];
         for r in &rooms {
             if let Some((g, n)) = r.open {
@@ -598,6 +624,13 @@ impl Menu {
     /// Whether the player is writing in one of the fields.
     pub fn writing(&self) -> bool {
         self.name.focused() || self.code.focused() || self.waiting.is_some()
+    }
+
+    /// Whether the keyboard is on a button, which then has Enter.
+    pub fn on_a_button(&self) -> bool {
+        let of_a_tab = [&self.play, &self.join, &self.room, &self.reset];
+        let mut all = self.nav.iter().chain(of_a_tab);
+        self.keyed.is_some_and(|n| all.any(|b| b.id() == n))
     }
 
     pub(crate) fn blob(&self) -> Vec<u8> {
@@ -749,125 +782,265 @@ impl Menu {
     }
 
     /// Where everything is in a window of `ww` by `wh`.
+    #[inline(never)]
     pub fn places(&self, ww: f32, wh: f32, shown: Shown) -> Places {
         let start = shown == Shown::Start;
-        let sw = (ww * 0.22).clamp(150.0, 270.0);
-        let m = if ww < 1000.0 { 16.0 } else { 28.0 };
-        let pw = (ww - sw - 2.0 * m).clamp(200.0, 920.0);
-        // The pause menu lower, over less of the game.
-        let ph = (wh - 2.0 * m).clamp(300.0, if start { 660.0 } else { 520.0 });
-        let panel = Rect::new(sw + (ww - sw - pw) / 2.0, (wh - ph) / 2.0, pw, ph);
-        let bar = Rect::new(0.0, 0.0, sw, wh);
-        let bp = bar_pad(sw);
-        let inner = sw - 2.0 * bp;
+        let up = self.up(shown);
+        let m = if ww < 1000.0 { 16.0 } else { 40.0 };
+        // The bar: the game's name, the tabs, and last who one is, or the
+        // way back into the game and out of the room. In a narrow window
+        // the tabs are a row of their own under the others.
+        let narrow = ww < 760.0;
+        let small = ww < 1000.0 || wh < 500.0;
+        let row = if small { 52.0 } else { 72.0 };
+        let high = if narrow { row + 40.0 } else { row };
         let mut p = Places {
-            bar,
-            panel,
-            title: Rect::new(bp, 22.0, inner, 46.0),
+            bar: Rect::new(0.0, 0.0, ww, high),
+            title: Rect::new(m, 0.0, if small { 100.0 } else { 168.0 }, row),
             ..Places::default()
         };
-        // The bar: the name, or the way back into the game and out of
-        // the room, and under them the tabs.
-        let nav_y = if start {
-            p.name_label = Rect::new(bp, 98.0, inner, 18.0);
-            p.name = Rect::new(bp, 118.0, inner, 34.0);
-            178.0
-        } else {
-            p.resume = Rect::new(bp, 98.0, inner, 44.0);
-            p.leave = Rect::new(bp, 150.0, inner, 38.0);
-            214.0
+        let tabs = Self::tabs(shown);
+        let wide: [f32; 4] = match (start, small) {
+            (true, _) if narrow => [50.0, 76.0, 104.0, 88.0],
+            (true, false) => [84.0, 112.0, 136.0, 116.0],
+            (true, true) => [70.0, 98.0, 130.0, 100.0],
+            (false, false) => [104.0, 136.0, 116.0, 0.0],
+            (false, true) => [84.0, 130.0, 100.0, 0.0],
         };
-        for (k, r) in p.nav.iter_mut().enumerate().take(Self::tabs(shown).len()) {
-            *r = Rect::new(0.0, nav_y + k as f32 * 44.0, sw, 44.0);
+        let (mut x, y, h) = if narrow {
+            (m - 8.0, row, 40.0)
+        } else {
+            (p.title.right() + 16.0, 0.0, row)
+        };
+        for (r, w) in p.nav.iter_mut().zip(wide).take(tabs.len()) {
+            *r = Rect::new(x, y, w, h);
+            x += w;
+        }
+        let right = ww - m;
+        let left = if narrow { p.title.right() } else { x } + 12.0;
+        if start {
+            let w = (right - left).clamp(80.0, 190.0);
+            p.name = Rect::new(right - w, (row - 34.0) / 2.0, w, 34.0);
+            // (What it is called is said beside it where there is room.)
+            if right - left > w + 90.0 {
+                p.name_label = Rect::new(p.name.x - 78.0, (row - 18.0) / 2.0, 70.0, 18.0);
+            }
+        } else {
+            let w = ((right - left - 8.0) / 2.0).clamp(80.0, 150.0);
+            let y = (row - 38.0) / 2.0;
+            p.resume = Rect::new(right - w, y, w, 38.0);
+            p.leave = Rect::new(right - 2.0 * w - 8.0, y, w, 38.0);
+        }
+        p.said = Rect::new(m, wh - 40.0, ww - 2.0 * m, 28.0);
+        // Under the bar, and over what the page may have to say.
+        let under = high + if small { 12.0 } else { 28.0 };
+        let foot = wh - 48.0;
+        if up == Tab::Play {
+            self.places_play(&mut p, (m, right), (under, foot), narrow);
+            return p;
         }
         // The panel: a heading, a line or two of what one does here, a
-        // rule, and under it what the tab has.
-        let x = panel.x + 24.0;
-        let w = panel.w - 48.0;
-        let top = panel.y + TOP;
-        let foot = panel.bottom() - 24.0;
-        let radio = 28.0;
-        let maps = self.map().len() as f32;
+        // rule, and under it what the tab has. The pause menu's is lower,
+        // over less of the game; and in a low window there is less between
+        // what is in it, and it goes all the way down.
+        let pw = (ww - 2.0 * m).clamp(200.0, 920.0);
+        let two = pw < SLIM;
+        let (least, most) = match (two, start) {
+            (false, true) => (500.0, 620.0),
+            (false, false) => (440.0, 520.0),
+            (true, true) => (656.0, 700.0),
+            (true, false) => (596.0, 640.0),
+        };
+        p.low = foot - under < least;
+        let (y, ph) = if p.low {
+            (high + 6.0, (wh - high - 12.0).clamp(200.0, 440.0))
+        } else {
+            (under, (foot - under).min(most))
+        };
+        p.panel = Rect::new((ww - pw) / 2.0, y, pw, ph);
+        let panel = p.panel;
+        let pad = if two { 16.0 } else { 24.0 };
+        let x = panel.x + pad;
+        let w = panel.w - 2.0 * pad;
+        p.top = panel.y + if p.low { 54.0 } else { TOP };
+        let top = p.top;
+        let foot = panel.bottom() - if p.low { 12.0 } else { 24.0 };
+        let radio = if p.low { 21.0 } else { 28.0 };
+        let (maps, games) = (self.map().len() as f32, GAMES.len() as f32);
         // The room's choices in three columns: the game, the maps of
         // that game and the bots, and under them what else a room may be.
+        // (In two where there is no room for three, the bots under.)
         let choices = |p: &mut Places, y: f32| {
-            let cw = (w - 32.0) / 3.0;
-            p.mode = Rect::new(x, y + 22.0, cw, GAMES.len() as f32 * radio);
-            p.map = Rect::new(x + cw + 16.0, y + 22.0, cw, maps * radio);
-            p.bots = Rect::new(x + 2.0 * (cw + 16.0), y + 22.0, cw, 4.0 * radio);
-            let under = y + 22.0 + maps.max(GAMES.len() as f32) * radio + 14.0;
-            p.takeover = Rect::new(x, under, w, 26.0);
-            p.show = Rect::new(x, under + 32.0, w, 26.0);
+            let y = y + if p.low { 20.0 } else { 22.0 };
+            let cw = if two {
+                (w - 16.0) / 2.0
+            } else {
+                (w - 32.0) / 3.0
+            };
+            p.mode = Rect::new(x, y, cw, games * radio);
+            p.map = Rect::new(x + cw + 16.0, y, cw, maps * radio);
+            let under = y + maps.max(games) * radio;
+            let (bx, by) = if two {
+                (x, under + 36.0)
+            } else {
+                (x + 2.0 * (cw + 16.0), y)
+            };
+            p.bots = Rect::new(bx, by, cw, 4.0 * radio);
+            let under = p.bots.bottom().max(under) + if p.low { 6.0 } else { 14.0 };
+            let step = if p.low { 24.0 } else { 32.0 };
+            p.takeover = Rect::new(x, under, w, step - 2.0);
+            p.show = Rect::new(x, under + step, w, step - 2.0);
         };
-        match self.up(shown) {
-            // Narrow, the game's description gives way.
-            Tab::Play if w < 440.0 => {
-                p.mode = Rect::new(x, top + 22.0, w, GAMES.len() as f32 * GAME_ROW);
-                p.play = Rect::new(x, top + 118.0, w.min(200.0), 44.0);
-                p.list = Rect::new(x, top + 236.0, w, (foot - 52.0 - top - 236.0).max(80.0));
-                p.join = Rect::new(x, foot - 40.0, w.min(160.0), 40.0);
+        match up {
+            Tab::Own if start && p.low => {
+                // (The code, and beside it the way in.)
+                p.code_label = Rect::new(x, top, w, 18.0);
+                p.code = Rect::new(x, top + 19.0, 180.0, 34.0);
+                p.room = Rect::new(x + 196.0, top + 19.0, (w - 196.0).min(200.0), 34.0);
+                choices(&mut p, top + 60.0);
             }
-            Tab::Play => {
-                p.mode = Rect::new(x, top + 22.0, 180.0, GAMES.len() as f32 * GAME_ROW);
-                p.about = Rect::new(x + 200.0, top + 22.0, w - 200.0, 90.0);
-                // In a race the seat, under a shorter description.
-                p.seat = Rect::new(x + 200.0, top + 58.0, 220.0, 54.0);
-                p.play = Rect::new(x, top + 124.0, 200.0, 44.0);
-                p.list = Rect::new(x, top + 246.0, w, (foot - 52.0 - top - 246.0).max(80.0));
-                p.join = Rect::new(x, foot - 40.0, 160.0, 40.0);
+            Tab::Own if start => {
+                p.code_label = Rect::new(x, top, w, 18.0);
+                p.code = Rect::new(x, top + 20.0, 220.0, 34.0);
+                choices(&mut p, top + 72.0);
+                p.room = Rect::new(x, foot - 44.0, 240.0, 44.0);
             }
             Tab::Own => {
-                if start {
-                    p.code_label = Rect::new(x, top, w, 18.0);
-                    p.code = Rect::new(x, top + 20.0, 220.0, 34.0);
-                    choices(&mut p, top + 72.0);
-                    p.room = Rect::new(x, foot - 44.0, 240.0, 44.0);
+                choices(&mut p, top);
+                let high = if p.low { 34.0 } else { 40.0 };
+                if two {
+                    p.apply = Rect::new(x, foot - 2.0 * high - 8.0, w, high);
+                    p.restart = Rect::new(x, foot - high, w, high);
                 } else {
-                    choices(&mut p, top);
-                    p.apply = Rect::new(x, foot - 40.0, 200.0, 40.0);
-                    p.restart = Rect::new(x + 216.0, foot - 40.0, 280.0, 40.0);
+                    p.apply = Rect::new(x, foot - high, 200.0, high);
+                    p.restart = Rect::new(x + 216.0, foot - high, 280.0, high);
                 }
             }
             Tab::Settings => {
                 let sw = w.min(440.0);
-                p.sense = Rect::new(x, top + 22.0, sw, 30.0);
-                p.volume = Rect::new(x, top + 92.0, sw, 30.0);
-                p.music = Rect::new(x, top + 162.0, sw, 30.0);
-                p.invert = Rect::new(x, top + 210.0, sw, 26.0);
-                p.keys = Rect::new(x, foot - 56.0, w, 56.0);
+                let step = if p.low { 51.0 } else { 70.0 };
+                let y = top + if p.low { 18.0 } else { 22.0 };
+                p.sense = Rect::new(x, y, sw, 30.0);
+                p.volume = Rect::new(x, y + step, sw, 30.0);
+                p.music = Rect::new(x, y + 2.0 * step, sw, 30.0);
+                p.invert = Rect::new(x, y + 2.0 * step + 38.0, sw, 26.0);
+                // (What the keys do has a tab of its own.)
+                let keys = Rect::new(x, foot - 56.0, w, 56.0);
+                if keys.y > p.invert.bottom() + 8.0 && w > 600.0 {
+                    p.keys = keys;
+                }
             }
-            Tab::Keys => {}
+            Tab::Play | Tab::Keys => {}
         }
         p
     }
 
+    /// The tab to play, between `left` and `right`, `under` and `foot`: the
+    /// games down the left with what the chosen one is and the way into it,
+    /// and at the right the rooms where people play.
+    #[inline(never)]
+    fn places_play(
+        &self,
+        p: &mut Places,
+        (left, right): (f32, f32),
+        (under, foot): (f32, f32),
+        narrow: bool,
+    ) {
+        let games = GAMES.len() as f32;
+        let all = right - left;
+        let w = if narrow { all } else { (0.44 * all).min(460.0) };
+        // What a game is, in so many lines, where there is room for it.
+        let room = foot - under;
+        let about = if narrow || room < 420.0 { 0.0 } else { 116.0 };
+        let gap = if room < 420.0 { 8.0 } else { 18.0 };
+        let play = if room < 420.0 { 44.0 } else { 52.0 };
+        let some = match narrow {
+            // (Half of it is the rooms'.)
+            true => 0.5 * room,
+            false => room,
+        };
+        let taken = play + gap + if about > 0.0 { about + gap } else { 0.0 };
+        let row = ((some - taken) / games).clamp(26.0, 50.0);
+        // They stand at the foot, nearest what is pressed, and in a narrow
+        // window at the top.
+        let high = games * row + taken;
+        let y = if narrow {
+            under
+        } else {
+            (foot - high).max(under)
+        };
+        p.mode = Rect::new(left, y, w, games * row);
+        let mut y = p.mode.bottom() + gap;
+        if about > 0.0 {
+            p.about = Rect::new(left, y, w, about);
+            // In a race the seat, under a shorter description.
+            p.seat = Rect::new(left + 20.0, y + 44.0, 240.0, 72.0);
+            y += about + gap;
+        }
+        p.play = Rect::new(left, y, w.min(240.0), play);
+        p.games = Rect::new(left, p.mode.y, w, p.play.bottom() - p.mode.y);
+        // The rooms, as many as there are, in a panel of their own.
+        let (x, w, top) = if narrow {
+            (left, all, p.play.bottom() + 16.0)
+        } else {
+            let most = if self.rooms.is_empty() { 360.0 } else { 560.0 };
+            let w = (all - w - 32.0).min(most);
+            (right - w, w, under)
+        };
+        let (head, tail) = (74.0, 60.0);
+        let most = (((foot - top - head - tail) / ROOM_ROW) as usize).clamp(1, ROOMS);
+        let rows = self.rooms.len().min(most);
+        let high = if rows == 0 {
+            80.0
+        } else {
+            head + rows as f32 * ROOM_ROW + 2.0 + tail
+        };
+        let y = if narrow { top } else { foot - high };
+        p.panel = Rect::new(x, y, w, high);
+        if rows > 0 {
+            let inner = w - 32.0;
+            p.list = Rect::new(x + 16.0, y + head, inner, rows as f32 * ROOM_ROW + 2.0);
+            p.join = Rect::new(x + 16.0, p.list.bottom() + 10.0, 130.0, 38.0);
+        }
+    }
+
     /// Where the tab of the keys has each act's two places, and the
     /// button that sets them all as from the beginning, in `p`'s panel.
+    #[inline(never)]
     fn key_places(p: &Places) -> ([[Rect; 2]; keys::act::ACTS], Rect) {
         let panel = p.panel;
-        let half = act::ACTS.div_ceil(2);
-        let x0 = panel.x + 24.0;
-        let cw = (panel.w - 48.0 - KEY_GAP) / 2.0;
-        let top = panel.y + TOP;
-        let foot = panel.bottom() - 24.0;
-        let room = foot - 52.0 - top;
-        let rh = (room / half as f32).min(30.0);
+        let (cols, half, pad) = key_columns(panel.w);
+        let x0 = panel.x + pad;
+        let cw = (panel.w - 2.0 * pad - KEY_GAP * (cols - 1) as f32) / cols as f32;
+        // (In a low panel the button is up beside the heading.)
+        let foot = panel.bottom() - if p.low { 10.0 } else { 24.0 };
+        let (reset, foot) = if p.low {
+            let w = 160.0;
+            (
+                Rect::new(panel.right() - pad - w, panel.y + 8.0, w, 30.0),
+                foot,
+            )
+        } else {
+            (Rect::new(x0, foot - 40.0, 200.0, 40.0), foot - 52.0)
+        };
+        let rh = ((foot - p.top) / half as f32).min(30.0);
         // Each act's name, then its two boxes at the column's right.
-        let kw = (cw * 0.27).clamp(80.0, 124.0);
+        let kw = (cw * 0.27).clamp(74.0, 124.0);
         let mut boxes = [[Rect::default(); 2]; act::ACTS];
         for (a, place) in boxes.iter_mut().enumerate() {
             let x = x0 + (a / half) as f32 * (cw + KEY_GAP);
-            let y = top + (a % half) as f32 * rh;
+            let y = p.top + (a % half) as f32 * rh;
             let kx = x + cw - 2.0 * kw - 6.0;
-            place[0] = Rect::new(kx, y + 2.0, kw, rh - 4.0);
-            place[1] = Rect::new(kx + kw + 6.0, y + 2.0, kw, rh - 4.0);
+            let gap = if rh < 20.0 { 1.0 } else { 2.0 };
+            place[0] = Rect::new(kx, y + gap, kw, rh - 2.0 * gap);
+            place[1] = Rect::new(kx + kw + 6.0, y + gap, kw, rh - 2.0 * gap);
         }
-        (boxes, Rect::new(x0, foot - 40.0, 200.0, 40.0))
+        (boxes, reset)
     }
 
-    /// Whether `(x, y)` is in the menu: its bar or its panel.
+    /// Whether `(x, y)` is in the menu: its bar, its panel or its games.
     pub fn over(&self, p: &Places, x: f32, y: f32) -> bool {
-        p.bar.contains(x, y) || p.panel.contains(x, y)
+        [p.bar, p.panel, p.games].iter().any(|r| r.contains(x, y))
     }
 
     /// What going into the room chosen in the list is: nothing for a
@@ -884,14 +1057,20 @@ impl Menu {
     }
 
     /// Hand `event` to the menu; what the player did with it.
+    #[inline(never)]
     pub fn event(&mut self, ui: &mut Input<'_>, p: &Places, shown: Shown) -> Act {
         let mut act = Act::Nothing;
         // The bar first: the name or the way back and out, then the tabs.
         let t = &self.theme;
         match shown {
             Shown::Start => {
+                // (Enter in the name is Enter on the tab that is up.)
                 if self.name.event(ui, p.name, t).activated() {
-                    act = Act::Play;
+                    act = match self.tab {
+                        Tab::Play => Act::Play,
+                        Tab::Own => Act::Room,
+                        Tab::Settings | Tab::Keys => Act::Nothing,
+                    };
                 }
             }
             Shown::Pause { .. } => {
@@ -909,8 +1088,8 @@ impl Menu {
             keyboard,
         } = ui.event()
         {
-            if let Some(k) = self.nav.iter().position(|b| b.id() == node) {
-                self.nav_keyboard = (gained && keyboard).then_some(k);
+            if gained || self.keyed == Some(node) {
+                self.keyed = (gained && keyboard).then_some(node);
             }
         }
         for (k, &tab) in Self::tabs(shown).iter().enumerate() {
@@ -1053,6 +1232,7 @@ impl Menu {
     /// not in a room, or what it is doing), `code` the room's code and
     /// `plays` what the room plays, for one who is not its host.
     #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
     pub fn draw(
         &mut self,
         f: &mut Frame,
@@ -1063,24 +1243,37 @@ impl Menu {
         plays: Setup,
         no_lock: bool,
     ) -> Result<(), VyError> {
-        self.draw_bar(f, p, shown, said)?;
         let tab = self.up(shown);
+        if tab == Tab::Play {
+            // To be read against any picture: dark at the left and the top.
+            let (ww, wh) = (p.bar.w, p.said.bottom() + 12.0);
+            let ink = BAR.with_alpha(0xF4);
+            let wide = (p.games.right() * 2.0).min(1.5 * ww);
+            shade(f, Rect::new(0.0, 0.0, wide, wh), Side::Left, ink, 1.0)?;
+            self.draw_bar(f, p, shown)?;
+            f.group(Role::TabPanel, p.games, "Spela", |f| self.draw_play(f, p))?;
+            return self.draw_said(f, p, said);
+        }
+        self.draw_bar(f, p, shown)?;
         f.rect(p.panel, 0.0, PANEL)?;
         f.rect(Rect::new(p.panel.x, p.panel.y, p.panel.w, 3.0), 0.0, AMBER)?;
         let name = Self::tab_name(tab, shown);
         f.group(Role::TabPanel, p.panel, name, |f| {
-            let x = p.panel.x + 24.0;
-            let w = p.panel.w - 48.0;
-            f.text(x, p.panel.y + 22.0, 0.0, self.title, name)?;
-            f.sem.node(
-                Role::Heading,
-                Rect::new(x, p.panel.y + 22.0, w, 28.0),
-                name,
-            )?;
+            let pad = if p.panel.w < SLIM { 16.0 } else { 24.0 };
+            let x = p.panel.x + pad;
+            let w = p.panel.w - 2.0 * pad;
+            let y = p.panel.y + if p.low { 10.0 } else { 22.0 };
+            f.text(x, y, 0.0, self.title, name)?;
+            f.sem
+                .node(Role::Heading, Rect::new(x, y, w, 28.0), name)?;
+            // (Where there is little room only what is needed is said, beside
+            // the heading.)
+            let small = p.low || p.panel.w < SLIM;
             let line = match (tab, shown) {
-                (Tab::Play, _) => String::from(
-                    "Välj ett spel och tryck Spela nu, så hamnar du i ett öppet rum med plats. Eller gå med i ett av rummen där folk spelar.",
-                ),
+                (Tab::Play, _) => String::new(),
+                (Tab::Own, Shown::Start) if small => {
+                    String::from("Ge koden till dem du vill spela med.")
+                }
                 (Tab::Own, Shown::Start) => String::from(
                     "Ett rum bakom en kod. Ge koden till dem du vill spela med, så kommer de in i samma rum. Du som skapar rummet bestämmer vad det spelar.",
                 ),
@@ -1092,90 +1285,81 @@ impl Menu {
                     };
                     if code.is_empty() {
                         String::from(whose)
+                    } else if small {
+                        format!("Rumskod {code}: ge den till vänner.")
                     } else {
                         format!("Rumskod {code}: ge den till dem du vill spela med. {whose}")
                     }
                 }
+                (Tab::Settings, _) if small => String::from("Sparas till nästa gång."),
                 (Tab::Settings, _) => String::from(
                     "Musen, ljudet och musiken. Det du ställer in sparas till nästa gång.",
                 ),
+                (Tab::Keys, _) if p.low => String::new(),
+                (Tab::Keys, _) if small => {
+                    String::from("Klicka på en ruta och tryck en tangent. Backsteg tömmer.")
+                }
                 (Tab::Keys, _) => String::from(
                     "Klicka på en ruta och tryck en tangent eller musknapp, eller rulla hjulet. Backsteg tömmer rutan, Escape låter den vara.",
                 ),
             };
-            f.text(x, p.panel.y + 54.0, w, self.dim, &line)?;
-            f.rect(Rect::new(x, p.panel.y + TOP - 14.0, w, 1.0), 0.0, LINE)?;
+            if p.low {
+                let size = text_measure(self.title, 0.0, name).map_or(130.0, |m| m.w);
+                f.text(x + size + 18.0, y + 8.0, 0.0, self.dim, &line)?;
+            } else {
+                f.text(x, p.panel.y + 54.0, w, self.dim, &line)?;
+            }
+            let rule = p.top - if p.low { 10.0 } else { 14.0 };
+            f.rect(Rect::new(x, rule, w, 1.0), 0.0, LINE)?;
             match tab {
-                Tab::Play => self.draw_play(f, p),
+                Tab::Play => Ok(()),
                 Tab::Own => self.draw_room(f, p, shown, plays),
                 Tab::Settings => self.draw_settings(f, p, no_lock),
                 Tab::Keys => self.draw_keys(f, p),
             }
-        })
+        })?;
+        self.draw_said(f, p, said)
     }
 
-    /// The bar down the left: the game's name, the player's name or the
-    /// way back into the game and out of the room, the tabs, and at its
-    /// foot what the page has to say.
-    fn draw_bar(
-        &mut self,
-        f: &mut Frame,
-        p: &Places,
-        shown: Shown,
-        said: &str,
-    ) -> Result<(), VyError> {
+    /// The bar along the top: the game's name, the tabs, and the player's name
+    /// or the way back into the game and out of the room.
+    #[inline(never)]
+    fn draw_bar(&mut self, f: &mut Frame, p: &Places, shown: Shown) -> Result<(), VyError> {
         let t = &self.theme;
         f.rect(p.bar, 0.0, BAR)?;
-        f.rect(Rect::new(p.bar.right() - 1.0, 0.0, 1.0, p.bar.h), 0.0, LINE)?;
-        let head = if p.bar.w < 220.0 {
+        f.rect(Rect::new(0.0, p.bar.h, p.bar.w, 1.0), 0.0, LINE)?;
+        let head = if p.title.w < 150.0 {
             self.head_small
         } else {
             self.head
         };
-        f.text(p.title.x, p.title.y, 0.0, head, "ARENA")?;
+        let h = text_measure(head, 0.0, "ARENA").map_or(40.0, |m| m.h);
+        let y = p.title.y + (p.title.h - h) / 2.0;
+        f.text(p.title.x, y, 0.0, head, "ARENA")?;
         f.sem.node(Role::Heading, p.title, "Arena")?;
-        f.rect(
-            Rect::new(p.title.x, p.title.y + 54.0, 40.0, 4.0),
-            0.0,
-            AMBER,
-        )?;
-        match shown {
-            Shown::Start => {
-                f.text(p.name_label.x, p.name_label.y, 0.0, self.label, "Ditt namn")?;
-                self.name
-                    .draw(f, p.name, t, Label::hidden("Ditt namn"), "Ditt namn")?;
-            }
-            Shown::Pause { .. } => {
-                f.text(p.title.x + 52.0, p.title.y + 47.0, 0.0, self.dim, "Pausad")?;
-                self.resume.draw(f, p.resume, t, "Fortsätt")?;
-                self.leave.draw(f, p.leave, t, "Lämna rummet")?;
-            }
-        }
         let up = self.up(shown);
+        // (Smaller where the tabs have a row of their own.)
+        let narrow = p.nav[0].y > 0.0;
+        let pad = if narrow { 8.0 } else { 12.0 };
         f.group(Role::Nav, p.bar, "Menyn", |f| {
             for (k, &tab) in Self::tabs(shown).iter().enumerate() {
                 let r = p.nav[k];
                 let on = tab == up;
                 if on {
-                    f.rect(r, 0.0, ON)?;
-                    f.rect(Rect::new(r.x, r.y, 4.0, r.h), 0.0, AMBER)?;
+                    let line = Rect::new(r.x + pad, r.bottom() - 3.0, r.w - 2.0 * pad, 3.0);
+                    f.rect(line, 0.0, AMBER)?;
                 }
-                if self.nav[k].focused() && self.nav_keyboard == Some(k) {
-                    let ring = PALETTE.ring;
-                    let i = r.inset(3.0);
-                    f.rect(Rect::new(i.x, i.y, i.w, 2.0), 0.0, ring)?;
-                    f.rect(Rect::new(i.x, i.bottom() - 2.0, i.w, 2.0), 0.0, ring)?;
-                    f.rect(Rect::new(i.x, i.y, 2.0, i.h), 0.0, ring)?;
-                    f.rect(Rect::new(i.right() - 2.0, i.y, 2.0, i.h), 0.0, ring)?;
+                if self.keyed == Some(self.nav[k].id()) {
+                    ring(f, r.inset(3.0))?;
                 }
                 let name = Self::tab_name(tab, shown);
-                f.text(
-                    r.x + bar_pad(p.bar.w),
-                    r.y + (r.h - 20.0) / 2.0,
-                    0.0,
-                    if on { self.nav_on } else { self.nav_off },
-                    name,
-                )?;
+                let style = match (narrow, on) {
+                    (true, _) => self.label,
+                    (false, true) => self.nav_on,
+                    (false, false) => self.nav_off,
+                };
+                let h = if narrow { 17.0 } else { 20.0 };
+                f.text(r.x + pad, r.y + (r.h - h) / 2.0, 0.0, style, name)?;
                 let text = if on {
                     format!("{name}{}", t.words.selected)
                 } else {
@@ -1186,55 +1370,132 @@ impl Menu {
             }
             Ok(())
         })?;
-        if !said.is_empty() {
-            let bp = bar_pad(p.bar.w);
-            let w = p.bar.w - 2.0 * bp;
-            let h = text_measure(self.warn, w, said).map_or(40.0, |m| m.h);
-            f.text(bp, p.bar.bottom() - 24.0 - h, w, self.warn, said)?;
+        match shown {
+            Shown::Start => {
+                if p.name_label.w > 0.0 {
+                    f.text(p.name_label.x, p.name_label.y, 0.0, self.label, "Ditt namn")?;
+                }
+                self.name
+                    .draw(f, p.name, t, Label::hidden("Ditt namn"), "Ditt namn")?;
+            }
+            Shown::Pause { .. } => {
+                let leave = if p.leave.w < 140.0 {
+                    "Lämna"
+                } else {
+                    "Lämna rummet"
+                };
+                self.leave.draw(f, p.leave, t, leave)?;
+                self.resume.draw(f, p.resume, t, "Fortsätt")?;
+            }
         }
         Ok(())
     }
 
-    /// The tab for playing: a game to play at once, and the list of the
-    /// rooms where people play.
+    /// What the page has to say, at the window's foot and over all else.
+    #[inline(never)]
+    fn draw_said(&self, f: &mut Frame, p: &Places, said: &str) -> Result<(), VyError> {
+        if said.is_empty() {
+            return Ok(());
+        }
+        let size = text_measure(self.warn, p.said.w - 28.0, said);
+        let (w, h) = size.map_or((p.said.w, 20.0), |m| (m.w + 28.0, m.h));
+        let r = Rect::new(p.said.x, p.said.bottom() - h - 12.0, w, h + 12.0);
+        f.rect(r, 0.0, BAR)?;
+        f.rect(Rect::new(r.x, r.y, 3.0, r.h), 0.0, AMBER)?;
+        f.text(r.x + 14.0, r.y + 6.0, p.said.w - 28.0, self.warn, said)?;
+        Ok(())
+    }
+
+    /// The tab to play: the games, what the chosen one is, the way into it,
+    /// and the rooms where people play.
+    #[inline(never)]
     fn draw_play(&mut self, f: &mut Frame, p: &Places) -> Result<(), VyError> {
         let t = &self.theme;
         let game = self.mode.selected.min(GAMES.len() - 1);
-        f.text(p.mode.x, p.mode.y - 22.0, 0.0, self.label, "Spel")?;
-        self.mode.draw(f, p.mode, t, &GAME_NAMES)?;
-        let about = match game {
-            1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Egna, större banor.",
-            3 => "En mot en på en liten bana. Flaggan står i mitten: ta den och bär hem den till din start. Den som dör kommer tillbaka vid sin start efter tre sekunder. Först till fyra rundor av sju vinner.",
-            4 => "Sex cyklar, två på var: en kör, en skjuter, och efter varje varv byter de plats. Åtta varv, först i mål vinner.",
-            2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen. En ring drar ihop sig; den sista som står vinner.",
-            _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till tio rundor vinner matchen. Mellan rundorna köper du vapen.",
-        };
+        for (k, name) in GAME_NAMES.iter().enumerate() {
+            let r = self.mode.option_rect(p.mode, k);
+            let on = k == game;
+            if on {
+                f.rect(Rect::new(r.x, r.y + 6.0, 4.0, r.h - 12.0), 0.0, AMBER)?;
+            }
+            if self.keyed == Some(self.mode.id(k)) {
+                ring(f, r.inset(1.0))?;
+            }
+            let style = if on { self.game_on } else { self.game_off };
+            let size = text_measure(style, 0.0, name)?;
+            f.text(r.x + 20.0, r.y + (r.h - size.h) / 2.0, 0.0, style, name)?;
+            // (Under one another, past the longest name.)
+            if r.w > 400.0 {
+                let y = r.y + (r.h - 14.0) / 2.0;
+                f.text(r.x + 186.0, y, 0.0, self.label, GAME_TEAMS[k])?;
+            }
+            let mut text = String::from(*name);
+            if on {
+                text.push_str(t.words.selected);
+            }
+            f.sem
+                .node_with_id(self.mode.id(k).0, Role::Radio, r, &text)?;
+        }
         if p.about.w > 0.0 {
-            f.text(p.about.x, p.about.y + 4.0, p.about.w, self.dim, about)?;
+            let about = match game {
+                1 => "Lagen anfaller varannan runda. Anfallarna vinner rundan om de tar en av två zoner och håller den i 25 sekunder, försvararna om tiden går ut. Egna, större banor.",
+                3 => "En mot en på en liten bana. Flaggan står i mitten: ta den och bär hem den till din start. Den som dör kommer tillbaka vid sin start efter tre sekunder. Först till fyra rundor av sju vinner.",
+                4 => "Sex lag om två: en kör, en skjuter, och de byter plats efter varje varv. Åtta varv.",
+                2 => "Var och en för sig på en stor bana. Du vaknar med en kniv, hittar vapen där de ligger och går in i husen. En ring drar ihop sig; den sista som står vinner.",
+                _ => "Två lag om fem. Laget som slår ut det andra vinner rundan, och först till tio rundor vinner matchen. Mellan rundorna köper du vapen.",
+            };
+            let r = Rect::new(p.about.x + 20.0, p.about.y, p.about.w - 20.0, 54.0);
+            f.text(r.x, r.y, r.w, self.label, about)?;
+            f.sem.node(Role::Text, r, about)?;
             if game_of(game) == mode::RACE {
                 self.seat.draw(f, p.seat, t, &SEAT_NAMES)?;
             }
+        }
+        self.play.draw(f, p.play, t, "Spela nu")?;
+        if p.about.w > 0.0 {
             f.text(
                 p.play.right() + 16.0,
-                p.play.y + 13.0,
+                p.play.y + (p.play.h - 16.0) / 2.0,
                 0.0,
-                self.dim,
+                self.label,
                 "eller Enter",
             )?;
         }
-        self.play.draw(f, p.play, t, "Spela nu")?;
-        // The rooms, with how many there are and play in them.
-        let head_y = p.list.y - 54.0;
-        f.rect(Rect::new(p.list.x, head_y - 16.0, p.list.w, 1.0), 0.0, LINE)?;
-        f.text(p.list.x, head_y, 0.0, self.nav_on, "Rum på servern")?;
+        self.draw_rooms(f, p)
+    }
+
+    /// The rooms where people play, with how many there are and play in them.
+    #[inline(never)]
+    fn draw_rooms(&mut self, f: &mut Frame, p: &Places) -> Result<(), VyError> {
+        let t = &self.theme;
+        let r = p.panel;
+        f.rect(r, 0.0, PANEL)?;
+        f.rect(Rect::new(r.x, r.y, r.w, 2.0), 0.0, AMBER)?;
+        let (x, w) = (r.x + 16.0, r.w - 32.0);
+        f.text(x, r.y + 16.0, 0.0, self.nav_on, "Rum på servern")?;
+        f.sem.node(
+            Role::Heading,
+            Rect::new(x, r.y + 16.0, w, 20.0),
+            "Rum på servern",
+        )?;
+        if self.rooms.is_empty() {
+            let line = if self.heard {
+                "Ingen spelar just nu. Spela nu öppnar ett rum."
+            } else {
+                "Hämtar rummen …"
+            };
+            f.text(x, r.y + 42.0, w, self.dim, line)?;
+            f.sem
+                .node(Role::Text, Rect::new(x, r.y + 42.0, w, 18.0), line)?;
+            return Ok(());
+        }
         let people: u32 = self.rooms.iter().map(|r| u32::from(r.players)).sum();
         let count = match self.rooms.len() {
-            0 => String::from("inga rum just nu"),
             1 => format!("1 rum · {people} spelare"),
             n => format!("{n} rum · {people} spelare"),
         };
         let cw = text_measure(self.dim, 0.0, &count).map_or(0.0, |m| m.w);
-        f.text(p.list.right() - cw, head_y + 2.0, 0.0, self.dim, &count)?;
+        f.text(r.right() - 16.0 - cw, r.y + 18.0, 0.0, self.dim, &count)?;
         for &(k, _) in columns(p.list.w) {
             f.text(
                 p.list.x + 12.0 + column_x(p.list.w, k),
@@ -1250,34 +1511,20 @@ impl Menu {
             dim: self.dim,
         };
         self.list.draw(f, p.list, t, &rows)?;
-        if self.rooms.is_empty() {
-            f.text_centred(
-                Rect::new(p.list.x, p.list.y + 20.0, p.list.w, 18.0),
-                self.dim,
-                "Ingen spelar just nu. Spela nu öppnar ett rum, och fler kommer in i det.",
-            )?;
-        }
         self.join.draw(f, p.join, t, "Gå med")?;
-        if p.about.w <= 0.0 {
-            return Ok(());
-        }
-        f.text(
-            p.join.right() + 16.0,
-            p.join.y + 11.0,
-            0.0,
-            self.dim,
-            match self.list.selected().and_then(|k| self.rooms.get(k)) {
-                Some(r) if full(r) => "Rummet är fullt just nu.",
-                Some(_) => "i rummet som är valt i listan",
-                None => "Välj ett rum i listan, eller klicka två gånger på det.",
-            },
-        )?;
+        let more = match self.list.selected().and_then(|k| self.rooms.get(k)) {
+            Some(r) if full(r) => "Rummet är fullt just nu.",
+            Some(_) => "i rummet som är valt",
+            None => "Välj ett rum först.",
+        };
+        f.text(p.join.right() + 14.0, p.join.y + 10.0, 0.0, self.dim, more)?;
         Ok(())
     }
 
     /// The tab of a room: in the start menu a room of one's own to make
     /// or go into by its code; in the pause menu what the room plays,
     /// which its host may change.
+    #[inline(never)]
     fn draw_room(
         &mut self,
         f: &mut Frame,
@@ -1367,8 +1614,8 @@ impl Menu {
                         }),
                     ),
                 ];
-                let x = p.panel.x + 24.0;
-                let y = p.panel.y + TOP + 8.0;
+                let x = p.panel.x + if p.panel.w < SLIM { 16.0 } else { 24.0 };
+                let y = p.top + 8.0;
                 for (k, (what, is)) in lines.iter().enumerate() {
                     let ly = y + k as f32 * 30.0;
                     f.text(x, ly, 0.0, self.label, what)?;
@@ -1380,6 +1627,7 @@ impl Menu {
     }
 
     /// The tab of the settings, and at its foot the keys as they are set.
+    #[inline(never)]
     fn draw_settings(&self, f: &mut Frame, p: &Places, no_lock: bool) -> Result<(), VyError> {
         let t = &self.theme;
         let label =
@@ -1451,20 +1699,22 @@ impl Menu {
     }
 
     /// The tab of the keys: each act, with its two places.
+    #[inline(never)]
     fn draw_keys(&mut self, f: &mut Frame, p: &Places) -> Result<(), VyError> {
         let t = &self.theme;
         let (boxes, reset) = Self::key_places(p);
-        let half = act::ACTS.div_ceil(2);
-        let cw = (p.panel.w - 48.0 - KEY_GAP) / 2.0;
+        let (cols, half, pad) = key_columns(p.panel.w);
+        let cw = (p.panel.w - 2.0 * pad - KEY_GAP * (cols - 1) as f32) / cols as f32;
         for (a, place) in boxes.iter().enumerate() {
-            let name_x = p.panel.x + 24.0 + (a / half) as f32 * (cw + KEY_GAP);
+            let name_x = p.panel.x + pad + (a / half) as f32 * (cw + KEY_GAP);
             // Short names where the long do not fit before the boxes.
             let names = if place[0].x - name_x < 150.0 {
                 &keys::SHORT
             } else {
                 &keys::NAMES
             };
-            f.text(name_x, place[0].y + 5.0, 0.0, self.label, names[a])?;
+            let y = place[0].y + (place[0].h - 16.0) / 2.0;
+            f.text(name_x, y, 0.0, self.label, names[a])?;
             for (j, r) in place.iter().enumerate() {
                 let waits = self.waiting == Some((a, j));
                 f.rect(*r, 0.0, if waits { AMBER } else { CARD })?;
@@ -1494,13 +1744,12 @@ impl Menu {
                 keys::key_name(code),
                 keys::NAMES[b.min(keys::act::ACTS - 1)]
             );
-            f.text(
-                reset.right() + 16.0,
-                reset.y + 11.0,
-                p.panel.right() - 24.0 - reset.right() - 16.0,
-                self.warn,
-                &said,
-            )?;
+            let (x, w) = if p.low {
+                (p.panel.x + 160.0, reset.x - p.panel.x - 176.0)
+            } else {
+                (reset.right() + 16.0, p.panel.right() - reset.right() - 40.0)
+            };
+            f.text(x, reset.y + 8.0, w, self.warn, &said)?;
         }
         Ok(())
     }
@@ -1510,29 +1759,41 @@ impl Menu {
 /// heading and the line or two of what one does there; and the gap
 /// between the two columns of the keys.
 const TOP: f32 = 112.0;
+/// A panel narrower than this has its columns under one another.
+const SLIM: f32 = 480.0;
 const KEY_GAP: f32 = 24.0;
 
-/// The padding of a bar `w` wide.
-fn bar_pad(w: f32) -> f32 {
-    if w < 180.0 {
-        16.0
-    } else {
-        24.0
-    }
+/// The keys in a panel `w` wide: in how many columns, how many in each, and
+/// how far in from the panel's sides.
+fn key_columns(w: f32) -> (usize, usize, f32) {
+    let (cols, pad) = if w < SLIM { (1, 16.0) } else { (2, 24.0) };
+    (cols, act::ACTS.div_ceil(cols), pad)
+}
+
+/// A ring about what the keyboard is on.
+fn ring(f: &mut Frame, r: Rect) -> Result<(), VyError> {
+    let ink = PALETTE.ring;
+    f.rect(Rect::new(r.x, r.y, r.w, 2.0), 0.0, ink)?;
+    f.rect(Rect::new(r.x, r.bottom() - 2.0, r.w, 2.0), 0.0, ink)?;
+    f.rect(Rect::new(r.x, r.y, 2.0, r.h), 0.0, ink)?;
+    f.rect(Rect::new(r.right() - 2.0, r.y, 2.0, r.h), 0.0, ink)
 }
 
 /// The columns of the list of the rooms, what each is called over it,
 /// and where each begins, as a share of the list's width; in a narrow
-/// list only the room and its players.
+/// list only the room and its players, and between the two the game.
 const COLUMNS: [&str; 5] = ["Rum", "Spel", "Bana", "Läge", "Spelare"];
-const WIDE: [(usize, f32); 5] = [(0, 0.0), (1, 0.22), (2, 0.40), (3, 0.57), (4, 0.79)];
+const WIDE: [(usize, f32); 5] = [(0, 0.0), (1, 0.27), (2, 0.42), (3, 0.575), (4, 0.755)];
+const MIDDLE: [(usize, f32); 3] = [(0, 0.0), (1, 0.34), (4, 0.66)];
 const NARROW: [(usize, f32); 2] = [(0, 0.0), (4, 0.58)];
 
 /// The columns a list `w` wide shows: each cell's number in
 /// [`COLUMNS`] and where it begins.
 fn columns(w: f32) -> &'static [(usize, f32)] {
-    if w < 420.0 {
+    if w < 340.0 {
         &NARROW
+    } else if w < 500.0 {
+        &MIDDLE
     } else {
         &WIDE
     }
@@ -1694,6 +1955,102 @@ mod tests {
         // Arena 28, Kanalen and Fabriken, and Zoner's since Arena 29,
         // Varvet and Djungeln.)
         assert!(maps_of(1).len() == 2 && maps_of(0).len() == 2);
+    }
+
+    /// Everything one can press is in the window and apart from the rest, in
+    /// windows of every shape, on every tab, with few rooms and many.
+    #[test]
+    fn nothing_lies_over_another_in_any_window() {
+        vy_sdk::mock::reset();
+        let mut menu = Menu::new("Mes 80").unwrap();
+        let room = |k: usize| Listed {
+            code: format!("RUM{k}"),
+            open: None,
+            players: 1,
+            info: None,
+        };
+        let mut out = Vec::new();
+        for (w, h) in [
+            (360.0, 740.0),
+            (390.0, 844.0),
+            (640.0, 480.0),
+            (844.0, 390.0),
+            (800.0, 600.0),
+            (1000.0, 620.0),
+            (1024.0, 768.0),
+            (1280.0, 720.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+        ] {
+            for rooms in [0, 1, 5, 9] {
+                menu.told((0..rooms).map(room).collect());
+                for (shown, tab, game) in [Shown::Start, Shown::Pause { host: true }]
+                    .into_iter()
+                    .flat_map(|s| START_TABS.map(|t| (s, t)))
+                    .flat_map(|(s, t)| (0..GAMES.len()).map(move |g| (s, t, g)))
+                {
+                    menu.tab = tab;
+                    menu.mode.selected = game;
+                    let p = menu.places(w, h, shown);
+                    let (keys, reset) = Menu::key_places(&p);
+                    let mut all = vec![
+                        ("the title", p.title),
+                        ("the name", p.name),
+                        ("resume", p.resume),
+                        ("leave", p.leave),
+                        ("the code", p.code),
+                        ("the games", p.mode),
+                        ("the maps", p.map),
+                        ("the bots", p.bots),
+                        ("takeover", p.takeover),
+                        ("show", p.show),
+                        ("about", p.about),
+                        ("play", p.play),
+                        ("room", p.room),
+                        ("apply", p.apply),
+                        ("restart", p.restart),
+                        ("the list", p.list),
+                        ("join", p.join),
+                        ("sense", p.sense),
+                        ("volume", p.volume),
+                        ("music", p.music),
+                        ("invert", p.invert),
+                        ("the help", p.keys),
+                    ];
+                    all.extend(p.nav.map(|r| ("a tab", r)));
+                    if menu.up(shown) == Tab::Keys {
+                        all.extend(keys.concat().into_iter().map(|r| ("a key", r)));
+                        all.push(("reset", reset));
+                    }
+                    if !matches!(shown, Shown::Start) {
+                        all.retain(|(n, _)| *n != "show");
+                    }
+                    all.retain(|(_, r)| r.w > 0.0);
+                    let at = format!("{w} x {h} {shown:?} {tab:?} {game} {rooms}");
+                    for (k, (name, r)) in all.iter().enumerate() {
+                        if r.x < 0.0 || r.y < 0.0 || r.right() > w || r.bottom() > h {
+                            out.push(format!("{at}: {name} is outside: {r:?}"));
+                        }
+                        if !menu.over(&p, r.x + 1.0, r.y + 1.0)
+                            || !menu.over(&p, r.right() - 1.0, r.bottom() - 1.0)
+                        {
+                            out.push(format!("{at}: {name} is beside the menu: {r:?}"));
+                        }
+                        for (other, o) in &all[k + 1..] {
+                            let apart = r.right() <= o.x + 0.01
+                                || o.right() <= r.x + 0.01
+                                || r.bottom() <= o.y + 0.01
+                                || o.bottom() <= r.y + 0.01;
+                            if !apart {
+                                out.push(format!("{at}: {name} over {other}: {r:?} {o:?}"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out.truncate(30);
+        assert!(out.is_empty(), "{out:#?}");
     }
 
     /// The slider's steps go from the least turning to the most, each

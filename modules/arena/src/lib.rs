@@ -331,6 +331,10 @@ const LIST_EVERY_MS: i64 = 4_000;
 /// room of the player's own is never counted.
 const LISTED: u8 = 0x80;
 
+/// What is kept of a frame behind the menu for a model to be made in it, in
+/// fuel.
+const MAKING: f32 = 2_500_000.0;
+
 /// What the page says of a room that answers in another version of the
 /// wire: one of the two is from before an update.
 /// Triangles drawn in a frame of the last one standing past which the
@@ -521,6 +525,8 @@ pub struct Page {
     bank: sound::Bank,
     /// What is heard over the sea (`skar::Airs`).
     airs: skar::Airs,
+    /// There are models yet to be made besides the map's own.
+    making: bool,
     voices: Vec<i64>,
     /// The music: its tunes, made after the sounds, and what plays.
     music: music::Music,
@@ -545,6 +551,7 @@ const QUIET: i32 = 350;
 const SPARE_MS: i64 = 3_000;
 
 impl Page {
+    #[inline(never)]
     fn join(&mut self, now: i64) {
         let Some(want) = self.want.clone() else {
             return;
@@ -920,6 +927,7 @@ impl Page {
     /// which would be the music's. So the page counts its own and leaves
     /// room for the music's: when many sound at once, the quiet ones (far
     /// off) give way first, and past the room left nothing new is played.
+    #[inline(never)]
     fn play_cues(&mut self, eye: &Eye, now: i64) {
         use sound::cue;
         let ear = sound::Ear {
@@ -1020,6 +1028,7 @@ impl Page {
     }
 
     /// An event for the menu that is up.
+    #[inline(never)]
     fn menu_event(&mut self, event: Event<'_>, shown: Shown, now: i64) -> bool {
         let places = self
             .menu
@@ -1067,10 +1076,12 @@ impl Page {
             }
             // On the tab of one's own room Enter makes it or goes into it
             // (granskning 0075, fynd 3); with the list of rooms taken up,
-            // Enter is the list's, and goes into the room chosen in it.
+            // Enter is the list's, and goes into the room chosen in it; and
+            // with the keyboard on a button Enter is the button's.
             let own = self.menu.tab == menu::Tab::Own;
             let listing = self.menu.tab == menu::Tab::Play && self.menu.list.active();
-            if code == key::ENTER && !paused && !self.menu.writing() && !listing {
+            let other = self.menu.writing() || listing || self.menu.on_a_button();
+            if code == key::ENTER && !paused && !other {
                 self.enter(own, now);
                 return true;
             }
@@ -1184,6 +1195,7 @@ impl Page {
 
     /// The eye behind and over figure `j`'s shoulder, as far back as the
     /// walls let it be, looking the way the figure looks.
+    #[inline(never)]
     fn behind(&self, j: usize, room: i64) -> Eye {
         let c = &self.client;
         let (w, h) = (self.window.width, self.window.height);
@@ -1241,6 +1253,7 @@ impl Page {
 
     /// The eye: the player's own, behind a figure of the team followed
     /// while out, or over the floor.
+    #[inline(never)]
     fn eye(&self, now: i64) -> Eye {
         let (w, h) = (self.window.width, self.window.height);
         let c = &self.client;
@@ -2060,6 +2073,7 @@ impl Page {
     /// The zone game's part of the screen, under the rounds and the
     /// time: what the player's team is to do, and how long each zone
     /// has been held of what wins the round.
+    #[inline(never)]
     fn zones(&self, f: &mut Frame, ww: f32, now: i64) -> Result<(), VyError> {
         let c = &self.client;
         let w = &c.world;
@@ -3387,6 +3401,7 @@ impl App for Page {
             held_slot: 255,
             bank: sound::Bank::new(),
             airs: skar::Airs::default(),
+            making: true,
             voices: Vec::new(),
             music: music::Music::new(),
             played: 0,
@@ -3415,6 +3430,15 @@ impl App for Page {
             dt_ms as f32
         };
         self.last_frame = now;
+        // Behind the start menu lies the archipelago (Arena 37), made after
+        // the first map and what every map has: one who plays before it is
+        // there does not wait for it.
+        if !self.client.live {
+            let behind = skar::behind();
+            let there = self.three.ready(usize::from(behind));
+            let next = self.want.is_none() && self.three.ready(0);
+            self.client.world.map = if there || next { behind } else { 0 };
+        }
         let map = usize::from(self.client.world.map);
         // The models first, one a frame; the room is asked for once the
         // map the page begins on can be drawn. Then the grenades, then
@@ -3438,7 +3462,8 @@ impl App for Page {
         // A map in its own dress is dearer to draw than the others are: what
         // is to be made besides it is made in half as large pieces there, and
         // the dear ones wait while several are in view.
-        let dressed = self.client.live && skar::on(map);
+        let dressed = skar::on(map) && (self.client.live || self.three.ready(map));
+        let behind = dressed && !self.client.live;
         let heavy = if dressed { HEAVY / 3 } else { HEAVY };
         self.three.hold = playing && (alone || dressed) && drawn.1 > heavy;
         self.three.ridden = self.client.riding()
@@ -3448,7 +3473,7 @@ impl App for Page {
                 .fig
                 .iter()
                 .any(|f| f.present && f.alive() && f.riding());
-        let pace = if dressed {
+        let pace = if dressed && !behind {
             music::ROOM_PACE / 2
         } else if self.client.live {
             music::ROOM_PACE
@@ -3472,13 +3497,13 @@ impl App for Page {
                 self.three.build(map, !playing)?;
             } else if self.three.hands.loads(self.three.skar.taken(map, drawn))? {
                 // (The hands and what is made for them, a little a frame.)
-            } else if dressed && skar::at_sea(map) && self.airs.work() {
+            } else if dressed && self.client.live && skar::at_sea(map) && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
-            } else if dressed && self.three.hold {
+            } else if dressed && self.client.live && self.three.hold {
                 // (A take handed over is dear: not while several are in
                 // view.)
             } else if !self.bank.done() {
-                self.bank.work(if dressed {
+                self.bank.work(if dressed && !behind {
                     sound::ROOM_PACE / 2
                 } else if self.client.live {
                     sound::ROOM_PACE
@@ -3487,9 +3512,10 @@ impl App for Page {
                 });
             } else if playing || !self.music.work(pace) {
                 // The music after the sounds and before the other maps,
-                // a little a frame, and not in a round. (Nor the other maps
-                // while one in its own dress is drawn.)
-                self.three.build(map, !playing && !dressed)?;
+                // a little a frame, and not in a round. (Not the other maps:
+                // some of their pieces take all of a frame by themselves,
+                // and a room makes its own when it comes to it.)
+                self.making = self.three.build(map, false)?;
             }
         }
         let ready = self.three.ready(map);
@@ -3549,7 +3575,15 @@ impl App for Page {
         self.frames[self.n_frames % self.frames.len()] = now;
         self.n_frames += 1;
         let eye = self.eye(now);
-        self.three.skar.frames(map, 0.001 * dt, eye.at, drawn);
+        // (Behind the menu it has less grass until all is made: what is
+        // made has the rest of the frame.)
+        let more = if behind && self.making { MAKING } else { 0.0 };
+        let seen = if behind {
+            skar::looks(now).0.at
+        } else {
+            eye.at
+        };
+        self.three.skar.frames(map, 0.001 * dt, seen, (drawn, more));
         vy_sdk::span!("sound");
         self.play_music(now);
         self.play_cues(&eye, now);
@@ -3591,18 +3625,15 @@ impl App for Page {
             vy_sdk::span!("screen");
         } else {
             self.showing = None;
-            // Behind the start menu, once it can be drawn: the map the
-            // page begins on, seen from above by an eye that goes slowly
-            // round it. (A scene is the first thing in a frame's list.)
-            if ready && !self.client.live {
-                let turn = (now.rem_euclid(120_000) as f32) / 120_000.0 * core::f32::consts::TAU;
-                let (far, up) = (33.0f32, 15.0f32);
+            // Behind the start menu, once it can be drawn: the archipelago,
+            // from a few places in turn. (A scene is the first thing in a
+            // frame's list.)
+            if ready && !self.client.live && skar::on(map) {
+                let (around, dark) = skar::looks(now);
                 let around = Eye {
-                    at: [far * libm::sinf(turn), up, far * libm::cosf(turn)],
-                    yaw: turn + core::f32::consts::PI,
-                    pitch: -libm::atan2f(up - 1.0, far),
                     focal: self.window.height / 2.0 / 0.7536,
                     centre: [self.window.width / 2.0, self.window.height / 2.0],
+                    ..around
                 };
                 let view = View {
                     eye: around,
@@ -3611,12 +3642,17 @@ impl App for Page {
                     stride: 0.0,
                     air: 0.0,
                     raise: 0.0,
-                    // Seen in dusk, so that the menu over it is read.
+                    // Seen in dusk under a panel, so that it is read.
                     about: Air {
-                        dusk: 1.0,
+                        // (And under what is said on the way into a room.)
+                        dusk: if self.menu.tab == menu::Tab::Play && self.want.is_none() {
+                            dark
+                        } else {
+                            1.0
+                        },
                         ..Air::default()
                     },
-                    spare: false,
+                    spare: now < self.spare_until,
                     scale: self.window.scale,
                     showcase: None,
                 };
@@ -3630,8 +3666,7 @@ impl App for Page {
             }
             // On the way into a room: how far the models have come.
             if self.want.is_some() {
-                let total = Three::total() as f32;
-                let done = self.three.built as f32 / total;
+                let done = self.three.share(map);
                 let bar = Rect::new(
                     self.window.width / 2.0 - 120.0,
                     self.window.height * 0.62,

@@ -380,12 +380,20 @@ fn a_site_holds_the_pages_a_released_client_opens() {
     // from a released client: id_sign of ABI 1.4 is all it needs. Publicera,
     // the site's page for publishing keys (docs/bygg/README.md), too.
     assert_eq!(fourth, ["intyg", "koppla", "publicera"]);
-    // Arena needs ABI 1.6, Brev 1.8, 3D-lagret 1.9, and Ljud i rymden,
+    // Arena needs ABI 1.10, Brev 1.8, 3D-lagret 1.9, and Ljud i rymden,
     // Kullen and Gläntan 1.10: all came with v0.9.0.
     newest.sort();
     assert_eq!(
         newest,
-        ["arena", "brev", "glantan", "kullen", "lagret", "ljud", "vinterbyn"]
+        [
+            "arena",
+            "brev",
+            "glantan",
+            "kullen",
+            "lagret",
+            "ljud",
+            "vinterbyn"
+        ]
     );
     // The fallback of a page ahead of its release says that no client for
     // it is released, and no other does (granskning 0079, fynd 2;

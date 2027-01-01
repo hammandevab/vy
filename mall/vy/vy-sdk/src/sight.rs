@@ -84,6 +84,11 @@ impl Sight {
         }
     }
 
+    /// Where the eye is.
+    pub fn eye(&self) -> V3 {
+        self.eye
+    }
+
     /// Whether any of a ball of radius `r` round `at` may be seen, itself or
     /// in the water ([`Sight::mirrored`]). True for some that are just
     /// outside, never false for one that is not.

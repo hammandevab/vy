@@ -2645,7 +2645,7 @@ fn review_0052_no_way_through_the_menus_leaves_the_player_stuck() {
     t.escape_from_lock();
     assert!(t.page.paused);
     // A click beside the menu goes back too.
-    t.click(W - 4.0, 4.0);
+    t.click(4.0, H - 4.0);
     assert!(t.page.menu_shown().is_none() && t.locked);
     // A client that will not lock the mouse now: no menu in the way, and
     // the next click asks again.
@@ -8014,8 +8014,11 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
     });
     let places = t.page.menu.places(800.0, 600.0, crate::menu::Shown::Start);
     let list = places.list;
+    // (A list beside the games does not show them all.)
     let starts: Vec<f32> = (0..5)
-        .map(|k| list.x + 12.0 + crate::menu::column_x(list.w, k))
+        .map(|k| (k, crate::menu::column_x(list.w, k)))
+        .filter(|(k, x)| *k == 0 || *x > 0.0)
+        .map(|(_, x)| list.x + 12.0 + x)
         .collect();
     let mut over = Vec::new();
     let mut cells = 0;
@@ -8047,7 +8050,8 @@ fn review_0064_every_row_of_the_list_fits_its_button_800_wide() {
             }
         }
     }
-    assert!(cells >= 4 * 5, "{cells} cells");
+    // (The room, its game and its players, beside the games at this width.)
+    assert!(cells >= 4 * 3, "{cells} cells");
     assert!(over.is_empty(), "{over:?}");
 }
 
@@ -8543,7 +8547,8 @@ fn review_0066_a_match_is_heard_tune_by_tune_and_nothing_twice() {
     // (And a little more since Arena 19: the knife's twelve takes, and the
     // page begins on Kanalen; and since Arena 20 the sprint's fourteen;
     // and since Arena 21 and 22 a bike's and what breaks, twelve.)
-    assert!((280..=570).contains(&frames), "{frames} frames");
+    // (And since Arena 37 what lies behind the menu is made before them.)
+    assert!((280..=680).contains(&frames), "{frames} frames");
     t.enter_a_room();
     // The menu's tune was played in the menu, and its part was silenced
     // at the door; the pause the room was in has its tune.
@@ -8631,7 +8636,7 @@ fn review_0066_with_the_music_off_or_not_made_a_round_ends_with_the_game_s_own_s
         };
         // The game's own sounds are made; then, with the music on, the
         // client warns every other second from here on.
-        review_0066_until(&mut t, 450, |t| t.page.bank.done());
+        review_0066_until(&mut t, 540, |t| t.page.bank.done());
         let warn = |t: &mut Table| {
             if !off && t.frames.is_multiple_of(100) {
                 t.page.event(Event::Budget {
@@ -8741,7 +8746,7 @@ fn review_0066_the_menu_s_tune_begins_at_the_first_press() {
 fn review_0066_the_music_is_made_in_calm_frames_only_and_never_in_a_round() {
     let mut t = Table::new();
     let held = || mock::with(|h| h.sounds.len());
-    review_0066_until(&mut t, 450, |t| t.page.bank.done());
+    review_0066_until(&mut t, 540, |t| t.page.bank.done());
     let takes = t.page.bank.takes();
     assert_eq!(held(), takes);
     // In the menu: a part every ten frames.
@@ -9363,9 +9368,12 @@ fn review_0066_the_music_changes_nothing_that_is_drawn() {
         // And every model: the agents' parts as seen from far off come
         // after the music, and a figure is drawn with them once they are
         // up (granskning 0087, fynd 1).
-        while !t.page.three.all_built(0) {
+        while !t.page.three.all_built(usize::from(crate::skar::behind())) {
             t.frames(1);
         }
+        // (Behind the menu no other map is made, Arena 37: a room makes its
+        // own when there is room for it, which the music takes some of.)
+        while t.page.three.build(0, true).unwrap() {}
         t.enter_a_room();
         let me = t.slot();
         let (mut drawn, mut played) = (Vec::new(), Vec::new());
@@ -10398,7 +10406,7 @@ fn a_frame_lays_how_light_falls_and_the_reliefs() {
     let mut t = Table::new();
     t.enter_a_room();
     t.keep_ops = true;
-    t.frames(60);
+    t.frames(160);
     let ops = &t.last_ops;
     let at = |want: fn(&Op) -> bool| ops.iter().position(want);
     let shade = at(|o| matches!(o, Op::Shade(_))).expect("a SHADE");
