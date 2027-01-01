@@ -21,11 +21,11 @@ arena-rules = { path = "rules" }
 # machine: the page turns its figures and its camera with them.
 libm = "=0.2.16"
 
-# For speed: since the old figures went out of the module there is room, and
-# a frame with both teams in view costs a fifth less than built for size
-# (4,9 MB against 4,8).
+# For size, but for what does the sums of a frame (below): built for speed the whole
+# page costs a tenth less to draw, but its functions branch more than a reference page
+# may (`spec_9_3_9_the_reference_pages_are_far_under_the_limits`).
 [profile.release]
-opt-level = 2
+opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
@@ -48,3 +48,11 @@ opt-level = 2
 # The page, its rules and the room module that runs the rules on a server.
 [workspace]
 members = ["rules", "room"]
+
+# The matrices and the joints, the sines and the roots: a frame with both teams in view
+# costs a tenth less, and the module is 20 kB larger.
+[profile.release.package.vy-sdk]
+opt-level = 3
+
+[profile.release.package.libm]
+opt-level = 3
