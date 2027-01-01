@@ -429,10 +429,19 @@ async function main() {
   // over the page's corner.
   const meter = gpu && new URLSearchParams(location.search).has('fart')
     ? speedMeter(await page.measure(), document.getElementById('vy').parentElement) : null;
-  const loop = async () => {
+  // A turn of the screen that came while a picture was made: the next one is
+  // begun as soon as that is done, and not at the turn after, which would
+  // give a page that needs 17 ms half the pictures it can make.
+  let late = false;
+  const loop = () => {
     if (stopped) return;
     requestAnimationFrame(loop);
-    if (busy || resting) return;
+    if (busy) late = true;
+    else picture();
+  };
+  const picture = async () => {
+    if (stopped || resting) return;
+    late = false;
     busy = true;
     try {
       const now = measure();
@@ -492,6 +501,7 @@ async function main() {
       stop(e);
     } finally {
       busy = false;
+      if (late) picture();
     }
   };
   requestAnimationFrame(loop);

@@ -144,7 +144,8 @@ struct Shading {
     focus_blur: gles::Program,
     focus_apply: gles::Program,
     size: (u32, u32),
-    depths: Option<(Target, gles::Renderbuffer)>,
+    /// The pass: its normals and depths, its depths alone, and its buffer.
+    depths: Option<([Target; 2], gles::Renderbuffer)>,
     raw: Option<Target>,
     ao: Option<Target>,
     rays: Option<Target>,
@@ -261,29 +262,18 @@ fn lots(drawn: &[scene3d::Drawn], seen: &[Seen]) -> (Vec<Lot>, Vec<f32>) {
     let plain = |d: &scene3d::Drawn| {
         d.made.is_none() && d.joints.is_none() && d.water.is_none() && d.blend.is_none()
     };
-    let mut of: HashMap<(u32, u16, u32, u8), usize> = HashMap::new();
+    let mut of = HashMap::new();
     let mut all: Vec<Vec<usize>> = Vec::new();
-    let mut last = None;
     for (i, d) in drawn.iter().enumerate() {
         let m = &d.mesh;
-        let key = (m.model, m.image, m.gloss.to_bits(), m.flags);
-        let lot = match last {
-            _ if !plain(d) => None,
-            Some((k, lot)) if k == key => Some(lot),
-            _ => of.get(&key).copied(),
-        };
-        match lot {
-            Some(lot) => all[lot].push(i),
-            None => {
-                all.push(vec![i]);
-                if plain(d) {
-                    of.insert(key, all.len() - 1);
-                }
-            }
+        // What is alone has a number of its own.
+        let alone = if plain(d) { 0 } else { i + 1 };
+        let key = (alone, m.model, m.image, m.gloss.to_bits(), m.flags);
+        let lot = *of.entry(key).or_insert(all.len());
+        if lot == all.len() {
+            all.push(Vec::new());
         }
-        if plain(d) {
-            last = Some((key, lot.unwrap_or(all.len() - 1)));
-        }
+        all[lot].push(i);
     }
     let mut data = Vec::new();
     // The passes in an order where the next differs in one of them.
@@ -344,6 +334,16 @@ fn halves(rows: &[f32; 12], of: &[[f32; 4]]) -> Vec<Half> {
     };
     of.iter().map(half).collect()
 }
+
+/// Those of a map, whose rows go from -1 to 1 (SPEC-D.7.5).
+const MAP: [[f32; 4]; 6] = [
+    [1.0, 0.0, 0.0, 1.0],
+    [-1.0, 0.0, 0.0, 1.0],
+    [0.0, 1.0, 0.0, 1.0],
+    [0.0, -1.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0, 1.0],
+    [0.0, 0.0, -1.0, 1.0],
+];
 
 /// What is not outside one of `halves`, of a ball: when the numbers cannot
 /// say, it is there.
@@ -432,20 +432,6 @@ fn seen(
             [0.0, 0.0, -1.0, sc.far],
         ]
     };
-    let whole = [0, 1, 2].map(|k| {
-        let axis = |v: f32| {
-            core::array::from_fn(|i| {
-                if i == 3 {
-                    1.0
-                } else if i == k {
-                    v
-                } else {
-                    0.0
-                }
-            })
-        };
-        [axis(1.0), axis(-1.0)]
-    });
     let eye = halves(&sc.view, &window([0, 0, w as i32, h as i32]));
     let mirrored = mirror.map(|(m, at)| {
         let mut all = halves(&scene3d::mirror_view(&sc.view, m.height), &window(at));
@@ -454,7 +440,7 @@ fn seen(
     });
     let map = |sun: &Sun| {
         let rows = core::array::from_fn(|i| sun.rows[i / 4][i % 4]);
-        halves(&rows, whole.as_flattened())
+        halves(&rows, &MAP)
     };
     let maps = maps.map(|sun| sun.map(map));
     let one = |d: &scene3d::Drawn| {
@@ -665,6 +651,20 @@ unsafe fn compile(
         )));
     }
     Ok(p)
+}
+
+/// The mean of each pixel's samples in `from` into `into`, both `w` x `h`.
+unsafe fn resolve(
+    gl: &dyn gles::Gl,
+    from: gles::Framebuffer,
+    into: gles::Framebuffer,
+    w: i32,
+    h: i32,
+) {
+    gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(from));
+    gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(into));
+    let (what, how) = (gles::COLOR_BUFFER_BIT, gles::NEAREST);
+    gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, what, how);
 }
 
 /// The normal matrix of `m` (SPEC-D.7.4) as GL's 3 x 3, column by column.
@@ -969,6 +969,10 @@ impl Gl3d {
         let (wi, hi) = (w as i32, h as i32);
         // The pass's depth and normal in full floats, with a depth buffer.
         let depths = Self::target(gl, wi, hi, true)?;
+        // In full floats, as 1 over a depth is, compared with the layer's own.
+        let near =
+            |gl: &dyn gles::Gl| Self::target_of(gl, wi, hi, gles::R32F, gles::RED, gles::FLOAT);
+        let deep = near(gl)?;
         let rb = gl.create_renderbuffer().map_err(GlError::Draw)?;
         gl.bind_renderbuffer(gles::RENDERBUFFER, Some(rb));
         gl.renderbuffer_storage(gles::RENDERBUFFER, gles::DEPTH_COMPONENT24, wi, hi);
@@ -979,10 +983,19 @@ impl Gl3d {
             gles::RENDERBUFFER,
             Some(rb),
         );
+        let second = gles::COLOR_ATTACHMENT0 + 1;
+        gl.framebuffer_texture_2d(
+            gles::FRAMEBUFFER,
+            second,
+            gles::TEXTURE_2D,
+            Some(deep.tex),
+            0,
+        );
+        gl.draw_buffers(&[gles::COLOR_ATTACHMENT0, second]);
         let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
         gl.bind_framebuffer(gles::FRAMEBUFFER, None);
         gl.bind_renderbuffer(gles::RENDERBUFFER, None);
-        sh.depths = Some((depths, rb));
+        sh.depths = Some(([depths, deep], rb));
         if status != gles::FRAMEBUFFER_COMPLETE {
             return Err(GlError::Unsupported("a framebuffer of floats with depth"));
         }
@@ -992,9 +1005,6 @@ impl Gl3d {
         sh.raw = Some(one(gl)?);
         sh.ao = Some(one(gl)?);
         sh.rays = Some(one(gl)?);
-        // In full floats: 1 over a depth, compared with the layer's own.
-        let near =
-            |gl: &dyn gles::Gl| Self::target_of(gl, wi, hi, gles::R32F, gles::RED, gles::FLOAT);
         sh.ink = Some([near(gl)?, near(gl)?]);
         sh.graded = Some(Self::target(gl, wi, hi, false)?);
         let (mut lw, mut lh) = (wi, hi);
@@ -1012,30 +1022,22 @@ impl Gl3d {
     }
 
     unsafe fn drop_shading_pictures(gl: &dyn gles::Gl, sh: &mut Shading) {
-        if let Some((t, rb)) = sh.depths.take() {
-            Self::drop_target(gl, t);
+        if let Some((both, rb)) = sh.depths.take() {
+            both.into_iter().for_each(|t| Self::drop_target(gl, t));
             gl.delete_renderbuffer(rb);
         }
-        let [first, second] = sh
-            .ink
-            .take()
-            .map_or([None, None], |[a, b]| [Some(a), Some(b)]);
-        for [a, b] in sh.soft.drain(..) {
-            Self::drop_target(gl, a);
-            Self::drop_target(gl, b);
-        }
-        for t in [
-            sh.raw.take(),
-            sh.ao.take(),
-            sh.rays.take(),
-            sh.graded.take(),
-            sh.focused.take(),
-            first,
-            second,
-        ]
-        .into_iter()
-        .flatten()
-        {
+        let pairs = sh.ink.take().into_iter().chain(sh.soft.drain(..));
+        for t in pairs.flatten().chain(
+            [
+                sh.raw.take(),
+                sh.ao.take(),
+                sh.rays.take(),
+                sh.graded.take(),
+                sh.focused.take(),
+            ]
+            .into_iter()
+            .flatten(),
+        ) {
             Self::drop_target(gl, t);
         }
         sh.size = (0, 0);
@@ -1063,7 +1065,7 @@ impl Gl3d {
         let sc = layer.scene;
         let post = self.post.as_ref().expect("made above");
         let sh = post.shade.as_ref().expect("made above");
-        let (depths, _) = sh.depths.as_ref().expect("made above");
+        let ([depths, deep], _) = sh.depths.as_ref().expect("made above");
         // SPEC-I.3.1: the pass, one sample at each pixel's centre.
         gl.bind_framebuffer(gles::FRAMEBUFFER, Some(depths.fbo));
         gl.viewport(0, 0, w as i32, h as i32);
@@ -1112,6 +1114,9 @@ impl Gl3d {
             gl.uniform_1_f32(at("u_scale").as_ref(), scale);
             gl.uniform_1_f32(at("u_focal").as_ref(), sc.focal);
             gl.uniform_2_f32(at("u_centre").as_ref(), sc.centre[0], sc.centre[1]);
+            gl.active_texture(gles::TEXTURE2);
+            gl.bind_texture(gles::TEXTURE_2D, Some(deep.tex));
+            gl.uniform_1_i32(at("u_deep").as_ref(), 2);
             gl.active_texture(gles::TEXTURE0);
             gl.bind_texture(gles::TEXTURE_2D, Some(depths.tex));
             gl.uniform_1_i32(at("u_depths").as_ref(), 0);
@@ -1278,20 +1283,7 @@ impl Gl3d {
             _ => (hdr.tex, [0.0; 3]),
         };
         // The samples' mean: GL's resolve of the half floats.
-        gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(msaa));
-        gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(hdr.fbo));
-        gl.blit_framebuffer(
-            0,
-            0,
-            w as i32,
-            h as i32,
-            0,
-            0,
-            w as i32,
-            h as i32,
-            gles::COLOR_BUFFER_BIT,
-            gles::NEAREST,
-        );
+        resolve(gl, msaa, hdr.fbo, w as i32, h as i32);
         gl.disable(gles::BLEND);
         gl.disable(gles::DEPTH_TEST);
         gl.bind_vertex_array(Some(post.vao));
@@ -1310,7 +1302,7 @@ impl Gl3d {
         let shading = post.shade.as_ref();
         let focused = match (focus, shading) {
             (Some((f, far)), Some(sh)) if f.blur > 0.0 && sh.focused.is_some() => {
-                let depths = &sh.depths.as_ref().expect("made with the shading").0;
+                let [_, deep] = &sh.depths.as_ref().expect("made with the shading").0;
                 let into_focused = sh.focused.as_ref().expect("checked above");
                 let n = usize::from(f.size).clamp(1, sh.soft.len());
                 let setup = |p: gles::Program, into: &Target, level: Option<gles::Texture>| {
@@ -1321,8 +1313,8 @@ impl Gl3d {
                     gl.uniform_4_f32(at("u_focus").as_ref(), f.distance, f.sharp, f.range, f.blur);
                     gl.uniform_1_f32(at("u_far").as_ref(), far);
                     gl.active_texture(gles::TEXTURE0 + 5);
-                    gl.bind_texture(gles::TEXTURE_2D, Some(depths.tex));
-                    gl.uniform_1_i32(at("u_depths").as_ref(), 5);
+                    gl.bind_texture(gles::TEXTURE_2D, Some(deep.tex));
+                    gl.uniform_1_i32(at("u_deep").as_ref(), 5);
                     gl.active_texture(gles::TEXTURE6);
                     gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
                     gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
@@ -2372,20 +2364,7 @@ impl Gl3d {
                 gl.disable(gles::SCISSOR_TEST);
                 // Each pixel the mean of its samples: the colours they got over
                 // 4, and how many got one over 4 (SPEC-L.23.1).
-                gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(f));
-                gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(resolved));
-                gl.blit_framebuffer(
-                    0,
-                    0,
-                    w as i32,
-                    h as i32,
-                    0,
-                    0,
-                    w as i32,
-                    h as i32,
-                    gles::COLOR_BUFFER_BIT,
-                    gles::NEAREST,
-                );
+                resolve(gl, f, resolved, w as i32, h as i32);
                 gl.bind_framebuffer(gles::FRAMEBUFFER, None);
             }
         }
@@ -2416,20 +2395,7 @@ impl Gl3d {
             return Ok(());
         }
         // The resolve, into the page.
-        gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(msaa));
-        gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(target));
-        gl.blit_framebuffer(
-            0,
-            0,
-            w as i32,
-            h as i32,
-            0,
-            0,
-            w as i32,
-            h as i32,
-            gles::COLOR_BUFFER_BIT,
-            gles::NEAREST,
-        );
+        resolve(gl, msaa, target, w as i32, h as i32);
         gl.bind_framebuffer(gles::FRAMEBUFFER, None);
         self.let_go(gl, cache, images);
         Ok(())

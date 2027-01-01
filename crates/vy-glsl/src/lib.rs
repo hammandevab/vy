@@ -641,7 +641,8 @@ uniform bool u_unlined;
 in vec3 v_norm;
 in vec3 v_eye;
 in vec2 v_uv;
-out vec4 f_color;
+layout(location = 0) out vec4 f_color;
+layout(location = 1) out float f_deep;
 void main() {
     // SPEC-L.21.2: a CUT's holes; the derivatives first.
     float lod = level(dFdx(v_uv), dFdy(v_uv));
@@ -655,13 +656,20 @@ void main() {
         n = -n;
     }
     f_color = vec4(n, u_unlined ? -v_eye.z : v_eye.z);
+    f_deep = abs(v_eye.z);
 }
 "#;
 
 /// The pass's surface at pixel `p` counted from the top: the normal and
-/// the depth, 0 for none.
+/// the depth, 0 for none. The depth is in a picture of its own too, a
+/// quarter as large, for who asks for no normal: a card reads it four
+/// times as fast, and the shadow in corners asks 33 times a pixel.
 pub const SURFACE: &str = r#"
 uniform sampler2D u_depths;
+uniform highp sampler2D u_deep;
+float deep(ivec2 p) {
+    return texelFetch(u_deep, ivec2(p.x, textureSize(u_deep, 0).y - 1 - p.y), 0).r;
+}
 vec4 kept(ivec2 p) {
     ivec2 size = textureSize(u_depths, 0);
     return texelFetch(u_depths, ivec2(p.x, size.y - 1 - p.y), 0);
@@ -816,7 +824,7 @@ void main() {
         if (!(x >= 0.0 && y >= 0.0 && x < float(u_size.x) && y < float(u_size.y))) {
             continue;
         }
-        float zz = surface(ivec2(floor(x), floor(y))).w;
+        float zz = deep(ivec2(floor(x), floor(y)));
         if (zz > 0.0 && s.z - zz > r / 50.0 && z - zz < r) {
             hidden++;
         }
@@ -833,7 +841,7 @@ uniform ivec2 u_size;
 out vec4 f_color;
 void main() {
     ivec2 p = here(u_size);
-    float z = surface(p).w;
+    float z = deep(p);
     if (z <= 0.0) {
         f_color = vec4(1.0);
         return;
@@ -846,7 +854,7 @@ void main() {
             if (q.x < 0 || q.y < 0 || q.x >= u_size.x || q.y >= u_size.y) {
                 continue;
             }
-            float zz = surface(q).w;
+            float zz = deep(q);
             if (zz > 0.0 && abs(zz - z) <= z / 16.0) {
                 sum += at(u_raw, q).r;
                 count += 1.0;
@@ -868,7 +876,7 @@ uniform vec3 u_l;
 uniform vec2 u_q;
 out vec4 f_color;
 float shine(ivec2 p) {
-    if (surface(p).w > 0.0) {
+    if (deep(p) > 0.0) {
         return 0.0;
     }
     vec3 v = normalize(vec3(((float(p.x) + 0.5) / u_scale - u_centre.x) / u_focal,
@@ -1052,7 +1060,7 @@ vec3 lit(ivec2 q) {
     return frame(u_src, q) * u_exposure + u_shaft * at(u_shafts, q).r;
 }
 float soft(ivec2 q) {
-    float z = surface(q).w;
+    float z = deep(q);
     float d = z > 0.0 ? z : u_far;
     return u_focus.w * clamp((abs(d - u_focus.x) - u_focus.y) / u_focus.z, 0.0, 1.0);
 }
