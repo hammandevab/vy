@@ -23,9 +23,12 @@ pub const WATER: f32 = 0.08;
 const AFLOAT: f32 = WATER + 0.015;
 /// What a frame costs besides the place, the meshes and their triangles, over
 /// what the place itself reckons with: the page's own work and what stands on
-/// the screen; and a million more, kept for the smoke, the shots and the
+/// the screen; and a good million more, kept for the smoke, the shots and the
 /// figures that may come into view in the next frame.
-const PAGE: f32 = 1_500_000.0;
+const PAGE: f32 = 1_900_000.0;
+/// What is kept in the first frame, before the page knows who is in view: as
+/// for ten.
+const CROWD: f32 = 3_000_000.0;
 /// What a mesh costs, and a triangle of it.
 const MESH: f32 = 560.0;
 const TRIANGLE: f32 = 8.0;
@@ -58,7 +61,12 @@ impl Skar {
     /// A frame of `dt` seconds begins, seen from `eye`; the one before drew
     /// `meshes` of the page's own, of `triangles` in all.
     pub fn frames(&mut self, dt: f32, eye: V3, (meshes, triangles): (u64, u64)) {
-        let own = PAGE + MESH * meshes as f32 + TRIANGLE * triangles as f32;
+        let drawn = if triangles == 0 {
+            CROWD
+        } else {
+            MESH * meshes as f32 + TRIANGLE * triangles as f32
+        };
+        let own = PAGE + drawn;
         self.place.frames(dt, (eye, eye), own);
     }
 

@@ -3471,6 +3471,9 @@ impl App for Page {
                 self.three.build(map, !playing)?;
             } else if dressed && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
+            } else if dressed && self.three.hold {
+                // (A take handed over is dear: not while several are in
+                // view.)
             } else if !self.bank.done() {
                 self.bank.work(if dressed {
                     sound::ROOM_PACE / 2
