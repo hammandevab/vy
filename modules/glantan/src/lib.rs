@@ -204,9 +204,7 @@ impl Page {
             hero.body.at = ground.keeps(hero.body.at);
         }
         if let Some(deer) = &mut self.deer {
-            deer.frame(dt, hero.body.at, &|p| ground.height(p), &|p| {
-                ground.keeps(p)
-            })?;
+            deer.frame(dt, hero.body.at, ground)?;
         }
         let stands = Stands {
             at: hero.body.at,
