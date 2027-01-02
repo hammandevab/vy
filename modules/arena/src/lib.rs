@@ -3487,6 +3487,7 @@ impl App for Page {
             music::MENU_PACE
         };
         self.three.teams.are(three::factions(&self.client));
+        let begun = self.three.ready(map) && self.three.hands.ready() && self.three.teams.ready();
         // The hands and the teams' figures beside the map, from the first
         // frame on: what is built of the map in a frame is a small part of
         // what a frame has, and both are there when a round begins. What
@@ -3535,6 +3536,9 @@ impl App for Page {
         // (Nobody is to play against figures that are not there yet, nor see
         // their own hands come.)
         let ready = self.three.ready(map) && self.three.hands.ready() && self.three.teams.ready();
+        // A map in its own dress is not drawn in the frame that makes the last
+        // of it: the two together took nearly all that a frame has.
+        let ready = ready && (begun || !skar::on(map));
         if ready && self.want.is_some() {
             if let Link::Out { again } = self.link {
                 if now >= again {
