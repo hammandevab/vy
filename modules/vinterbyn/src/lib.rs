@@ -21,7 +21,7 @@ use vy_sdk::figure::{Figure, Things};
 use vy_sdk::follow::{Eye, Follow, Held};
 use vy_sdk::hud::{self, Caps, Side};
 use vy_sdk::load::ALL;
-use vy_sdk::m3::{Grade, Light, Matter, Scene, Shade};
+use vy_sdk::m3::{Cut, Grade, Light, Matter, Relief, Scene, Shade};
 use vy_sdk::math::{cos, sin, sqrt};
 use vy_sdk::moves::{Moves, Stands};
 use vy_sdk::prelude::*;
@@ -303,6 +303,13 @@ impl Page {
             vignette: 0.22,
             sharpen: 0.12,
         })?;
+        for (image, depth) in [
+            (HERO_IMAGE, 0.012),
+            (HERO_CLOTH, 0.012),
+            (SWORD_IMAGE, 0.004),
+        ] {
+            f.relief(&Relief { image, depth })?;
+        }
         let made = |image, map| Matter {
             image,
             map,
@@ -313,7 +320,12 @@ impl Page {
             made(HERO_CLOTH, HERO_WEAVE),
             made(SWORD_IMAGE, SWORD_MATTER),
         ];
-        self.place.matters(f, self.now, &own)?;
+        // His hair and beard are cards with strands.
+        let hair = Cut {
+            image: HERO_IMAGE,
+            edge: 0.22,
+        };
+        self.place.matters_cut(f, self.now, &own, &[hair])?;
         // He first: a list has room for so much, and the last of the grass is
         // what can be left out.
         hero.figure.bends(f, [1.0; 3])?;
