@@ -22,10 +22,13 @@ platsens lägsta mark. Två genvägar som syntes är borttagna: glesa grantoppar
 
 1. *Stort, rättat vid hopslagningen:* när Skärgården laddades gick en bild till 8,5 miljoner, över taket på 8. Koden sökte platsens lägsta punkt bland 136 000 höjder i samma bild som
    marken lästes in. Sökningen har en egen bild nu, och ingen av de 127 bilderna går över 6,5.
-2. *Litet, kvar:* bilderna är inte identiska. Kvistar och skuggkanter ligger lite annorlunda, och i ängen har var annan planta flyttats högst 25 centimeter. Inget saknas.
-3. *Litet, kvar:* Vinterbyn laddar omkring 0,3 sekunder längre, för trädens nya form.
-4. *Litet, kvar:* Kullen blev bara lite billigare. Där är det ängen och striden som kostar.
-5. *Notering:* `gates` tog 137 minuter. Sidornas prov och bilder (60 minuter) går nu bredvid, och en mätning utan krav är borta, för jobbet `bench` mäter samma sak med krav.
+2. *Stort, rättat här:* #191 kunde hacka när man vred sig. Räknaren av lagrets kostnad räknade då om allt på en gång, i mätprovet upp till 93 ms i Vinterbyn och 64 ms i Gläntan. Nu
+   räknas bara de bitar som behövs: 14 och 3,8 ms som värst, 1,8 i mitten. De tre skydden från #191 är desamma, och ett prov för vart och ett faller när skyddet tas bort.
+3. *Litet, kvar:* bilderna är inte identiska. Kvistar och skuggkanter ligger lite annorlunda, och i ängen har var annan planta flyttats högst 25 centimeter. Inget saknas.
+4. *Litet, kvar:* Vinterbyn laddar omkring 0,3 sekunder längre, för trädens nya form.
+5. *Litet, kvar:* Kullen blev bara lite billigare. Där är det ängen och striden som kostar.
+6. *Litet, kvar:* `vy-render` är nästan fullt (399 487 av 400 000, SPEC-12.3.1). Nästa ändring där måste börja med att flytta ut något.
+7. *Notering:* `gates` tog 137 minuter. Sidornas prov och bilder (60 minuter) går nu bredvid, och en mätning utan krav är borta, för jobbet `bench` mäter samma sak med krav.
 
 **Bevis.** Platskodens, de tre sidornas och Arenas prov är gröna, även de fem blickproven. Guldbilderna är omräknade i det hopslagna, och jag har sett dem bredvid de gamla.
 **Inte prövat:** en riktig webbläsare på en dator med grafikkort, och telefon.
