@@ -41,6 +41,43 @@ export function openGl(canvas) {
   return gl;
 }
 
+/** What draws on `gl`, as the browser names it: the card, or that there is none. */
+export function cardName(gl) {
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+}
+
+/**
+ * What the card takes to draw (`?fart`): around(draw) draws and returns what
+ * draw() does; ms() is the card's time for the last drawing it has answered
+ * for, null where the browser does not say. Nothing waits for the card.
+ */
+export function cardClock(gl) {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const asked = [];
+  let last = null;
+  return {
+    around(draw) {
+      while (asked.length > 0 && gl.getQueryParameter(asked[0], gl.QUERY_RESULT_AVAILABLE)) {
+        const q = asked.shift();
+        if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) last = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+        gl.deleteQuery(q);
+      }
+      const q = ext && asked.length < 4 ? gl.createQuery() : null;
+      if (q) gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+      try {
+        return draw();
+      } finally {
+        if (q) {
+          gl.endQuery(ext.TIME_ELAPSED_EXT);
+          asked.push(q);
+        }
+      }
+    },
+    ms: () => last,
+  };
+}
+
 /** The `webgl` imports of a core with no WebGL: none of them may be called. */
 export function noWebGl() {
   return webglImports({ gl: null }, () => {
@@ -74,7 +111,15 @@ export function webglImports(holder, memory) {
     objects.delete(n);
     return o;
   };
-  const text = (ptr, len) => new TextDecoder().decode(new Uint8Array(memory(), ptr, len));
+  const utf8 = new TextDecoder();
+  const text = (ptr, len) => utf8.decode(new Uint8Array(memory(), ptr, len));
+  // What is asked of the card, for `?fart`: calls that draw and their triangles.
+  const drew = { calls: 0, triangles: 0 };
+  holder.drew = drew;
+  const counted = (corners) => {
+    drew.calls += 1;
+    drew.triangles += corners / 3;
+  };
   /** `s` written into `cap` bytes at `dst`, as much as fits; its whole length. */
   const write = (s, dst, cap) => {
     const b = new TextEncoder().encode(s ?? '');
@@ -151,11 +196,23 @@ export function webglImports(holder, memory) {
     detach_shader: (p, s) => gl().detachShader(get(p), get(s)),
     disable: (cap) => gl().disable(cap),
     disable_vertex_attrib_array: (i) => gl().disableVertexAttribArray(i),
-    draw_arrays: (mode, first, count) => gl().drawArrays(mode, first, count),
-    draw_arrays_instanced: (mode, first, count, n) => gl().drawArraysInstanced(mode, first, count, n),
+    draw_arrays: (mode, first, count) => {
+      counted(count);
+      gl().drawArrays(mode, first, count);
+    },
+    draw_arrays_instanced: (mode, first, count, n) => {
+      counted(count * n);
+      gl().drawArraysInstanced(mode, first, count, n);
+    },
     draw_buffers: (ptr, count) => gl().drawBuffers([...new Uint32Array(memory(), ptr, count)]),
-    draw_elements: (mode, count, type, offset) => gl().drawElements(mode, count, type, offset),
-    draw_elements_instanced: (mode, count, type, offset, n) => gl().drawElementsInstanced(mode, count, type, offset, n),
+    draw_elements: (mode, count, type, offset) => {
+      counted(count);
+      gl().drawElements(mode, count, type, offset);
+    },
+    draw_elements_instanced: (mode, count, type, offset, n) => {
+      counted(count * n);
+      gl().drawElementsInstanced(mode, count, type, offset, n);
+    },
     enable: (cap) => gl().enable(cap),
     enable_vertex_attrib_array: (i) => gl().enableVertexAttribArray(i),
     framebuffer_renderbuffer: (t, a, rt, r) => gl().framebufferRenderbuffer(t, a, rt, get(r)),
