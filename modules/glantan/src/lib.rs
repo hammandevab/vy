@@ -287,6 +287,7 @@ impl Page {
         f.scene(&scene)?;
         let sight = Sight::new(&scene, (self.window.width, self.window.height));
         self.place.meshes(f, &sight)?;
+        vy_sdk::span!("picture");
         hero.sword.meshes_at(f, &grip(&hero.figure))?;
         f.look(&self.place.light().look())?;
         self.place.lights(f, self.eye.at)?;
@@ -337,6 +338,7 @@ impl Page {
         self.place.matters_cut(f, self.now, &own, &[hair])?;
         // He first: a list has room for so much, and the last of the grass is
         // what can be left out.
+        vy_sdk::span!("figures");
         hero.figure.bends(f, [1.0; 3])?;
         if let Some(deer) = &self.deer {
             deer.bends(f)?;
@@ -466,10 +468,15 @@ impl App for Page {
         }
         let dt = dt_ms.clamp(0, 100) as f32 / 1000.0;
         self.now += dt;
+        vy_sdk::span!("rules");
         self.steps(dt)?;
+        vy_sdk::span!("the eye");
         self.looks(dt);
+        vy_sdk::span!("what is heard");
         self.sounds()?;
+        vy_sdk::span!("picture");
         self.picture(f)?;
+        vy_sdk::span!("on the screen");
         let (w, h) = (self.window.width, self.window.height);
         f.sem.node(Role::Image, Rect::new(0.0, 0.0, w, h), ALT)?;
         if self.now < TELLS {
