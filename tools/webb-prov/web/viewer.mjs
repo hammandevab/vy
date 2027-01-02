@@ -246,6 +246,11 @@ function speedMeter(card, over) {
   let all = [];
   let from = performance.now();
   let before = from;
+  // The longest time without a picture so far, and when it ended.
+  let stood = 0;
+  let stoodAt = 0;
+  // A tab that was hidden has not stood still.
+  document.addEventListener('visibilitychange', () => { before = performance.now(); });
   const middle = (of) => {
     const v = all.map(of).filter((x) => x !== null).sort((a, b) => a - b);
     return v.length > 0 ? v[v.length >> 1] : null;
@@ -254,6 +259,10 @@ function speedMeter(card, over) {
   return (r, { w, h, scale, pw, ph }) => {
     const now = performance.now();
     all.push({ every: now - before, page: r.frameMs, draw: r.drawMs, ...r.measured });
+    if (now - before > stood) {
+      stood = now - before;
+      stoodAt = now;
+    }
     before = now;
     if (now - from < 500) return;
     const every = middle((a) => a.every);
@@ -266,6 +275,7 @@ function speedMeter(card, over) {
       `grafikkortet ${ms(middle((a) => a.cardMs))}`,
       `${middle((a) => a.calls)} ritanrop, ${Math.round(middle((a) => a.triangles) / 1000)} tusen trianglar`,
       `${pw} × ${ph} punkter (${w} × ${h}, skala ${scale} av ${devicePixelRatio})`,
+      `längsta stoppet hittills ${ms(stood)}, ${Math.round(stoodAt / 1000)} s efter att sidan öppnades`,
       card,
     ].join('\n');
     all = [];
