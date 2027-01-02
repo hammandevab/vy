@@ -27,6 +27,7 @@ on:
       - crates/vy-text/**
       - crates/vy-gles/**
       - crates/vy-glsl/**
+      - crates/vy-model/**
       - .github/workflows/koncept3d.yml
 
 permissions:
