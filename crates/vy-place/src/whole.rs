@@ -385,7 +385,6 @@ impl Place {
         const EACH: usize = 16;
         let bytes = res::read(self.id(GROUND_FILE))?;
         self.ground = Ground::read(&bytes).ok_or(VyError::Resource)?;
-        self.lowest = self.ground.lowest() - BEYOND;
         let close = number(&bytes, 4 * 11);
         self.close = if close > 0.0 { close } else { 1.0 };
         // How far on from its own files those of what is built begin, or 0.
@@ -520,6 +519,7 @@ impl Place {
     /// How far each thing reaches, now that its form is there. A tree's form
     /// is the first or the second of its sort.
     fn measures(&mut self) {
+        self.lowest = self.ground.lowest() - BEYOND;
         let mut begins = vec![0; WOODS.len()];
         for (k, begin) in begins.iter_mut().enumerate() {
             *begin = self.wood.iter().take_while(|w| w.0 < k).count();

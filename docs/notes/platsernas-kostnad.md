@@ -11,8 +11,8 @@ Samma gång i alla tre, 1280 × 800, 1 100 bilder med `vy-cli conformance --fram
 | | Medel före | Medel nu | Högst före | Högst nu |
 | --- | --- | --- | --- | --- |
 | Vinterbyn | 4,75 | 2,78 | 6,15 | 3,68 |
-| Gläntan | 4,68 | GLANTAN_M | 5,48 | GLANTAN_H |
-| Kullen | 4,20 | KULLEN_M | 5,70 | KULLEN_H |
+| Gläntan | 4,68 | 3,70 | 5,48 | 4,98 |
+| Kullen | 4,20 | 3,89 | 5,70 | 5,62 |
 
 I Vinterbyn har sidans egen del gått från 2,3 till 1,0 i medel. Resten tar klienten för trianglarna och listan (`FUEL_PER_TRIANGLE`,
 `FUEL_PER_DRAW_BYTE`), och den blir bara mindre när färre saker eller trianglar listas.
@@ -33,3 +33,8 @@ I Vinterbyn har sidans egen del gått från 2,3 till 1,0 i medel. Resten tar kli
 
 - En tredjedel av kvistarna på måfå långt bort: granarnas toppar blev glesa mot himlen.
 - En enklare form för träd som bara syns som skugga: skuggan hoppade när trädet kom in i bild.
+
+## Vad som är kvar
+
+I Gläntan och Kullen går det mesta till ängen och träden. En planta i listan kostar klienten 480 hur liten den än är, och två av tre ritas redan i par.
+Mindre än så blir det bara med färre plantor, och då glesnar ängen.

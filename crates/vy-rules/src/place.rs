@@ -165,10 +165,17 @@ impl Ground {
         self.deep + (near + (far - near) * v) * self.per
     }
 
-    /// How high it is where it is lowest.
+    /// How high it is where it is lowest. It looks at every height, and a large
+    /// place has more than a hundred thousand: once, in a frame that does
+    /// little else.
     pub fn lowest(&self) -> f32 {
-        let low = self.heights.iter().min().map_or(0.0, |h| f32::from(*h));
-        self.deep + low * self.per
+        let mut low = u16::MAX;
+        for &h in &self.heights {
+            if h < low {
+                low = h;
+            }
+        }
+        self.deep + f32::from(low) * self.per
     }
 
     /// Where one begins, and which way one looks there.
