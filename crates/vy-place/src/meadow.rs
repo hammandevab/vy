@@ -11,8 +11,8 @@ use vy_sdk::frame::Frame;
 use vy_sdk::m3::{Instance, Many, ModelId};
 use vy_sdk::math::sqrt;
 use vy_sdk::prelude::ResourceId;
-use vy_sdk::sight::Sight;
-use vy_sdk::space::{place_sized, M34, TAU, V3};
+use vy_sdk::sight::{Block, Sight};
+use vy_sdk::space::{add, place_sized, scale, sub, M34, TAU, V3};
 use vy_sdk::thrift::{INSTANCE, THING};
 
 /// The sorts in the order of `orter.bin`: to how far off each has its first
@@ -37,6 +37,10 @@ const FORMS: usize = 3;
 const MOST: f32 = 50.0;
 /// How wide the squares are that it is drawn and left out by, metres.
 pub const SQUARE: f32 = 2.6;
+/// How far from its middle what grows in a square may be.
+const REACHES: f32 = 0.75 * SQUARE + 0.6;
+/// How many squares each way a field is, which is left out by one look.
+const FIELD: usize = 4;
 /// How many bytes a plant is in the file, and how many are read in a frame.
 const EACH: usize = 11;
 const SOWS: usize = 2400;
@@ -111,6 +115,10 @@ pub struct Meadow {
     plants: Vec<(Instance, u8, f32)>,
     squares: Vec<usize>,
     middles: Vec<V3>,
+    /// The squares that have any, those of a field of [`FIELD`] each way after
+    /// those of another; and for each field the box round it and where it ends.
+    sown_in: Vec<u16>,
+    fields: Vec<(Block, usize)>,
     fades: Vec<Fade>,
     /// What a plant costs so far off, one with another, in steps as `fades`:
     /// drawn, and looked at.
@@ -199,7 +207,34 @@ impl Meadow {
         }
         self.sown = None;
         self.weighs();
+        self.parcels();
         Ok(true)
+    }
+
+    /// Puts the squares that have anything in the order of the fields.
+    fn parcels(&mut self) {
+        let across = (sqrt(self.middles.len() as f32) + 0.5) as usize;
+        let field = |k: usize| (k / across / FIELD, k % across / FIELD);
+        let mut all: Vec<u16> = (0..self.middles.len().min(65_536))
+            .filter(|&k| self.squares[k] < self.squares[k + 1])
+            .map(|k| k as u16)
+            .collect();
+        all.sort_by_key(|&k| field(usize::from(k)));
+        let mut from = 0;
+        for some in all.chunk_by(|a, b| field(usize::from(*a)) == field(usize::from(*b))) {
+            let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for &k in some {
+                let mid = self.middles[usize::from(k)];
+                for i in 0..3 {
+                    low[i] = low[i].min(mid[i] - REACHES);
+                    high[i] = high[i].max(mid[i] + REACHES);
+                }
+            }
+            from += some.len();
+            let half = scale(sub(high, low), 0.5);
+            self.fields.push(((add(low, half), half), from));
+        }
+        self.sown_in = all;
     }
 
     /// What a plant costs at each distance, as they are mixed here.
@@ -282,14 +317,20 @@ impl Meadow {
         }
         let mut seen = self.seen.borrow_mut();
         seen.clear();
-        for (k, mid) in self.middles.iter().enumerate() {
-            let d = [mid[0] - eye[0], mid[2] - eye[2]];
-            let off = d[0] * d[0] + d[1] * d[1];
-            if self.squares[k] < self.squares[k + 1]
-                && off < MOST * MOST * best * best
-                && sight.sees(*mid, 0.75 * SQUARE + 0.6)
-            {
-                seen.push((k, sqrt(off)));
+        let mut from = 0;
+        for (field, to) in &self.fields {
+            let some = from..*to;
+            from = *to;
+            if !sight.sees_block(field) {
+                continue;
+            }
+            for &k in self.sown_in.get(some).unwrap_or_default() {
+                let mid = self.middles[usize::from(k)];
+                let d = [mid[0] - eye[0], mid[2] - eye[2]];
+                let off = d[0] * d[0] + d[1] * d[1];
+                if off < MOST * MOST * best * best && sight.sees(mid, REACHES) {
+                    seen.push((usize::from(k), sqrt(off)));
+                }
             }
         }
         // It goes to where it can be paid for little by little, but it is

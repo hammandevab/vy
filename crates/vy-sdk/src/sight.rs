@@ -145,7 +145,11 @@ impl Sight {
 
     /// [`Sight::sees`] of a box.
     pub fn sees_block(&self, (mid, half): &Block) -> bool {
-        let fits = |at: V3| self.planes.iter().all(|(n, d)| dot(*n, at) - d > -reach(n, half));
+        let fits = |at: V3| {
+            self.planes
+                .iter()
+                .all(|(n, d)| dot(*n, at) - d > -reach(n, half))
+        };
         self.large(*mid, length(*half))
             && (fits(*mid)
                 || self.mirror.is_some_and(|h| {

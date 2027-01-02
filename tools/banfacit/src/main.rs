@@ -31,6 +31,18 @@ fn name(l: u8) -> String {
         (look::GONDOLA, "korg"),
         (look::CONTAINER_RED, "röd"),
         (look::METAL, "metall"),
+        // And what Staden is made of besides.
+        (look::CONCRETE, "betong"),
+        (look::PAVING, "gatsten"),
+        (look::HOUSE_PLASTER, "puts"),
+        (look::HOUSE_BRICK, "husteglet"),
+        (look::BRICK, "tegel"),
+        (look::SANDSTONE, "sandsten"),
+        (look::LEAVES, "löv"),
+        (look::CRATE, "lår"),
+        (look::HAY, "duk"),
+        (look::CONTAINER_BLUE, "blå"),
+        (look::CONTAINER_GREEN, "grön"),
     ];
     if let Some(way) = look::ramp(l) {
         return format!("slant{way}");
@@ -72,5 +84,23 @@ fn main() {
             )
         })
         .collect();
-    println!("{}\n ]}}", rows.join(",\n"));
+    println!("{}\n ],", rows.join(",\n"));
+    // What is drawn as a thing of its own and not as its solids: which kind,
+    // the first of them, how many, whether it stands along x, and its look.
+    println!(" \"saker\": [");
+    let things: Vec<String> = map
+        .props
+        .iter()
+        .map(|p| {
+            format!(
+                "  [{}, {}, {}, {}, {:?}]",
+                p.kind,
+                p.first,
+                p.solids,
+                p.along_x,
+                name(p.tint)
+            )
+        })
+        .collect();
+    println!("{}\n ]}}", things.join(",\n"));
 }

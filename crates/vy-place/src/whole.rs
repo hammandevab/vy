@@ -47,7 +47,7 @@ use vy_sdk::prelude::ResourceId;
 use vy_sdk::res;
 use vy_sdk::shapes::lathe;
 use vy_sdk::sight::{self, Sight};
-use vy_sdk::space::{place, M34, TAU, V3};
+use vy_sdk::space::{place, sub, M34, TAU, V3};
 use vy_sdk::thrift::{self, Thrift, INSTANCE, THING};
 
 /// How many files a place is.
@@ -115,6 +115,12 @@ const SHADES: f32 = 0.6;
 /// place has those (one whose crowns never come near), and from how far off at
 /// least when there is least fuel for it.
 const PLAIN: (f32, f32) = (24.0, 9.0);
+/// The same where crowns do come near: so far off that a tree is a fourth of a
+/// window high.
+const FAR: f32 = 48.0;
+/// How wide the squares are that what stands is gathered in, metres: one that is
+/// not seen is asked about once and not each thing in it.
+const YARD: f32 = 9.0;
 /// How much sooner a tree is plain, metres, where there is least fuel for it
 /// ([`Thrift::ease`]).
 const SOONER: f32 = 8.0;
@@ -135,6 +141,8 @@ struct Thing {
     ball: Ball,
     /// Which of the veil's things it is, for one that may hide the hero.
     hides: Option<usize>,
+    /// Where it is in the file, for what is seen from where.
+    nth: usize,
 }
 
 /// A place: its ground, its sky, what stands and grows on it and its water.
@@ -155,7 +163,10 @@ pub struct Place {
     wood: Vec<(usize, Forms)>,
     half: Option<(Form, Block)>,
     stones: Vec<(Form, Block)>,
+    /// What stands, a [`YARD`] after the other, and for each the box round all
+    /// in it, whether anything in it throws a shadow far, and where it ends.
     things: Vec<Thing>,
+    yards: Vec<(Block, usize)>,
     waters: Vec<(ModelId, V3, [[f32; 4]; 4])>,
     /// Where water that runs lies, and how far each piece reaches; and how high
     /// what is seen of it lies in this frame.
@@ -411,6 +422,7 @@ impl Place {
                 block: Block::default(),
                 ball: Ball::default(),
                 hides: hide,
+                nth: self.things.len(),
             });
         }
         let b = b.get(end..).unwrap_or_default();
@@ -469,9 +481,7 @@ impl Place {
                 }
                 if let Some((_, forms)) = self.wood.last_mut() {
                     if forms.grows(&tree)? {
-                        if self.close < 1.0 {
-                            forms.simplifies(&tree)?;
-                        }
+                        forms.simplifies(&tree)?;
                         *done += 1;
                     }
                 }
@@ -527,6 +537,32 @@ impl Place {
             t.ball = sight::moved(&t.at, round(block));
             t.block = sight::moved_block(&t.at, block);
         }
+        self.gathers();
+    }
+
+    /// Puts what stands in the order of the yards it is in.
+    fn gathers(&mut self) {
+        let half = self.ground.half();
+        let across = (2.0 * half / YARD) as usize + 1;
+        let k = |v: f32| (((v + half) / YARD).max(0.0) as usize).min(across - 1);
+        let yard = |t: &Thing| k(t.ball.0[2]) * across + k(t.ball.0[0]);
+        self.things.sort_by_key(yard);
+        // (The veil is told of them in this order from now on.)
+        let hides = self.things.iter_mut().filter_map(|t| t.hides.as_mut());
+        hides.enumerate().for_each(|(k, hide)| *hide = k);
+        let mut from = 0;
+        for all in self.things.chunk_by(|a, b| yard(a) == yard(b)) {
+            let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for (mid, half) in all.iter().map(|t| t.block) {
+                for k in 0..3 {
+                    low[k] = low[k].min(mid[k] - half[k]);
+                    high[k] = high[k].max(mid[k] + half[k]);
+                }
+            }
+            from += all.len();
+            let block = super::boxed(low, sub(high, low));
+            self.yards.push((block, from));
+        }
     }
 
     /// Some more of what grows, out of `vaxter.bin`.
@@ -551,7 +587,7 @@ impl Place {
         self.mirror.set(self.level(sight));
         let sight = &self.seen_here(sight);
         let mut laid = 0.0;
-        let parts = self.built.seen.from(sight.eye());
+        let (parts, here) = (self.built.seen.from(sight.eye()), place([0.0; 3], 0.0));
         for (k, (coat, (id, fuel), block)) in self.coats.iter().enumerate() {
             let Some(&(image, tint, gloss)) = COATS.get(*coat) else {
                 continue;
@@ -561,7 +597,7 @@ impl Place {
             if !(among(parts, k) && (sight.sees_block(block) || shades && shade())) {
                 continue;
             }
-            let mut mesh = Mesh::new(place([0.0; 3], 0.0));
+            let mut mesh = Mesh::new(here);
             (mesh.image, mesh.gloss, mesh.tint) = (Some(self.id(image)), gloss, [tint; 3]);
             // What lies on the ground throws no shadow of its own.
             mesh.casts = shades;
@@ -702,54 +738,68 @@ impl Place {
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
         let mut grove = Grove::new(self.wood.len());
         let parts = self.built.seen.from(eye);
-        for (k, t) in self.things.iter().enumerate() {
-            if t.hides.is_some_and(|k| self.veil.left(k) < 0.5)
-                || !among(parts, self.built.parts() + k)
-            {
+        let mut from = 0;
+        for (yard, to) in &self.yards {
+            let all = from..*to;
+            from = *to;
+            let (one, shade) = (sight.sees_block(yard), sight.sees_block_shadow(yard));
+            if !(one || shade) {
                 continue;
             }
-            let (mid, r) = t.ball;
-            let d = [mid[0] - eye[0], mid[1] - eye[1], mid[2] - eye[2]];
-            if t.wood {
-                let off = sqrt(d[0] * d[0] + d[2] * d[2]);
-                if !(sight.sees_block(&t.block) || off < 45.0 && sight.sees_block_shadow(&t.block)) {
+            for t in self.things.get(all).unwrap_or_default() {
+                let k = t.nth;
+                if t.hides.is_some_and(|k| self.veil.left(k) < 0.5)
+                    || !among(parts, self.built.parts() + k)
+                {
                     continue;
                 }
-                let Some((_, forms)) = self.wood.get(t.form) else {
-                    continue;
-                };
-                let one = Instance {
+                let (mid, r) = t.ball;
+                let d = [mid[0] - eye[0], mid[1] - eye[1], mid[2] - eye[2]];
+                let seen = one && sight.sees_block(&t.block);
+                let shade = || shade && sight.sees_block_shadow(&t.block);
+                let here = Instance {
                     matrix: t.at,
                     tint: t.tint,
                 };
-                // (Not all at once: each has its own place to go over.)
-                let plain = PLAIN.0 + (PLAIN.1 - PLAIN.0) * ease + 0.5 * (k % 7) as f32;
-                if forms.plain.is_some() && off > plain {
-                    grove.plainly(t.form, one);
-                } else {
-                    let off = off / self.close + SOONER * ease;
-                    grove.stands(t.form, forms, off, COARSE, one);
+                if t.wood {
+                    let off = sqrt(d[0] * d[0] + d[2] * d[2]);
+                    if !(seen || off < 45.0 && shade()) {
+                        continue;
+                    }
+                    let Some((_, forms)) = self.wood.get(t.form) else {
+                        continue;
+                    };
+                    // (Not all at once: each has its own place to go over.)
+                    let plain = if self.close < 1.0 {
+                        PLAIN.0 + (PLAIN.1 - PLAIN.0) * ease
+                    } else {
+                        FAR
+                    };
+                    if off > plain + 0.5 * (k % 7) as f32 {
+                        grove.plainly(t.form, forms, here);
+                    } else {
+                        let off = off / self.close + SOONER * ease;
+                        grove.stands(t.form, forms, off, (COARSE, seen), here);
+                    }
+                    continue;
                 }
-                continue;
-            }
-            // As large as it is in a window 690 pixels high.
-            let far = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).max(0.1);
-            let wide = 770.0 * r / far;
-            let seen =
-                || sight.sees_block(&t.block) || r > SHADES && sight.sees_block_shadow(&t.block);
-            if wide < SPECK || !seen() {
-                continue;
-            }
-            let crag = t.form >= CRAGS;
-            let form = thrift::stone(crag, wide, ease);
-            // A crag's plain forms have the picture of the rock they lie on,
-            // which is darker than its own.
-            let light = if crag && form > 0 { DARKER } else { 1.0 };
-            if let Some(bed) = beds.get_mut(3 * t.form + form) {
-                bed.push(Instance {
-                    matrix: t.at,
-                    tint: t.tint.map(|v| (light * v).min(2.0)),
-                });
+                // As large as it is in a window 690 pixels high.
+                let far = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).max(0.1);
+                let wide = 770.0 * r / far;
+                if wide < SPECK || !(seen || r > SHADES && shade()) {
+                    continue;
+                }
+                let crag = t.form >= CRAGS;
+                let form = thrift::stone(crag, wide, ease);
+                // A crag's plain forms have the picture of the rock they lie on,
+                // which is darker than its own.
+                let light = if crag && form > 0 { DARKER } else { 1.0 };
+                if let Some(bed) = beds.get_mut(3 * t.form + form) {
+                    bed.push(Instance {
+                        tint: t.tint.map(|v| (light * v).min(2.0)),
+                        ..here
+                    });
+                }
             }
         }
         vy_sdk::span!("place: trees listed");

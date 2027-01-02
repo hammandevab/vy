@@ -586,7 +586,7 @@ const TWIGS: usize = 1_300;
 /// From what share of the distance to where it begins to go over into its last
 /// form a tree is no longer as fine as it can be, and from what share it is all
 /// the middle one.
-const MIDDLE: (f32, f32) = (0.5, 0.8);
+const MIDDLE: (f32, f32) = (0.35, 0.6);
 
 /// How far the wind may take the top of one, metres.
 const SWAYS: f32 = 0.3;
@@ -649,7 +649,7 @@ impl Forms {
     }
 
     /// Makes it as one model as well, for where many stand close.
-    pub(crate) fn simplifies(&mut self, tree: &Grown) -> Result<(), VyError> {
+    pub fn simplifies(&mut self, tree: &Grown) -> Result<(), VyError> {
         let m = tree.simplest();
         let bytes = m.to_bytes();
         self.plain = Some((m3::upload(&bytes)?, fuel(m.triangles())));
@@ -711,16 +711,33 @@ impl Grove {
         }
     }
 
-    /// One of sort `k` stands `off` metres away: see [`Forms::each`].
-    pub fn stands(&mut self, k: usize, forms: &Forms, off: f32, over: (f32, f32), one: Instance) {
+    /// One of sort `k` stands `off` metres away: see [`Forms::each`]. Of one that
+    /// is not seen itself only the shadow is, and nobody can tell its folded
+    /// twigs from flat ones there.
+    pub fn stands(
+        &mut self,
+        k: usize,
+        forms: &Forms,
+        off: f32,
+        (over, seen): ((f32, f32), bool),
+        one: Instance,
+    ) {
+        let off = if seen {
+            off
+        } else {
+            off.max(MIDDLE.1 * over.0)
+        };
         if let Some(beds) = self.beds.get_mut(Self::EACH * k..Self::EACH * (k + 1)) {
             forms.each(off, over, &mut |k, _| beds[k].push(one));
         }
     }
 
-    /// One of sort `k` stands so far off that it is one plain model.
-    pub(crate) fn plainly(&mut self, k: usize, one: Instance) {
-        if let Some(bed) = self.beds.get_mut(Self::EACH * k + MODELS) {
+    /// One of sort `k` stands so far off that it is one plain model, if it has
+    /// one: if not it is as it is far off.
+    pub fn plainly(&mut self, k: usize, forms: &Forms, one: Instance) {
+        if forms.plain.is_none() {
+            self.stands(k, forms, f32::MAX, ((1.0, 2.0), true), one);
+        } else if let Some(bed) = self.beds.get_mut(Self::EACH * k + MODELS) {
             bed.push(one);
         }
     }
@@ -851,7 +868,11 @@ mod tests {
         let kept = straightened(&line, 0.03);
         assert_eq!(kept, [line[0], line[4], line[8]]);
         // One that swells in the middle keeps that.
-        let thick = [ring(0.0, 0.0, 0.1), ring(0.0, 1.0, 0.2), ring(0.0, 2.0, 0.1)];
+        let thick = [
+            ring(0.0, 0.0, 0.1),
+            ring(0.0, 1.0, 0.2),
+            ring(0.0, 2.0, 0.1),
+        ];
         assert_eq!(straightened(&thick, 0.03).len(), 3);
         assert_eq!(straightened(&line[..1], 0.03).len(), 1);
         assert!(straightened(&[], 0.03).is_empty());

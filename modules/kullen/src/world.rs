@@ -125,6 +125,8 @@ const TREES: [usize; hill::TREES.len()] = [
 /// How far a tree has its first form, and from how far off its plain one: it
 /// goes over between the two, some of its twigs at a time.
 const COARSE: (f32, f32) = (16.0, 25.0);
+/// And from how far off it is one plain model: a fourth of a window high there.
+const FAR: f32 = 48.0;
 
 /// What a thing is drawn with: a body of the store, or a tree or a stone by
 /// its place among theirs, where, and its colour.
@@ -419,6 +421,7 @@ impl World {
                     self.wood.push(Forms::default());
                 }
                 if self.wood[self.trees].grows(&tree)? {
+                    self.wood[self.trees].simplifies(&tree)?;
                     (self.trees, *done) = (self.trees + 1, *done + 1);
                 }
                 return Ok(false);
@@ -902,9 +905,14 @@ impl World {
             return;
         };
         let block = sight::moved_block(at, forms.block());
-        if sight.sees_block(&block) || sight.sees_block_shadow(&block) {
+        let seen = sight.sees_block(&block);
+        if seen || sight.sees_block_shadow(&block) {
             let one = Instance { matrix: *at, tint };
-            grove.stands(k, forms, off, COARSE, one);
+            if off > FAR + 0.5 * (at[3].abs() % 7.0) {
+                grove.plainly(k, forms, one);
+            } else {
+                grove.stands(k, forms, off, (COARSE, seen), one);
+            }
         }
     }
 

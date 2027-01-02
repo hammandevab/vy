@@ -355,20 +355,22 @@ impl Built {
         day: f32,
     ) -> Result<f32, VyError> {
         let mut laid = 0.0;
-        let parts = self.seen.from(sight.eye());
+        let (parts, here) = (self.seen.from(sight.eye()), place([0.0; 3], 0.0));
         for (k, (layer, (id, fuel), block)) in self.coats.iter().enumerate() {
             let Some(&(of, tint, gloss, casts)) = LAYERS.get(*layer) else {
                 continue;
             };
-            let shade = || sight.sees_block_shadow(block) || about(sight, block);
+            if CLEAR.contains(layer) || !among(parts, self.before + k) {
+                continue;
+            }
+            let shade = || about(sight, block) || sight.sees_block_shadow(block);
             let seen = sight.sees_block(block) || casts && shade();
             // (Shoots a hand long are not missed where they are a few pixels.)
             let (mid, r) = round(*block);
-            let far = of == Of::Built(SHOOTS) && !near(sight, mid, r, SHOOTS_TO);
-            if CLEAR.contains(layer) || !seen || far || !among(parts, self.before + k) {
+            if !seen || of == Of::Built(SHOOTS) && !near(sight, mid, r, SHOOTS_TO) {
                 continue;
             }
-            let mut mesh = Mesh::new(place([0.0; 3], 0.0));
+            let mut mesh = Mesh::new(here);
             mesh.image = self.image(of, own);
             (mesh.gloss, mesh.tint, mesh.casts) = (gloss, [tint; 3], casts);
             if *layer == DAY {

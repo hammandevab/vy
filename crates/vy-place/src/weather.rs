@@ -165,21 +165,27 @@ impl Weather {
             additive,
         };
         let eye = sight.eye();
-        let mut all = Vec::new();
+        let mut all = Vec::with_capacity(256);
+        vy_sdk::span!("air: smoke");
         for (k, at) in self.chimneys.iter().enumerate() {
             self.smokes(&mut all, sight, k as u32, *at, now, wind);
         }
         if !all.is_empty() {
-            // The farthest first, so that the nearer ones cover them.
+            // The farthest first, so that the nearer ones cover them. (How far
+            // off each is, is reckoned once: they are asked some two thousand
+            // times which of two is the farther.)
             let off = |s: &Spark| {
-                (0..3)
-                    .map(|k| (s.at[k] - eye[k]) * (s.at[k] - eye[k]))
-                    .sum::<f32>()
+                let d = [0, 1, 2].map(|k| s.at[k] - eye[k]);
+                d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
             };
-            all.sort_unstable_by(|a, b| off(b).total_cmp(&off(a)));
-            f.sparks(&look(light, false), &all)?;
+            let mut order: Vec<(f32, u16)> =
+                all.iter().zip(0..).map(|(s, k)| (off(s), k)).collect();
+            order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            let sorted: Vec<Spark> = order.iter().map(|o| all[usize::from(o.1)]).collect();
+            f.sparks(&look(light, false), &sorted)?;
             all.clear();
         }
+        vy_sdk::span!("air: glitter");
         if self.glitters > 0.0 {
             self.glints(&mut all, sight, height);
             if !all.is_empty() {
@@ -188,6 +194,7 @@ impl Weather {
                 all.clear();
             }
         }
+        vy_sdk::span!("air: snow");
         if self.falls > 0.0 {
             // A lantern has a shine about it where the air is full of snow.
             let far = |l: &&Lamp| l.reach > FAR_LAMP && sight.sees(l.at, 1.0);
