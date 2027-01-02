@@ -1,11 +1,12 @@
-# #193 – Platserna kostar sidan hälften, och byggservern blir klar på halva tiden
+# #193 – Platserna kostar sidan hälften, vakten får ett ansikte, och byggservern blir klar på halva tiden
 
 Granskad gren: **snabbare-platser** (ovanpå #192). Granskaren skrev inte platsernas kod. Byggserverns recept skrev granskaren själv, och det prövas av att köras.
 
 **Dom.** Godkänd, när byggservern är grön.
 
 **Vad ändrades.** Ägaren sade att Vinterbyn laggar. Ritaren blev snabb i #191, och det här är sidans egen halva. Stolpar och träd ligger i rutor, så att bara det nära prövas. Det som
-ritas prövas med lådor i stället för bollar. Träden har en form till, som tar vid fem till åtta meter bort. Byggservern kör sidornas egna prov och bilder i ett eget jobb bredvid resten.
+ritas prövas med lådor i stället för bollar. Träden har en form till, som tar vid fem till åtta meter bort. Vakten i Kullen är gjord på nytt, med ansikte,
+skägg, ringbrynja och en krona av glöd som lyser på honom. Byggservern kör sidornas egna prov och bilder i ett eget jobb bredvid resten.
 
 | Miljoner bränsle per bild | Medel före | Medel nu | Högst före | Högst nu |
 |---|---|---|---|---|
@@ -19,10 +20,12 @@ platsens lägsta mark. Två genvägar som syntes är borttagna: glesa grantoppar
 
 **Fynd.**
 
-1. *Litet, kvar:* bilderna är inte identiska. Kvistar och skuggkanter ligger lite annorlunda, och i ängen har var annan planta flyttats högst 25 centimeter. Inget saknas.
-2. *Litet, kvar:* Vinterbyn laddar omkring 0,3 sekunder längre, för trädens nya form.
-3. *Litet, kvar:* Kullen blev bara lite billigare. Där är det ängen och striden som kostar.
-4. *Notering:* `gates` tog 137 minuter. Sidornas prov och bilder (60 minuter) går nu bredvid, och en mätning utan krav är borta, för jobbet `bench` mäter samma sak med krav.
+1. *Stort, rättat vid hopslagningen:* när Skärgården laddades gick en bild till 8,5 miljoner, över taket på 8. Koden sökte platsens lägsta punkt bland 136 000 höjder i samma bild som
+   marken lästes in. Sökningen har en egen bild nu, och ingen av de 127 bilderna går över 6,5.
+2. *Litet, kvar:* bilderna är inte identiska. Kvistar och skuggkanter ligger lite annorlunda, och i ängen har var annan planta flyttats högst 25 centimeter. Inget saknas.
+3. *Litet, kvar:* Vinterbyn laddar omkring 0,3 sekunder längre, för trädens nya form.
+4. *Litet, kvar:* Kullen blev bara lite billigare. Där är det ängen och striden som kostar.
+5. *Notering:* `gates` tog 137 minuter. Sidornas prov och bilder (60 minuter) går nu bredvid, och en mätning utan krav är borta, för jobbet `bench` mäter samma sak med krav.
 
 **Bevis.** Platskodens, de tre sidornas och Arenas prov är gröna, även de fem blickproven. Guldbilderna är omräknade i det hopslagna, och jag har sett dem bredvid de gamla.
 **Inte prövat:** en riktig webbläsare på en dator med grafikkort, och telefon.
