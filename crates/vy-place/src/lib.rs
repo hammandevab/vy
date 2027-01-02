@@ -651,9 +651,6 @@ const TWIGS: usize = 1_300;
 /// form a tree is no longer as fine as it can be, and from what share it is all
 /// the middle one.
 const MIDDLE: (f32, f32) = (0.35, 0.6);
-/// How much further off a tree is taken to be, metres, when only its shadow is
-/// seen.
-const SHADE: f32 = 7.0;
 
 /// How far the wind may take the top of one, metres.
 const SWAYS: f32 = 0.3;
@@ -784,8 +781,9 @@ impl Grove {
     }
 
     /// One of sort `k` stands `off` metres away: see [`Forms::each`]. Of one that
-    /// is not seen itself only the shadow is: nobody can tell its folded twigs
-    /// from flat ones there, nor, a little way off, all of them from fewer.
+    /// is not seen itself only the shadow is, and nobody can tell its folded
+    /// twigs from flat ones there. (A plainer form than it has when it is seen
+    /// would let its shadow leap as it comes into the window.)
     pub fn stands(
         &mut self,
         k: usize,
@@ -794,12 +792,8 @@ impl Grove {
         (over, seen): ((f32, f32), bool),
         one: Instance,
     ) {
-        let near = MIDDLE.1 * over.0;
-        let off = match seen {
-            true => off,
-            false if off < near => near,
-            false => off + SHADE,
-        };
+        let least = if seen { 0.0 } else { MIDDLE.1 * over.0 };
+        let off = off.max(least);
         if let Some(beds) = self.beds.get_mut(Self::EACH * k..Self::EACH * (k + 1)) {
             forms.each(off, over, &mut |k, _| beds[k].push(one));
         }
