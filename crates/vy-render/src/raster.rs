@@ -2328,19 +2328,15 @@ pub fn layer_charge(
     };
     let budget = raster_budget_units(width, height);
     #[cfg(feature = "gpu")]
-    if let Some(quick) = crate::scene3d::charge_at_most(
+    let (charge, _) = crate::counted::Counted::default().charge(
         &layer,
-        &images.models,
-        width,
-        height,
-        scale,
-        budget,
-        budget / 4,
-    ) {
-        return Ok(Some(quick));
-    }
-    let exact = crate::scene3d::charge(&layer, width, height, scale, budget);
-    Ok(Some(exact))
+        (0, &images.models),
+        (width, height, scale),
+        (budget, budget / 4),
+    );
+    #[cfg(not(feature = "gpu"))]
+    let charge = crate::scene3d::charge(&layer, width, height, scale, budget);
+    Ok(Some(charge))
 }
 
 /// Rasterize only the 2D part of `display_list`, over nothing: the pixels

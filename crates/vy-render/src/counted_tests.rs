@@ -36,24 +36,34 @@ fn strewn(n: usize, size: f32, spots: &[[f32; 3]]) -> Model {
 
 /// Model 1 is a heap of a thousand triangles that covers much of the window
 /// from near by, and model 2 is dust on every side of the eye: it may cost
-/// much and costs little, and there is so much of it to count again that the
-/// heap's turn is long in coming.
+/// much and costs little. Model 3 is as many triangles as are never asked
+/// about by parts, half of them in such a heap and the others on every side of
+/// the eye: it may cost as much whichever way the eye looks, and a little to
+/// the side.
 fn heap_and_dust() -> (ImageCache, Vec<Mesh>) {
     let spots = [[0.0, 0.0, -9.0], [0.0, 0.0, 9.0], [9.0, 0.0, 0.0]];
+    let heap = [0.0, 0.0, 3.0];
+    let [up, down] = [[0.0, 9.0, 0.0], [0.0, -9.0, 0.0]];
+    let [right, left] = [[9.0, 0.0, 0.0], [-9.0, 0.0, 0.0]];
     let images = models(vec![
-        strewn(1000, 1.0, &[[0.0, 0.0, 3.0]]),
+        strewn(1000, 1.0, &[heap]),
         strewn(200, 0.01, &spots),
-        // The heap, and as much above the eye: it lies round that too, and may
-        // cost as much whichever way the eye looks.
-        strewn(1000, 1.0, &[[0.0, 0.0, 3.0], [0.0, 9.0, 0.0]]),
-        // And such a one that it never sees, for the heap to wait behind.
-        strewn(1000, 1.0, &[[0.0, -9.0, 0.0], [0.0, 9.0, 0.0]]),
+        strewn(40, 1.0, &[heap, up, heap, down, heap, right, heap, left]),
     ]);
     let dust = |k: usize| Mesh {
         model: 2,
         ..moved([0.01 * k as f32, 0.0, 0.0])
     };
     (images, (0..150).map(dust).collect())
+}
+
+/// Fifty of model 3, `up` from where the eye sees their heaps.
+fn heaps(up: f32) -> Vec<Mesh> {
+    let heap = |k: usize| Mesh {
+        model: 3,
+        ..moved([0.001 * k as f32, up, 0.0])
+    };
+    (0..50).map(heap).collect()
 }
 
 /// The eye at `at`, turned `turn` radians from the way ahead to its right.
@@ -105,21 +115,14 @@ fn cost(images: &ImageCache, seen: (Scene, &[Mesh])) -> u64 {
 #[test]
 fn spec_9_3_3_a_jump_is_counted_in_its_own_frame() {
     let (images, _) = heap_and_dust();
-    let hidden: Vec<Mesh> = (0..40)
-        .map(|k| Mesh {
-            model: 4,
-            ..moved([0.01 * k as f32, 0.0, 0.0])
-        })
-        .collect();
     let to = seen_from([0.0; 3], 0.0);
-    for (from, model) in [
+    let heap = vec![mesh()];
+    for (from, meshes) in [
         // Turned to it, or moved to where it is ahead from above it.
-        (seen_from([0.0; 3], 0.7), 1),
-        (seen_from([0.0; 3], 0.7), 3),
-        (seen_from([0.0, 2.2, 0.0], 0.0), 3),
+        (seen_from([0.0; 3], 0.7), heap),
+        (seen_from([0.0; 3], 0.7), heaps(0.0)),
+        (seen_from([0.0, 2.2, 0.0], 0.0), heaps(0.0)),
     ] {
-        let heap = Mesh { model, ..mesh() };
-        let meshes = [&hidden[..], &[heap]].concat();
         let budget = (cost(&images, (from, &meshes)) + cost(&images, (to, &meshes))) / 2;
         let mut counted = Counted::default();
         for _ in 0..3 {
@@ -140,9 +143,13 @@ fn spec_9_3_3_what_is_new_is_never_held_to_cost_less() {
     let eye = seen_from([0.0; 3], 0.0);
     let with = |more: &[Mesh]| [&dust[..], more].concat();
     let away = moved([0.0, 0.0, 30.0]);
-    let before = with(&[away]);
-    // One that moves to before the eye, and one that comes there.
-    for after in [with(&[mesh()]), with(&[away, mesh()])] {
+    for (before, after) in [
+        // One that moves to before the eye, and one that comes there.
+        (with(&[away]), with(&[mesh()])),
+        (with(&[away]), with(&[away, mesh()])),
+        // And some that may cost as much where they were.
+        (heaps(2.2), heaps(1.0)),
+    ] {
         let budget = (cost(&images, (eye, &before)) + cost(&images, (eye, &after))) / 2;
         let mut counted = Counted::default();
         for _ in 0..3 {
