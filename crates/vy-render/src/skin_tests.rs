@@ -326,7 +326,7 @@ fn spec_l_3_1_a_list_past_the_vertices_bends_nothing() {
     // Bent where it is counted: a unit a vertex, and the boxes of the
     // bent positions (SPEC-9.3.3).
     let mut bent = Vec::new();
-    crate::scene3d::bent_positions(&within.meshes[0].model, &[elbow(); 4], &mut bent);
+    crate::scene3d::bent_positions(&within.meshes[0].model, &[elbow(); 4], None, &mut bent);
     let p = bent[1];
     assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] + 0.4999).abs() < 1e-5 && (p[2] - 5.0).abs() < 1e-5);
     let c = charge(&within, 32, 32, 1.0, u64::MAX);

@@ -8,6 +8,7 @@
 //! meshes counted triangle by triangle.
 
 use crate::model::Model;
+use crate::scene3d::Few;
 
 /// A ball: its middle and how far out it goes.
 type Ball = ([f32; 3], f32);
@@ -19,10 +20,12 @@ pub(crate) struct Rough {
     vertices: u64,
     /// All of it first.
     parts: Vec<Part>,
-    /// The model's triangles in the order of the parts.
-    triangles: Vec<u32>,
+    /// The corners of the parts without halves, each once in a part, and the
+    /// triangles in the order of the parts, by their places among those.
+    corners: Vec<u16>,
+    triangles: Vec<[u8; 3]>,
     /// The joints of the parts, one part's after the other's.
-    joints: Vec<u8>,
+    joints: Vec<Pull>,
 }
 
 /// Some triangles of a model. A triangle's `a` is its longest side;
@@ -37,17 +40,33 @@ struct Part {
     n: f64,
     /// `xx`, `yy`, `zz`, `xy`, `xz` and `yz`.
     sides: [f64; 6],
-    /// The sums over the triangles of `a²` and `turned²`.
+    /// The sum over the triangles of `a²`.
     aa: f64,
-    tt: f64,
     ball: Ball,
     /// Which of [`Rough::triangles`] are its.
     triangles: (u32, u32),
+    /// And of [`Rough::corners`], when it has no halves.
+    corners: (u32, u32),
     /// Which of [`Rough::joints`] move it, the one that moves it the most
     /// first.
     joints: (u32, u32),
     /// Its halves, among [`Rough::parts`], when it has any.
     halves: Option<(u32, u32)>,
+}
+
+/// A joint that moves a part: its number, the most it weighs in a corner
+/// there and how much in all, out of 255; and the sum over the triangles of
+/// the square of the most it weighs in a corner times `a`.
+///
+/// With `to`, what weight goes from that joint to another between two corners
+/// of a triangle: the sum of the squares of the most of it.
+#[derive(Clone, Copy, Debug)]
+struct Pull {
+    joint: u8,
+    to: Option<u8>,
+    most: u8,
+    all: u32,
+    sum: f64,
 }
 
 /// How a mesh stands in the world.
@@ -148,7 +167,6 @@ impl Rough {
         if !all.is_empty() {
             r.measure(model, &mut all, 0);
         }
-        r.triangles = all.into_iter().map(|t| t.1).collect();
         r
     }
 
@@ -158,7 +176,19 @@ impl Rough {
     fn measure(&mut self, model: &Model, these: &mut [([f32; 3], u32)], from: u32) -> Made {
         let at = self.parts.len();
         self.parts.push(Part::default());
+        let start = self.corners.len();
         let mut made = if these.len() <= PART {
+            for (_, k) in these.iter() {
+                let t = corners(model, *k).map(|i| {
+                    let its = &self.corners[start..];
+                    let at = its.iter().position(|&c| usize::from(c) == i);
+                    at.unwrap_or_else(|| {
+                        self.corners.push(i as u16);
+                        self.corners.len() - 1 - start
+                    }) as u8
+                });
+                self.triangles.push(t);
+            }
             few(model, these)
         } else {
             let mut lo = [f32::INFINITY; 3];
@@ -182,11 +212,12 @@ impl Rough {
             both.part.halves = Some((first, second));
             both
         };
-        made.by.sort_unstable_by_key(|b| core::cmp::Reverse(b.1));
+        made.by.sort_by_key(|b| b.to.is_some());
         let first = self.joints.len() as u32;
-        self.joints.extend(made.by.iter().map(|b| b.0));
+        self.joints.extend(&made.by);
         self.parts[at] = Part {
             triangles: (from, from + these.len() as u32),
+            corners: (start as u32, self.corners.len() as u32),
             joints: (first, self.joints.len() as u32),
             ..made.part.clone()
         };
@@ -205,21 +236,44 @@ impl Rough {
         Some(part.bent(its, &stand.joints, first))
     }
 
-    /// The ball round all of the model, before it is placed.
-    #[cfg(feature = "gpu")]
-    pub(crate) fn ball(&self) -> Option<Ball> {
-        self.parts.first().map(|p| p.ball)
-    }
-
     /// The halves of part `k`.
     pub(crate) fn halves(&self, k: u32) -> Option<(u32, u32)> {
         self.parts[k as usize].halves
     }
 
-    /// The model's triangles in its part `k`.
-    pub(crate) fn triangles(&self, k: u32) -> &[u32] {
+    /// The parts the model falls into that have no more than `most` triangles
+    /// each, and those that have no halves.
+    #[cfg(any(feature = "gpu", test))]
+    pub(crate) fn of_at_most(&self, most: u32) -> Vec<u32> {
+        let (mut left, mut out) = (vec![0], Vec::new());
+        while let Some(k) = left.pop() {
+            let part = &self.parts[k as usize];
+            match part.halves {
+                Some((a, b)) if part.triangles.1 - part.triangles.0 > most => left.extend([a, b]),
+                _ => out.push(k),
+            }
+        }
+        out
+    }
+
+    /// How many triangles there are in part `k`.
+    pub(crate) fn triangles(&self, k: u32) -> usize {
         let (from, to) = self.parts[k as usize].triangles;
-        &self.triangles[from as usize..to as usize]
+        (to - from) as usize
+    }
+
+    /// The corners of part `k`, which has no halves, and its triangles by
+    /// their places among them.
+    pub(crate) fn few(&self, k: u32) -> Few<'_> {
+        let Part {
+            corners: (a, b),
+            triangles: (c, d),
+            ..
+        } = self.parts[k as usize];
+        Few {
+            corners: &self.corners[a as usize..b as usize],
+            triangles: &self.triangles[c as usize..d as usize],
+        }
     }
 
     pub(crate) fn vertices(&self) -> u64 {
@@ -233,8 +287,8 @@ struct Made {
     /// The box round it.
     lo: [f32; 3],
     hi: [f32; 3],
-    /// The joints that move any of it, and how much.
-    by: Vec<(u8, u32)>,
+    /// The joints that move any of it.
+    by: Vec<Pull>,
 }
 
 impl Made {
@@ -248,15 +302,14 @@ impl Made {
         let out = |b: &Ball| dist(b.0, mid) + b.1;
         let r = out(&a.ball).max(out(&b.ball)).min(dist(hi, mid));
         let mut by = self.by.clone();
-        for &(j, w) in &other.by {
-            add(&mut by, j, w);
+        for p in &other.by {
+            add(&mut by, *p);
         }
         Made {
             part: Part {
                 n: a.n + b.n,
                 sides: core::array::from_fn(|k| a.sides[k] + b.sides[k]),
                 aa: a.aa + b.aa,
-                tt: a.tt + b.tt,
                 ball: (mid, r * 1.000_01),
                 ..Part::default()
             },
@@ -267,10 +320,14 @@ impl Made {
     }
 }
 
-fn add(by: &mut Vec<(u8, u32)>, j: u8, w: u32) {
-    match by.iter_mut().find(|b| b.0 == j) {
-        Some(b) => b.1 += w,
-        None => by.push((j, w)),
+fn add(by: &mut Vec<Pull>, p: Pull) {
+    match by.iter_mut().find(|b| (b.joint, b.to) == (p.joint, p.to)) {
+        Some(b) => {
+            b.most = b.most.max(p.most);
+            b.all += p.all;
+            b.sum += p.sum;
+        }
+        None => by.push(p),
     }
 }
 
@@ -321,14 +378,46 @@ fn few(model: &Model, these: &[([f32; 3], u32)]) -> Made {
                 n = n.max(at + 1);
             }
         }
-        let mut turned = 0;
-        for (x, y) in [(0, 1), (1, 2), (2, 0)] {
-            let d = its[..n].iter().map(|(_, w)| (w[x] - w[y]).abs()).sum();
-            turned = i32::max(turned, d);
+        for &(joint, w) in &its[..n] {
+            let most = w[0].max(w[1]).max(w[2]);
+            let p = Pull {
+                joint,
+                to: None,
+                most: most as u8,
+                all: w.iter().sum::<i32>() as u32,
+                sum: (f64::from(most) / 255.0 * long).powi(2),
+            };
+            add(&mut by, p);
         }
-        part.tt += (f64::from(turned) / 510.0).powi(2);
-        for (j, w) in &its[..n] {
-            add(&mut by, *j, w.iter().sum::<i32>() as u32);
+        let mut goes: Vec<(u8, u8, i32)> = Vec::new();
+        for (x, y) in [(0, 1), (1, 2), (2, 0)] {
+            let mut d = its.map(|(_, w)| w[x] - w[y]);
+            loop {
+                let most = (0..n).max_by_key(|&k| d[k]).unwrap_or(0);
+                let least = (0..n).min_by_key(|&k| d[k]).unwrap_or(0);
+                let w = d[most].min(-d[least]);
+                if w <= 0 {
+                    break;
+                }
+                d[most] -= w;
+                d[least] += w;
+                let (a, b) = (its[most].0, its[least].0);
+                let (a, b) = (a.min(b), a.max(b));
+                match goes.iter_mut().find(|g| (g.0, g.1) == (a, b)) {
+                    Some(g) => g.2 = g.2.max(w),
+                    None => goes.push((a, b, w)),
+                }
+            }
+        }
+        for (joint, to, w) in goes {
+            let p = Pull {
+                joint,
+                to: Some(to),
+                most: 0,
+                all: 0,
+                sum: (f64::from(w) / 255.0).powi(2),
+            };
+            add(&mut by, p);
         }
     }
     Made { part, lo, hi, by }
@@ -359,53 +448,59 @@ impl Part {
 
     /// It in the world, moved by `its` joints of `all`.
     ///
-    /// A side of a triangle from `p` to `q` becomes
-    /// `Σ w(p)·J(p − q) + Σ (w(p) − w(q))·J q`: what the first joint makes
-    /// it, at the most as much more as another makes of it than that, and
-    /// what its ends' weights differ by times how far apart two joints put
-    /// the same point.
-    fn bent(&self, its: &[u8], all: &[([f32; 12], f32)], first: f32) -> Placed {
+    /// A corner `p` becomes `M p + Σ w_j(p) · D_j p`, with `M` about what the
+    /// joints make of it together and `D_j = J_j − M`. And a side from `p` to
+    /// `q` becomes `M (q − p) + Σ w_j(q) · D_j (q − p) + Σ (w_j(q) − w_j(p)) ·
+    /// J_j p`, where what goes from one joint to another is as long as the
+    /// two are apart.
+    fn bent(&self, its: &[Pull], all: &[([f32; 12], f32)], first: f32) -> Placed {
         let (mid, r) = self.ball;
-        let (mut grows, mut other, mut far) = (0.0f32, 0.0f32, 0.0f32);
-        let mut lo = [f32::INFINITY; 3];
-        let mut hi = [f32::NEG_INFINITY; 3];
-        // How far from where the first joint puts a point the two that put
-        // it the farthest away do.
-        let mut away = [0.0f32; 2];
-        let main = all[usize::from(its[0])].0;
-        for (k, &j) in its.iter().enumerate() {
-            let (m, own) = &all[usize::from(j)];
-            grows = grows.max(*own);
-            far = far.max(own * (len(mid) + r) + len([m[3], m[7], m[11]]));
-            // A vertex is a mean of where its joints put it: it lies in the
-            // box round their balls.
-            let at = apply(m, mid);
-            for x in 0..3 {
-                lo[x] = lo[x].min(at[x] - r * own);
-                hi[x] = hi[x].max(at[x] + r * own);
-            }
-            if k > 0 {
-                let by: [f32; 12] = core::array::from_fn(|x| m[x] - main[x]);
-                let much = stretch(&by);
-                other = other.max(much);
-                let d = len(apply(&by, mid)) + r * much;
-                if d > away[0] {
-                    away = [d, away[0]];
-                } else if d > away[1] {
-                    away[1] = d;
-                }
+        let joints = its.iter().filter(|p| p.to.is_none());
+        let sum = joints.clone().map(|p| p.all as f32).sum::<f32>();
+        let mut main = [0.0f32; 12];
+        for p in joints.clone() {
+            let m = &all[usize::from(p.joint)].0;
+            for (a, b) in main.iter_mut().zip(m) {
+                *a += p.all as f32 / sum * b;
             }
         }
-        let mid = core::array::from_fn(|k| 0.5 * (lo[k] + hi[k]));
-        let (o, d) = (f64::from(other), f64::from(away[0] + away[1]));
+        let own = stretch(&main);
+        let out = |m: &[f32; 12], size: f32| size * (len(mid) + r) + len([m[3], m[7], m[11]]);
+        let mut far = out(&main, own);
+        // How far what `by` makes of a point there is from nothing.
+        let less = |a: &[f32; 12], b: &[f32; 12]| core::array::from_fn(|x| a[x] - b[x]);
+        // How much longer the sides may be, and how far a corner is moved.
+        let (mut more, mut away) = (0.0f64, [(0.0f32, 0.0f32); 16]);
+        for (k, p) in its.iter().enumerate() {
+            let (m, size) = &all[usize::from(p.joint)];
+            if let Some(to) = p.to {
+                let by: [f32; 12] = less(m, &all[usize::from(to)].0);
+                more += p.sum.sqrt() * f64::from(len(apply(&by, mid)) + r * stretch(&by));
+                continue;
+            }
+            far = far.max(out(m, *size));
+            let by: [f32; 12] = less(m, &main);
+            let much = stretch(&by);
+            more += p.sum.sqrt() * f64::from(much);
+            let d = len(apply(&by, mid)) + r * much;
+            let k = k.min(15);
+            away[k] = (away[k].0.max(d), away[k].1 + f32::from(p.most) / 255.0);
+        }
+        // The weights in a corner are one in all.
+        away.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        let (mut moves, mut left) = (0.0, 1.0f32);
+        for (d, most) in away {
+            moves += d * most.min(left);
+            left = (left - most).max(0.0);
+        }
         Placed {
             n: self.n,
             sides: self.sides,
             by: main,
-            more: o * self.aa.sqrt() + d * self.tt.sqrt(),
-            long: f64::from(grows) * self.aa.sqrt() + d * self.tt.sqrt(),
-            mid,
-            r: dist(hi, mid),
+            more,
+            long: f64::from(own) * self.aa.sqrt() + more,
+            mid: apply(&main, mid),
+            r: r * own + moves,
         }
         .loose(off(far + first))
     }
@@ -499,17 +594,20 @@ impl Placed {
         let v = &sc.view;
         let (e, all) = (apply(v, self.mid), stretch(v));
         let far = all * (len(self.mid) + self.r) + len([v[3], v[7], v[11]]);
-        let off = off(far);
-        let r = (self.r * all + off) * 1.001;
+        let wide = off(far);
+        let r = (self.r * all + wide) * 1.001;
         let (z0, z1) = (e[2] - r, e[2] + r);
         if z1 < sc.near || z0 > sc.far {
             return 0.0;
         }
-        if z0 < sc.near && off > 1e-4 * sc.near {
-            // What is cut at `near` may land on the other side of the eye.
+        // What is cut at `near` lands so far from there, and may land on the
+        // other side of the eye when the ends of a side are far apart.
+        let cut = off(z1 - z0);
+        if z0 < sc.near && cut > 0.25 * sc.near {
             return self.n * w as f64 * h as f64;
         }
-        let near = f64::from(z0.max(sc.near));
+        let off = wide + cut;
+        let near = f64::from(z0.max(sc.near - cut));
         let far = f64::from(z1.min(sc.far)).max(near);
         let (f, scale) = (f64::from(sc.focal), f64::from(scale));
         let away = row(v, 2);
@@ -570,6 +668,12 @@ impl Placed {
         };
         let ((wide, x), (high, y)) = (across(0), across(1));
         self.boxes((x, y), (wide, high))
+    }
+
+    /// The ball they all are in.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn ball(&self) -> Ball {
+        (self.mid, self.r)
     }
 
     /// How many of `lights` may reach it.

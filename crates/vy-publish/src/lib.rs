@@ -1003,6 +1003,8 @@ mod tests {
             .collect();
         assert!(!differ.is_empty() && differ.iter().all(|i| inside.contains(i)));
         let key = SigningKey::from_seed(&SEED);
+        // Its files are not what is tried here, nor which of them come later.
+        d.later = None;
         let package = build(&d, module, Vec::new(), &key).unwrap();
         assert_eq!(
             package.manifest.capabilities.net.as_ref().unwrap().origins,

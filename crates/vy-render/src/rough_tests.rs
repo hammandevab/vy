@@ -5,15 +5,24 @@
 use vy_abi::m3;
 use vy_dl::{Bend, Far, Glass, Light, Many, Mesh, Mirror, Op, Scene, Shade, Water, Wind};
 
+use crate::counted::Counted;
 use crate::model::Skin;
 use crate::raster::OP_UNITS;
-use crate::rough::Stand;
-use crate::scene3d::{charge, charge_at_most, layer, Counting};
+use crate::rough::{Rough, Stand};
+use crate::scene3d::{charge, layer, Counting, Drawn, BOTH};
 use crate::stage::{look, models, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage};
 
+/// What the triangles in part `k` of `d`'s model cost.
+fn counted(counting: &Counting, d: &Drawn, rough: &Rough, k: u32) -> u64 {
+    match rough.halves(k) {
+        Some((a, b)) => counted(counting, d, rough, a) + counted(counting, d, rough, b),
+        None => counting.boxes(d, Some(rough.few(k)), BOTH, &mut Default::default()),
+    }
+}
+
 /// Numbers that are the same each time.
-struct Dice(u64);
+pub(crate) struct Dice(pub(crate) u64);
 
 impl Dice {
     fn next(&mut self) -> u64 {
@@ -23,7 +32,7 @@ impl Dice {
         self.0
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
 
@@ -147,7 +156,7 @@ impl Dice {
 const JOINTS: [usize; 8] = [0, 0, 0, 0, 1, 2, 7, 20];
 
 /// Models 1 to 8, the last four with a skin, and two pictures.
-fn cache(dice: &mut Dice) -> ImageCache {
+pub(crate) fn cache(dice: &mut Dice) -> ImageCache {
     let mut all = Vec::new();
     for joints in JOINTS {
         let side = 1 + dice.below(14);
@@ -178,7 +187,7 @@ fn scene(dice: &mut Dice, w: f32, h: f32) -> Scene {
 }
 
 /// A list of all that is counted, some of it left out.
-fn list(dice: &mut Dice, w: f32, h: f32) -> Vec<Op> {
+pub(crate) fn list(dice: &mut Dice, w: f32, h: f32) -> Vec<Op> {
     let flags = [
         0,
         m3::CASTS,
@@ -338,7 +347,7 @@ fn list(dice: &mut Dice, w: f32, h: f32) -> Vec<Op> {
     ops
 }
 
-const SIZES: [(u32, u32, f32); 3] = [(320, 200, 1.0), (96, 160, 2.0), (640, 48, 1.5)];
+pub(crate) const SIZES: [(u32, u32, f32); 3] = [(320, 200, 1.0), (96, 160, 2.0), (640, 48, 1.5)];
 
 /// SPEC-9.3.3: a part of a mesh never costs more than is said without a
 /// look at its triangles, and what its parts cost is what the mesh costs.
@@ -359,7 +368,7 @@ fn spec_9_3_3_no_part_costs_more_than_its_most() {
                 let mut left = vec![0u32];
                 let mut whole = 0;
                 while let Some(k) = left.pop() {
-                    let its = counting.triangles(d, rough.triangles(k));
+                    let its = counted(&counting, d, rough, k);
                     let at_most = counting.at_most(d, rough, k, &stand).unwrap();
                     assert!(
                         its as f64 <= at_most,
@@ -416,23 +425,22 @@ fn spec_9_3_3_what_is_said_to_fit_does() {
             for (more, spare) in [(0, 0), (1, 0), (all.units, 0), (all.units, all.units / 2)] {
                 let budget = all.units + more - u64::from(more == 0);
                 let exact = charge(&lay, w, h, scale, budget);
-                let said = charge_at_most(&lay, &images.models, w, h, scale, budget, spare);
-                match said {
-                    Some(said) => {
-                        assert_eq!((exact.cut, said.cut), (None, None));
-                        assert_eq!(said.meshes, exact.meshes);
-                        assert!(said.units >= exact.units, "{said:?} of {exact:?}");
-                        assert!(said.units <= budget - spare);
-                        fits += 1;
-                    }
-                    // Counted out to the last triangle it is told, but for
-                    // a MANY's 64 units an instance: so few triangles are
-                    // never given up.
-                    None => {
-                        let many = 64 * lay.meshes.len() as u64;
-                        assert!(exact.units + many + spare >= budget || exact.cut.is_some());
-                        not += 1;
-                    }
+                let of = (1, &images.models);
+                let (said, about) =
+                    Counted::default().charge(&lay, of, (w, h, scale), (budget, spare));
+                if about {
+                    assert_eq!((exact.cut, said.cut), (None, None));
+                    assert_eq!(said.meshes, exact.meshes);
+                    assert!(said.units >= exact.units, "{said:?} of {exact:?}");
+                    assert!(said.units <= budget - spare);
+                    fits += 1;
+                } else {
+                    // Counted to the last fiftieth before it is given up, but
+                    // for a MANY's 64 units an instance.
+                    let many = 64 * lay.meshes.len() as u64 + budget / 50;
+                    assert!(exact.units + many + spare >= budget || exact.cut.is_some());
+                    assert_eq!(said, exact);
+                    not += 1;
                 }
             }
         }
@@ -554,7 +562,7 @@ fn dearest(ops: &[Op], images: &ImageCache, w: usize, h: usize) -> f64 {
         let stand = Stand::new(&d.mesh.matrix, d.joints);
         let mut left = vec![0u32];
         while let Some(k) = left.pop() {
-            let its = counting.triangles(d, rough.triangles(k)) as f64;
+            let its = counted(&counting, d, rough, k) as f64;
             let most = counting.at_most(d, rough, k, &stand);
             let most = most.unwrap_or(f64::INFINITY);
             if its > 0.0 {

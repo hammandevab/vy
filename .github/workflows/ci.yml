@@ -1,6 +1,6 @@
 # Grindar enligt SPEC-12.2.1: fmt, clippy, test, spec-spårning, modulbygge + ABI-kontroll,
 # och från M1 headless-rendering samt pixeldiff mot guldbilder (SPEC-12.2.2).
-# `gates` på Ubuntu är grinden för allt; `platform` bygger, testar och kör konformans
+# `gates` och `konformans` på Ubuntu är grinden för allt, sida vid sida; `platform` bygger, testar och kör konformans
 # på macOS och Windows så att guldbilderna (sedan M3 även skalets) bevisas
 # plattformsoberoende (SPEC-2.1.5, M1-grinden) och klienten bygger där den ska köras
 # (Windows först, M3). `bench` körs informativt (SPEC-12.2.3 blir grind med tal från
@@ -68,16 +68,9 @@ jobs:
         run: python3 tools/spec_trace.py
       - name: ABI check
         run: for m in target/wasm/*.wasm; do cargo run -q -p vy-cli -- check-abi "$m"; done
-      # Each module's own fmt, native tests and wasm32 clippy (beslut 33).
-      - name: Module tests and lint
-        run: tools/test_modules.sh
       # SPEC-11.3.1: headless render without a window.
       - name: Headless render
         run: cargo run -p vy-cli -- render target/wasm/hello.wasm --out /tmp/hello.png --size 800x600
-      # SPEC-12.2.2: pixel diff at most 0.1 % against conformance/golden/,
-      # the shell cases included (a tab process per case, SPEC-9.1.1).
-      - name: Conformance
-        run: cargo run -p vy-cli -- conformance
       # The web view's prototype (tools/webb-prov, docs/webb/W0.md), on the
       # pages and the vy-cli the steps above built, and the packages vy-proto's
       # test wrote to target/webb-packages with what the client's Fetcher said
@@ -141,17 +134,36 @@ jobs:
           node tools/webb-prov/test/granskning.mjs
           node tools/webb-prov/test/browser.mjs --runs 3
           node tools/webb-prov/test/konto.mjs
+
+  # The pages themselves, beside `gates` and not after it: each page's own tests and its
+  # pictures took an hour of the two and a half a change had to wait.
+  konformans:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@f08ac54821369508305fcb9e0121ec6e30ae9ada # 1.97.0
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # What the shell's cases load, as in `gates`.
+      - name: Install Mesa and Xvfb
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0 libxkbcommon0 libxkbcommon-x11-0 xvfb
+      - name: Build modules
+        run: tools/build_modules.sh
+      # SPEC-12.2.2: pixel diff at most 0.1 % against conformance/golden/,
+      # the shell cases included (a tab process per case, SPEC-9.1.1).
+      - name: Conformance
+        run: cargo run -p vy-cli -- conformance
       # SPEC-9.6.1, SPEC-11.3.2: the windowed client builds, and its headless
       # screenshot is the same pipeline the window presents.
       - name: Build the client
         run: cargo build --release -p vy-shell
       - name: Shell screenshot
         run: target/release/vy-shell --screenshot /tmp/shell.png --size 1024x720 --manifest conformance/manifests/shop.json target/wasm/shop.wasm
-      # SPEC §13, informational until SPEC-12.2.3 has reference numbers;
-      # a debug build here, so the numbers only show that it runs
-      # (`cargo run --release -p vy-cli -- bench` for the real ones).
-      - name: Bench (informational)
-        run: cargo run -p vy-cli -- bench --runs 3
+      # Each module's own fmt, native tests and wasm32 clippy (beslut 33).
+      - name: Module tests and lint
+        run: tools/test_modules.sh
 
   platform:
     strategy:

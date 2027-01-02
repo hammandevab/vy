@@ -120,6 +120,23 @@ body[data-asking="1"] #vy-status { font-weight: 700; }
   body[data-asking="1"] #vy-status { flex-basis: 100%; font-size: .95rem; }
 }
 #vy-id:empty { display: none; }
+/* The speed meter, with `?fart` in the address: over the page, and nothing is
+   taken from it. */
+#vy-fart {
+  position: absolute;
+  right: .5rem;
+  bottom: .5rem;
+  z-index: 3;
+  margin: 0;
+  padding: .4rem .6rem;
+  max-width: calc(100% - 1rem);
+  overflow: hidden;
+  color: #fff;
+  background: rgb(0 0 0 / .72);
+  font: 12px/1.45 ui-monospace, monospace;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
 #vy-id button {
   font: inherit;
   color: var(--accent);

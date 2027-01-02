@@ -42,7 +42,7 @@
 //! uploaded instead.
 
 use crate::fill::{self, Edge};
-use crate::gles::{self, Stopwatch};
+use crate::gles::{self, texture, Shelves, Stopwatch};
 use crate::image::{ImageCache, RgbaImage};
 use crate::picture::PicturePlace;
 use crate::raster::{self, Pixels};
@@ -51,6 +51,7 @@ use cosmic_text::{CacheKey, SwashContent, SwashImage};
 use std::collections::HashMap;
 use tiny_skia::{Color, FillRule, Mask, Paint, PathBuilder, Pixmap, Stroke, Transform};
 use vy_dl::{Op, PathCmd};
+use vy_glsl::{BLIT_FRAGMENT, BLIT_VERTEX};
 
 /// Why the GL path did not draw.
 #[derive(Debug, PartialEq)]
@@ -80,6 +81,13 @@ impl std::fmt::Display for GlError {
 }
 
 impl std::error::Error for GlError {}
+
+/// What GL says when it cannot make a thing.
+impl From<String> for GlError {
+    fn from(e: String) -> Self {
+        Self::Setup(e)
+    }
+}
 
 /// What the last page drawn on the GPU took: the evidence where timings
 /// on a software GL say nothing about a GPU.
@@ -175,261 +183,6 @@ const FILL_EDGES_PER_PIXEL: u64 = 32;
 /// pipeline is built ([`GlRaster::check_fills`]); the strips of the
 /// check are as long as the largest canvas the fill takes.
 const CHECK_SIDE: u32 = 64;
-
-const VERTEX: &str = r#"
-layout(location = 0) in ivec4 a_quad;
-layout(location = 1) in vec4 a_shape;
-layout(location = 2) in vec2 a_extra;
-layout(location = 3) in vec4 a_color;
-layout(location = 4) in uvec2 a_misc;
-uniform vec2 u_size;
-flat out vec4 v_shape;
-flat out vec2 v_extra;
-flat out vec4 v_color;
-flat out ivec2 v_misc;
-void main() {
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-    vec2 q = mix(vec2(a_quad.xy), vec2(a_quad.zw), corner);
-    gl_Position = vec4(q.x / u_size.x * 2.0 - 1.0, 1.0 - q.y / u_size.y * 2.0, 0.0, 1.0);
-    v_shape = a_shape;
-    v_extra = a_extra;
-    v_color = a_color;
-    v_misc = ivec2(a_misc);
-}
-"#;
-
-const FRAGMENT: &str = r#"
-uniform sampler2D u_atlas;
-uniform sampler2D u_paths;
-uniform highp sampler2D u_clips;
-uniform sampler2D u_image;
-uniform highp isampler2D u_edges;
-uniform float u_height;
-flat in vec4 v_shape;
-flat in vec2 v_extra;
-flat in vec4 v_color;
-flat in ivec2 v_misc;
-out vec4 o_color;
-
-float rrect(vec2 p, vec4 r, float rad) {
-    vec2 c = (r.xy + r.zw) * 0.5;
-    vec2 h = (r.zw - r.xy) * 0.5;
-    vec2 q = abs(p - c) - h + rad;
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
-    return clamp(0.5 - d, 0.0, 1.0);
-}
-
-float area(vec2 p, vec4 r) {
-    vec2 a = clamp(min(p + 0.5, r.zw) - max(p - 0.5, r.xy), 0.0, 1.0);
-    return a.x * a.y;
-}
-
-float clipped(vec2 p, int k) {
-    float cov = 1.0;
-    for (int i = 0; i < 40; i++) {
-        if (k <= 0) {
-            break;
-        }
-        ivec2 at = ivec2((k % 1024) * 2, k / 1024);
-        vec4 r = texelFetch(u_clips, at, 0);
-        vec4 e = texelFetch(u_clips, at + ivec2(1, 0), 0);
-        if (e.z < 0.5) {
-            cov *= (p.x >= r.x && p.x < r.z && p.y >= r.y && p.y < r.w) ? 1.0 : 0.0;
-        } else if (e.z < 1.5) {
-            cov *= rrect(p, r, e.x);
-        } else {
-            cov = 0.0;
-        }
-        k = int(e.y);
-    }
-    return cov;
-}
-
-// The coverage, 0 to 255, of pixel `px` by the polygon whose `count`
-// edges start at `first` in the edge table: `fill::coverage` in
-// `fill.rs`, statement for statement. An edge is (x at its first
-// sub-row in 16.16, its step a sub-row, first sub-row, last sub-row).
-// MAX_EDGES and EDGES_PER_ROW are defined ahead of this source from the
-// constants the table is built with.
-int fill(ivec2 px, int first, int count) {
-    ivec4 e[MAX_EDGES];
-    for (int i = 0; i < MAX_EDGES; i++) {
-        if (i >= count) {
-            break;
-        }
-        int at = first + i;
-        e[i] = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
-    }
-    int alpha = 0;
-    for (int k = 0; k < 4; k++) {
-        int sy = px.y * 4 + k;
-        int start = 2147483647;
-        int stop = -2147483647;
-        for (int i = 0; i < MAX_EDGES; i++) {
-            if (i >= count) {
-                break;
-            }
-            if (e[i].z <= sy && sy <= e[i].w) {
-                int x = (e[i].x + e[i].y * (sy - e[i].z) + 32768) >> 16;
-                start = min(start, x);
-                stop = max(stop, x);
-            }
-        }
-        if (stop <= start) {
-            continue;
-        }
-        int whole = 64 - (((sy & 3) + 1) >> 2);
-        int fb = start & 3;
-        int fe = stop & 3;
-        int first_px = start >> 2;
-        int last_px = stop >> 2;
-        if (first_px == last_px) {
-            if (px.x == first_px) {
-                alpha += (fe - fb) * 16;
-            }
-        } else if (px.x == first_px) {
-            alpha += fb == 0 ? whole : (4 - fb) * 16;
-        } else if (px.x > first_px && px.x < last_px) {
-            alpha += whole;
-        } else if (px.x == last_px) {
-            alpha += fe * 16;
-        }
-    }
-    return clamp(alpha, 0, 255);
-}
-
-void main() {
-    vec2 p = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
-    ivec2 px = ivec2(floor(p));
-    vec4 c = v_color;
-    // The reference's premultiplied uniform colour: (c × a × 255 + 0.5),
-    // truncated.
-    vec4 pm = vec4(floor(c.rgb * c.a * 255.0 + 0.5) / 255.0, c.a);
-    int kind = v_misc.x;
-    vec4 o;
-    if (kind == 0) {
-        o = pm * area(p, v_shape);
-    } else if (kind == 1) {
-        o = pm * rrect(p, v_shape, v_extra.x);
-    } else if (kind == 2) {
-        // The reference's tint, in its integers: alpha = (g × a + 127) / 255,
-        // each channel (c × alpha + 127) / 255.
-        int g = int(texelFetch(u_atlas, ivec2(v_shape.xy) + px - ivec2(v_extra.xy), 0).r * 255.0 + 0.5);
-        ivec4 c8 = ivec4(c * 255.0 + 0.5);
-        int a = (g * c8.a + 127) / 255;
-        ivec3 ch = (c8.rgb * a + 127) / 255;
-        o = vec4(vec3(ch), float(a)) / 255.0;
-    } else if (kind == 3) {
-        ivec2 sz = textureSize(u_image, 0);
-        int sx = clamp(int(floor((p.x - v_shape.x) / v_shape.z)), 0, sz.x - 1);
-        int sy = clamp(int(floor((p.y - v_shape.y) / v_shape.w)), 0, sz.y - 1);
-        ivec4 t = ivec4(texelFetch(u_image, ivec2(sx, sy), 0) * 255.0 + 0.5);
-        o = vec4(vec3((t.rgb * t.a + 127) / 255), float(t.a)) / 255.0;
-    } else if (kind == 4) {
-        float g = texelFetch(u_paths, ivec2(v_shape.xy) + px - ivec2(v_extra.xy), 0).r;
-        o = pm * g;
-    } else if (kind == 6) {
-        // SPEC-D.3.2 in the integers the CPU has: the column is a quotient
-        // that goes up by `step` a pixel from the quad's first, the row
-        // likewise; from the other end when mirrored. Unsigned, as the
-        // numerator passes 2^31.
-        int at = int(v_shape.x);
-        ivec4 across = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
-        at += 1;
-        ivec4 down = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
-        at += 1;
-        ivec4 from = texelFetch(u_edges, ivec2(at % EDGES_PER_ROW, at / EDGES_PER_ROW), 0);
-        int flags = int(v_extra.x);
-        int sx = across.x + int((uint(across.y) + uint(px.x - from.x) * uint(across.w)) / uint(across.z));
-        int sy = down.x + int((uint(down.y) + uint(px.y - from.y) * uint(down.w)) / uint(down.z));
-        if ((flags & 1) != 0) {
-            sx = (across.w >> 4) - 1 - sx;
-        }
-        if ((flags & 2) != 0) {
-            sy = (down.w >> 4) - 1 - sy;
-        }
-        ivec4 t = ivec4(texelFetch(u_image, from.zw + ivec2(sx, sy), 0) * 255.0 + 0.5);
-        o = vec4(vec3((t.rgb * t.a + 127) / 255), float(t.a)) / 255.0;
-    } else if (kind == 7) {
-        // SPEC-L.35.4 in the CPU's integers.
-        ivec4 t = ivec4(texelFetch(u_image, px - ivec2(v_shape.xy), 0) * 255.0 + 0.5);
-        ivec4 c8 = ivec4(c * 255.0 + 0.5);
-        ivec3 k = (c8.rgb * c8.a + 127) / 255;
-        o = vec4(vec3((t.rgb * k + 127) / 255), float((t.a * c8.a + 127) / 255)) / 255.0;
-    } else {
-        o = pm * (float(fill(px, int(v_shape.x), int(v_shape.y))) / 255.0);
-    }
-    o_color = o * clipped(p, v_misc.y);
-}
-"#;
-
-const BLIT_VERTEX: &str = r#"
-uniform vec4 u_rect;
-uniform vec2 u_size;
-void main() {
-    vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-    vec2 q = mix(u_rect.xy, u_rect.zw, corner);
-    gl_Position = vec4(q.x / u_size.x * 2.0 - 1.0, 1.0 - q.y / u_size.y * 2.0, 0.0, 1.0);
-}
-"#;
-
-const BLIT_FRAGMENT: &str = r#"
-uniform sampler2D u_tex;
-uniform vec2 u_origin;
-uniform float u_height;
-uniform int u_flip;
-out vec4 o_color;
-void main() {
-    vec2 p = vec2(gl_FragCoord.x, u_height - gl_FragCoord.y);
-    ivec2 t = ivec2(floor(p - u_origin));
-    if (u_flip == 1) {
-        t.y = textureSize(u_tex, 0).y - 1 - t.y;
-    }
-    o_color = texelFetch(u_tex, t, 0);
-}
-"#;
-
-/// A shelf packer over a `w` × `h` texture.
-#[derive(Default)]
-struct Shelves {
-    w: i32,
-    h: i32,
-    /// (y, height, next x) of each shelf.
-    shelves: Vec<(i32, i32, i32)>,
-    bottom: i32,
-}
-
-impl Shelves {
-    fn new(w: i32, h: i32) -> Self {
-        Self {
-            w,
-            h,
-            ..Self::default()
-        }
-    }
-
-    /// Room for a `w` × `h` box, with a texel of margin.
-    fn place(&mut self, w: i32, h: i32) -> Option<(i32, i32)> {
-        let (bw, bh) = (w + 1, h + 1);
-        if bw > self.w {
-            return None;
-        }
-        for s in &mut self.shelves {
-            if bh <= s.1 && s.2 + bw <= self.w {
-                let at = (s.2, s.0);
-                s.2 += bw;
-                return Some(at);
-            }
-        }
-        if self.bottom + bh > self.h {
-            return None;
-        }
-        self.shelves.push((self.bottom, bh, bw));
-        let at = (0, self.bottom);
-        self.bottom += bh;
-        Some(at)
-    }
-}
 
 /// The glyph atlas: an R8 texture, its CPU copy, where each bitmap is.
 struct Atlas {
@@ -689,67 +442,6 @@ fn quad(p: &Pixels) -> [i16; 4] {
     [p.x0 as i16, p.y0 as i16, p.x1 as i16, p.y1 as i16]
 }
 
-/// Compile and link a program from the shared sources, with the version
-/// line the context speaks.
-///
-/// # Safety
-/// `gl` must be current on this thread.
-unsafe fn program(
-    gl: &dyn gles::Gl,
-    header: &str,
-    vertex: &str,
-    fragment: &str,
-) -> Result<gles::Program, GlError> {
-    let p = gl.create_program().map_err(GlError::Setup)?;
-    let mut shaders = Vec::new();
-    for (kind, src) in [
-        (gles::VERTEX_SHADER, vertex),
-        (gles::FRAGMENT_SHADER, fragment),
-    ] {
-        let sh = gl.create_shader(kind).map_err(GlError::Setup)?;
-        gl.shader_source(sh, &format!("{header}{src}"));
-        gl.compile_shader(sh);
-        if !gl.get_shader_compile_status(sh) {
-            return Err(GlError::Setup(format!(
-                "shader: {}",
-                gl.get_shader_info_log(sh)
-            )));
-        }
-        gl.attach_shader(p, sh);
-        shaders.push(sh);
-    }
-    gl.link_program(p);
-    for sh in shaders {
-        gl.detach_shader(p, sh);
-        gl.delete_shader(sh);
-    }
-    if !gl.get_program_link_status(p) {
-        return Err(GlError::Setup(format!(
-            "link: {}",
-            gl.get_program_info_log(p)
-        )));
-    }
-    Ok(p)
-}
-
-/// A texture with nearest filtering and edge clamping.
-///
-/// # Safety
-/// `gl` must be current on this thread.
-unsafe fn texture(gl: &dyn gles::Gl) -> Result<gles::Texture, GlError> {
-    let t = gl.create_texture().map_err(GlError::Setup)?;
-    gl.bind_texture(gles::TEXTURE_2D, Some(t));
-    for (k, v) in [
-        (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
-        (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
-        (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
-        (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
-    ] {
-        gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
-    }
-    Ok(t)
-}
-
 /// Four integers as a row of the integer table (the edge table, whose
 /// rows the fill reads as edges): what a sprite's instance names.
 fn ints(a: i64, b: i64, c: i64, d: i64) -> Edge {
@@ -815,10 +507,11 @@ impl GlRaster {
             fill::MAX_EDGES,
             EDGES_PER_ROW
         );
-        let program = program(gl, &with_table, VERTEX, FRAGMENT)?;
-        let blit = program_blit(gl, header)?;
-        let vao = gl.create_vertex_array().map_err(GlError::Setup)?;
-        let vbo = gl.create_buffer().map_err(GlError::Setup)?;
+        let (vertex, fragment) = (vy_glsl::FLAT_VERTEX, vy_glsl::FLAT_FRAGMENT);
+        let program = gles::program(gl, &with_table, vertex, fragment, &[])?;
+        let blit = gles::program(gl, header, BLIT_VERTEX, BLIT_FRAGMENT, &[])?;
+        let vao = gl.create_vertex_array()?;
+        let vbo = gl.create_buffer()?;
         let atlas_tex = texture(gl)?;
         let shadow = vec![0u8; (ATLAS_SIDE * ATLAS_SIDE) as usize];
         gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
@@ -2426,7 +2119,7 @@ impl GlRaster {
             gles::UNSIGNED_BYTE,
             gles::PixelUnpackData::Slice(None),
         );
-        let fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
+        let fbo = gl.create_framebuffer()?;
         gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_texture_2d(
             gles::FRAMEBUFFER,
@@ -2912,12 +2605,4 @@ impl PathAtlas {
         self.used = self.used.max(y + h + 1);
         Ok(Some((x, y)))
     }
-}
-
-/// The blit program, for the page and the window's frame.
-///
-/// # Safety
-/// `gl` must be current on this thread.
-unsafe fn program_blit(gl: &dyn gles::Gl, header: &str) -> Result<gles::Program, GlError> {
-    program(gl, header, BLIT_VERTEX, BLIT_FRAGMENT)
 }

@@ -63,6 +63,11 @@ pub fn green(rest: f32) -> f32 {
 /// plainer: the rest is the meadow's. A thick wood does not need a crowd in it
 /// to cost too much.
 const STANDS: f32 = 0.60;
+/// What trees and stones cost before they grow a little plainer though there is
+/// fuel for more, and how much plainer at the most: a page is not to take all a
+/// client gives it only because it may.
+const WOOD: f32 = 1_100_000.0;
+const A_LITTLE: f32 = 0.7;
 
 /// Keeps count from frame to frame.
 #[derive(Clone, Copy, Debug)]
@@ -90,18 +95,25 @@ impl Thrift {
     /// `rest`.
     pub fn begins(&mut self, dt: f32, rest: f32) {
         // What stood in the frame before says whether it is too much here.
-        let stood = (self.green - self.left) / (STANDS * self.green);
+        let spent = self.spent();
+        let stood = spent / (STANDS * self.green);
         self.green = green(rest);
         self.left = self.green;
         let crowd = (PLENTY - self.left) / (PLENTY - SCANT);
         let wood = self.ease + 0.5 * (stood - 1.0);
-        let goal = crowd.max(wood).clamp(0.0, 1.0);
+        let thick = (self.ease + 0.5 * (spent / WOOD - 1.0)).min(A_LITTLE);
+        let goal = crowd.max(wood).max(thick).clamp(0.0, 1.0);
         // Half a second to grow plainer, and longer to grow fine again. The
         // first frame of all has nothing to go over from.
         let most = if goal > self.ease { 2.0 } else { 0.7 } * dt;
         let most = if self.begun { most } else { 1.0 };
         self.ease += (goal - self.ease).clamp(-most, most);
         self.begun = true;
+    }
+
+    /// What has been spent on it this frame, or in the last one.
+    pub fn spent(&self) -> f32 {
+        self.green - self.left
     }
 
     /// How much less there is for what is green than it would have: 0 is as
