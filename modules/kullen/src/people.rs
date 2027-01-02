@@ -208,7 +208,7 @@ impl People {
             .iter()
             .take(SEATS)
             .filter(|o| o.seen)
-            .map(|o| o.figure.point("lykta0_0", [0.0, -0.147, 0.0]))
+            .map(|o| o.figure.point("lykta0_0", crate::LANTERN))
     }
 
     /// Whether the hero's blade cuts through the air just now.
