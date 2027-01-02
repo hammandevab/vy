@@ -1,14 +1,20 @@
 //! What a model costs at the most (SPEC-9.3.3), without a look at its
 //! triangles. The window's path asks each frame whether a layer fits in the
-//! budget, and [`crate::scene3d::charge`] goes through every triangle to
+//! budget, and `vy_render::scene3d::charge` goes through every triangle to
 //! say how much of it is used: in a web page with a city of 430 000
 //! triangles that took two thirds of a frame. Here each model is measured
 //! once, when it is first drawn, and a mesh of it is then never counted for
 //! less than it is charged. Only where that does not fit are the largest
 //! meshes counted triangle by triangle.
 
-use crate::model::Model;
-use crate::scene3d::Few;
+use crate::Model;
+
+/// A few triangles of a model: its corners that they have, and which of
+/// those are each one's.
+pub struct Few<'a> {
+    pub corners: &'a [u16],
+    pub triangles: &'a [[u8; 3]],
+}
 
 /// A ball: its middle and how far out it goes.
 type Ball = ([f32; 3], f32);
@@ -16,7 +22,7 @@ type Ball = ([f32; 3], f32);
 /// A model's measures: of all of it, of its two halves, of theirs, and so
 /// on, those of its triangles that are near each other together.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Rough {
+pub struct Rough {
     vertices: u64,
     /// All of it first.
     parts: Vec<Part>,
@@ -70,7 +76,7 @@ struct Pull {
 }
 
 /// How a mesh stands in the world.
-pub(crate) struct Stand {
+pub struct Stand {
     /// The matrix, and how much longer it makes a length at the most.
     m: ([f32; 12], f32),
     /// For a `BEND`, the same for each joint, the mesh's own after it.
@@ -83,7 +89,7 @@ pub(crate) struct Stand {
 }
 
 impl Stand {
-    pub(crate) fn new(m: &[f32; 12], joints: Option<&[[f32; 12]]>) -> Stand {
+    pub fn new(m: &[f32; 12], joints: Option<&[[f32; 12]]>) -> Stand {
         let far = |m: &[f32; 12]| len([m[3], m[7], m[11]]);
         let size = stretch(m);
         let joints = joints.unwrap_or(&[]);
@@ -152,7 +158,7 @@ fn stretch(m: &[f32; 12]) -> f32 {
 const PART: usize = 48;
 
 impl Rough {
-    pub(crate) fn of(model: &Model) -> Rough {
+    pub fn of(model: &Model) -> Rough {
         let p = &model.positions;
         let mut all: Vec<([f32; 3], u32)> = (0..model.triangles() as u32)
             .map(|k| {
@@ -226,7 +232,7 @@ impl Rough {
 
     /// Part `k` where the mesh stands: 0 is all of it. `None` for a model
     /// without triangles.
-    pub(crate) fn placed(&self, k: u32, stand: &Stand) -> Option<Placed> {
+    pub fn placed(&self, k: u32, stand: &Stand) -> Option<Placed> {
         let part = self.parts.get(k as usize)?;
         if stand.joints.is_empty() {
             return Some(part.placed(&stand.m.0, stand.m.1));
@@ -237,14 +243,13 @@ impl Rough {
     }
 
     /// The halves of part `k`.
-    pub(crate) fn halves(&self, k: u32) -> Option<(u32, u32)> {
+    pub fn halves(&self, k: u32) -> Option<(u32, u32)> {
         self.parts[k as usize].halves
     }
 
     /// The parts the model falls into that have no more than `most` triangles
     /// each, and those that have no halves.
-    #[cfg(any(feature = "gpu", test))]
-    pub(crate) fn of_at_most(&self, most: u32) -> Vec<u32> {
+    pub fn of_at_most(&self, most: u32) -> Vec<u32> {
         let (mut left, mut out) = (vec![0], Vec::new());
         while let Some(k) = left.pop() {
             let part = &self.parts[k as usize];
@@ -257,14 +262,14 @@ impl Rough {
     }
 
     /// How many triangles there are in part `k`.
-    pub(crate) fn triangles(&self, k: u32) -> usize {
+    pub fn triangles(&self, k: u32) -> usize {
         let (from, to) = self.parts[k as usize].triangles;
         (to - from) as usize
     }
 
     /// The corners of part `k`, which has no halves, and its triangles by
     /// their places among them.
-    pub(crate) fn few(&self, k: u32) -> Few<'_> {
+    pub fn few(&self, k: u32) -> Few<'_> {
         let Part {
             corners: (a, b),
             triangles: (c, d),
@@ -276,7 +281,7 @@ impl Rough {
         }
     }
 
-    pub(crate) fn vertices(&self) -> u64 {
+    pub fn vertices(&self) -> u64 {
         self.vertices
     }
 }
@@ -508,7 +513,7 @@ impl Part {
 
 /// Some triangles in the world.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Placed {
+pub struct Placed {
     /// How many.
     n: f64,
     /// Their sides in the model ([`Part::sides`]), and the matrix that
@@ -548,7 +553,7 @@ impl Placed {
 
     /// With a `WIND` that moves what is `h` over `foot` by up to `h`
     /// times its strength.
-    pub(crate) fn blown(mut self, foot: f32, wind: &vy_dl::Wind) -> Placed {
+    pub fn blown(mut self, foot: f32, wind: &vy_dl::Wind) -> Placed {
         let much = (wind.x * wind.x + wind.z * wind.z).sqrt();
         let high = (self.mid[1] + self.r - foot).max(0.0);
         // How quickly `scene3d::sway` changes along the wind is 0.625 at
@@ -590,7 +595,7 @@ impl Placed {
     }
 
     /// Of its boxes in a `w` x `h` window at `scale` (SPEC-D.7.1).
-    pub(crate) fn window(&self, sc: &vy_dl::Scene, scale: f32, w: usize, h: usize) -> f64 {
+    pub fn window(&self, sc: &vy_dl::Scene, scale: f32, w: usize, h: usize) -> f64 {
         let v = &sc.view;
         let (e, all) = (apply(v, self.mid), stretch(v));
         let far = all * (len(self.mid) + self.r) + len([v[3], v[7], v[11]]);
@@ -643,7 +648,7 @@ impl Placed {
 
     /// Of its boxes in a shadow map of `side` texels a side, seen as
     /// `rows` see it (SPEC-D.7.5).
-    pub(crate) fn map(&self, rows: &[[f32; 4]; 3], side: usize) -> f64 {
+    pub fn map(&self, rows: &[[f32; 4]; 3], side: usize) -> f64 {
         let side = side as f64;
         let axis = |k: usize| {
             let [a, b, c, d] = rows[k];
@@ -671,13 +676,12 @@ impl Placed {
     }
 
     /// The ball they all are in.
-    #[cfg(feature = "gpu")]
-    pub(crate) fn ball(&self) -> Ball {
+    pub fn ball(&self) -> Ball {
         (self.mid, self.r)
     }
 
     /// How many of `lights` may reach it.
-    pub(crate) fn reached(&self, lights: &[vy_dl::Light]) -> u32 {
+    pub fn reached(&self, lights: &[vy_dl::Light]) -> u32 {
         // By the box round the ball, as a triangle's by its own box.
         let near = |li: &&vy_dl::Light| {
             let d2: f32 = (0..3)

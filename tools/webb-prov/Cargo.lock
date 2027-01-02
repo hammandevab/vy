@@ -882,6 +882,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vy-model"
+version = "0.9.0"
+dependencies = [
+ "vy-abi",
+ "vy-dl",
+]
+
+[[package]]
 name = "vy-pace"
 version = "0.9.0"
 
@@ -897,6 +905,7 @@ dependencies = [
  "vy-dl",
  "vy-gles",
  "vy-glsl",
+ "vy-model",
  "vy-pace",
  "vy-text",
 ]

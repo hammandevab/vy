@@ -19,6 +19,7 @@ use vy_dl::{
     Scene, Shade, Sheer, Sparks, Toon, Trail, Water, Wind,
 };
 
+use crate::model::rough::Few;
 use crate::raster::OP_UNITS;
 use crate::{ImageCache, Model, RgbaImage};
 
@@ -1082,7 +1083,7 @@ pub(crate) fn most_of_each(counting: &Counting, models: &crate::Models) -> (f64,
     for (k, d) in layer.meshes.iter().enumerate() {
         // What the client makes each frame has no measures.
         let rough = d.source.and_then(|_| models.rough(d.mesh.model));
-        let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
+        let stand = crate::model::rough::Stand::new(&d.mesh.matrix, d.joints);
         let all = rough.and_then(|r| counting.at_most(d, r, 0, &stand));
         used += match (rough, all) {
             (Some(r), Some(most)) => {
@@ -1135,14 +1136,6 @@ impl Eq for Largest {}
 
 /// In the window and its mirror, and in the shadow maps.
 pub(crate) const BOTH: [bool; 2] = [true; 2];
-
-/// A few triangles of a model: its corners that they have, and which of
-/// those are each one's.
-#[cfg_attr(not(any(feature = "gpu", test)), allow(dead_code))]
-pub(crate) struct Few<'a> {
-    pub(crate) corners: &'a [u16],
-    pub(crate) triangles: &'a [[u8; 3]],
-}
 
 /// How the meshes of a layer are counted in a window (SPEC-9.3.3).
 pub(crate) struct Counting<'a> {
@@ -1363,9 +1356,9 @@ impl<'a> Counting<'a> {
     pub(crate) fn at_most(
         &self,
         d: &Drawn,
-        rough: &crate::rough::Rough,
+        rough: &crate::model::rough::Rough,
         part: u32,
-        stand: &crate::rough::Stand,
+        stand: &crate::model::rough::Stand,
     ) -> Option<f64> {
         let [window, maps] = self.each_at_most(d, rough, part, stand);
         Some(window + maps).filter(|sum| sum.is_finite())
@@ -1376,9 +1369,9 @@ impl<'a> Counting<'a> {
     pub(crate) fn each_at_most(
         &self,
         d: &Drawn,
-        rough: &crate::rough::Rough,
+        rough: &crate::model::rough::Rough,
         part: u32,
-        stand: &crate::rough::Stand,
+        stand: &crate::model::rough::Stand,
     ) -> [f64; 2] {
         let Some(mut it) = rough.placed(part, stand) else {
             return [0.0; 2];

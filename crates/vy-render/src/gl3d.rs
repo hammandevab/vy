@@ -450,7 +450,7 @@ fn seen(
     let to_sun = scene3d::sun_direction(sc.sun_dir);
     let one = |d: &scene3d::Drawn| {
         let rough = d.source.and_then(|_| images.models.rough(d.mesh.model));
-        let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
+        let stand = crate::model::rough::Stand::new(&d.mesh.matrix, d.joints);
         let it = rough.and_then(|r| r.placed(0, &stand));
         let it = match layer.wind_for(d) {
             Some(wind) => it.map(|it| it.blown(d.mesh.matrix[7], &wind)),
