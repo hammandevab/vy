@@ -865,6 +865,56 @@ impl ImageCache {
         })
     }
 
+    /// The images whose size is known and that nobody has drawn, as they lie in
+    /// the package: for somebody else to decode, and [`ImageCache::give`].
+    pub fn undrawn(&self) -> impl Iterator<Item = (u16, &[u8])> {
+        (1..).zip(&self.slots).filter_map(|(id, s)| match s {
+            Slot::Raw(r) if r.pixels.is_some() => Some((id, &r.bytes[..])),
+            _ => None,
+        })
+    }
+
+    /// The smaller sizes of a decoded square image, one after the other.
+    pub fn smaller(&self, id: u16) -> Vec<u8> {
+        let all = self
+            .get(id)
+            .ok()
+            .filter(|i| i.width == i.height && i.width.is_power_of_two());
+        let all = all.and_then(|_| self.mips(id));
+        all.map_or(Vec::new(), |t| {
+            t.mips
+                .smaller
+                .iter()
+                .flat_map(|s| s.1.as_flattened())
+                .copied()
+                .collect()
+        })
+    }
+
+    /// What `id` and its [`ImageCache::smaller`] were made to elsewhere, as
+    /// [`ImageCache::ensure`] would have done at its first drawing: not when
+    /// that has been, and not when another image would have to go for it.
+    pub fn give(&mut self, id: u16, img: RgbaImage, smaller: &[u8]) {
+        let Some(i) = Self::index(id).filter(|&i| i < self.slots.len()) else {
+            return;
+        };
+        let size = (img.width, img.height);
+        let room = self.most.saturating_sub(self.decoded_bytes);
+        let as_said = matches!(&self.slots[i], Slot::Raw(r) if r.pixels == Some(size));
+        if !as_said || img.data.len() > room {
+            return;
+        }
+        self.decoded_bytes += img.data.len();
+        if let Slot::Raw(r) = std::mem::replace(&mut self.slots[i], Slot::Ready(img)) {
+            self.packed[i] = Some(r);
+        }
+        self.before[i] = true;
+        self.generation = next_generation();
+        if let Some(mips) = crate::scene3d::Mips::from_bytes(size.0, smaller) {
+            self.mips[i] = mips.into();
+        }
+    }
+
     /// Decode on first use and return the image (SPEC-6.5.1): `ensure` then `get`.
     pub fn decode(&mut self, id: u16) -> Result<&RgbaImage, ImageError> {
         self.ensure(id);

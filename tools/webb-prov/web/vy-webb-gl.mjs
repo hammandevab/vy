@@ -78,6 +78,50 @@ export function cardClock(gl) {
   };
 }
 
+/** So long a picture waits for the card at the most. */
+const CARD_MS = 1000;
+
+/**
+ * The pictures the card has been given and is not done with. A browser takes
+ * three or four of them at once and then stands still until they are drawn:
+ * the page's clock goes a little, a little and far, and what moves jumps. So
+ * the next picture is not begun before the card has come to the last one,
+ * nor much sooner after that than they come: some say of two that they are
+ * done when both are. What the user did is also seen sooner. A card in time
+ * is never waited for, and one that is not always has a picture to draw.
+ */
+export function cardQueue(gl, now = () => performance.now(), wait = (go) => setTimeout(go, 1)) {
+  const left = [];
+  // Of the last pictures, when each began and whether the card was behind.
+  const last = [];
+  const behind = () => {
+    while (left.length > 0 && gl.getSyncParameter(left[0], gl.SYNC_STATUS) !== gl.UNSIGNALED) gl.deleteSync(left.shift());
+    return left.length;
+  };
+  /** When the next may begin: three quarters of the time they take after the last, the longest not counted. */
+  const next = () => {
+    if (last.filter((p) => p.late).length < 2) return 0;
+    const took = last.slice(1).map((p, i) => p.at - last[i].at);
+    const all = took.reduce((a, b) => a + b, 0) - Math.max(...took);
+    return last.at(-1).at + (0.75 * all) / Math.max(1, took.length - 1);
+  };
+  return {
+    /** A picture begun at `at` is the card's now: whether to wait for it (ready) before the next. */
+    drew(at) {
+      last.push({ at, late: behind() > 0 });
+      if (last.length > 9) last.shift();
+      const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (s) left.push(s);
+      gl.flush();
+      return left.length > 1 || next() > now();
+    },
+    /** When it is time for the next. */
+    async ready() {
+      for (const end = now() + CARD_MS; (behind() > 1 || next() > now()) && now() < end;) await new Promise(wait);
+    },
+  };
+}
+
 /** The `webgl` imports of a core with no WebGL: none of them may be called. */
 export function noWebGl() {
   return webglImports({ gl: null }, () => {

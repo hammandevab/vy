@@ -23,7 +23,7 @@
 use std::collections::{BinaryHeap, HashMap};
 use std::hash::BuildHasher;
 
-use crate::rough::Stand;
+use crate::model::rough::Stand;
 use crate::scene3d::{
     count_each, eye_in_world, most_of_each, sum, Charge, Counting, Drawn, Largest, Layer, Scratch,
     BOTH,

@@ -1,0 +1,11 @@
+[package]
+name = "vy-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The 3D layer's models, and what a part of one costs at the most"
+
+[dependencies]
+vy-abi.workspace = true
+vy-dl.workspace = true
