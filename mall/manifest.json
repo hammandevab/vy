@@ -4,7 +4,7 @@
   "summary": "En ny Vy-sida, byggd med vy-sdk.",
   "lang": "sv",
   "memory_max": 32,
-  "published": "2027-01-01",
+  "published": "2027-01-02",
   "capabilities": {"ime": {}},
   "fallback": "# Min sida\n\nSidan kräver en Vy-klient."
 }

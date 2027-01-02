@@ -236,6 +236,8 @@ sekunder och minuter vägras alla: 1 000 `br_table` med 128 mål räknas till 12
 
 Testet håller nu varje sida under en tredjedel av gränsen per funktion och under en sjättedel
 av de två andra (en åttondel hade lämnat Arenas kvadratsumma 4 % från testets gräns).
+Sedan den 2 januari 2027 får summan vara en femtedel: Arena ritar tre banor med samma kod som
+platserna och är på 22 764 av 131 072, och ägarens stora spel går på 126 000.
 
 **Varje operator har en klass** (fynd 4). Testet `spec_9_3_9_every_operator_is_counted_or_not`
 tar alla 618 operatorer ur wasmparsers `for_each_operator!` och kräver att var och en står i

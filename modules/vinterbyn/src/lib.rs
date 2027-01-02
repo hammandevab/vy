@@ -21,7 +21,7 @@ use vy_sdk::figure::{Figure, Things};
 use vy_sdk::follow::{Eye, Follow, Held};
 use vy_sdk::hud::{self, Caps, Side};
 use vy_sdk::load::ALL;
-use vy_sdk::m3::{Grade, Light, Matter, Scene, Shade};
+use vy_sdk::m3::{Cut, Grade, Light, Matter, Relief, Scene, Shade};
 use vy_sdk::math::{cos, sin, sqrt};
 use vy_sdk::moves::{Moves, Stands};
 use vy_sdk::prelude::*;
@@ -273,6 +273,7 @@ impl Page {
             None => sight,
         };
         self.place.meshes(f, &sight)?;
+        vy_sdk::span!("picture");
         hero.sword.meshes_at(f, &grip(&hero.figure))?;
         f.look(&self.place.light().look())?;
         // The lantern at his hip: a little of its light falls on his cloak.
@@ -303,6 +304,13 @@ impl Page {
             vignette: 0.22,
             sharpen: 0.12,
         })?;
+        for (image, depth) in [
+            (HERO_IMAGE, 0.012),
+            (HERO_CLOTH, 0.012),
+            (SWORD_IMAGE, 0.004),
+        ] {
+            f.relief(&Relief { image, depth })?;
+        }
         let made = |image, map| Matter {
             image,
             map,
@@ -313,9 +321,15 @@ impl Page {
             made(HERO_CLOTH, HERO_WEAVE),
             made(SWORD_IMAGE, SWORD_MATTER),
         ];
-        self.place.matters(f, self.now, &own)?;
+        // His hair and beard are cards with strands.
+        let hair = Cut {
+            image: HERO_IMAGE,
+            edge: 0.22,
+        };
+        self.place.matters_cut(f, self.now, &own, &[hair])?;
         // He first: a list has room for so much, and the last of the grass is
         // what can be left out.
+        vy_sdk::span!("figures");
         hero.figure.bends(f, [1.0; 3])?;
         match self.place.many(f, &sight, self.eye.at) {
             Err(VyError::DlFull) => {}
@@ -441,10 +455,15 @@ impl App for Page {
         }
         let dt = dt_ms.clamp(0, 100) as f32 / 1000.0;
         self.now += dt;
+        vy_sdk::span!("rules");
         self.steps(dt)?;
+        vy_sdk::span!("the eye");
         self.looks(dt);
+        vy_sdk::span!("what is heard");
         self.sounds()?;
+        vy_sdk::span!("picture");
         self.picture(f)?;
+        vy_sdk::span!("on the screen");
         let (w, h) = (self.window.width, self.window.height);
         f.sem.node(Role::Image, Rect::new(0.0, 0.0, w, h), ALT)?;
         if self.now < TELLS {

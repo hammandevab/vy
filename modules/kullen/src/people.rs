@@ -43,6 +43,13 @@ const GUARDS_IMAGES: [ResourceId; 2] = [GUARD_IMAGE, GUARD_CLOTH];
 /// A hero's.
 const HEROES_IMAGES: [ResourceId; 2] = [HERO_IMAGE, HERO_CLOTH];
 
+/// Where the light of the embers in a guard's crown is set, on the guard as
+/// its skin was bound: over its brow and a step ahead, as [`crate::LANTERN`]
+/// is, so that it falls on the dome, the face and the shoulders.
+const EMBERS: V3 = [0.0, 2.30, 0.34];
+/// How near the eye a guard is whose embers light what is round them.
+const GLOWS: f32 = 16.0;
+
 /// How long a round of reeling is.
 const REELS: f32 = 2.4;
 
@@ -208,7 +215,25 @@ impl People {
             .iter()
             .take(SEATS)
             .filter(|o| o.seen)
-            .map(|o| o.figure.point("lykta0_0", [0.0, -0.147, 0.0]))
+            .map(|o| o.figure.point("lykta0_0", crate::LANTERN))
+    }
+
+    /// Where the embers shine from, in the crowns of the guards nearest `eye`:
+    /// the nearest first, and only those that light something one can see.
+    pub(crate) fn embers(&self, eye: V3) -> impl Iterator<Item = V3> + '_ {
+        let mut near = [(GLOWS, None); 2];
+        for o in self.all.iter().skip(SEATS).filter(|o| o.seen) {
+            let it = (far(o.at, [eye[0], eye[2]]), Some(o));
+            if it.0 < near[0].0 {
+                near = [it, near[0]];
+            } else if it.0 < near[1].0 {
+                near[1] = it;
+            }
+        }
+        let at = place(EMBERS, 0.0);
+        near.into_iter()
+            .filter_map(move |(_, o)| o?.figure.worn("Head", &at))
+            .map(|m| [m[3], m[7], m[11]])
     }
 
     /// Whether the hero's blade cuts through the air just now.

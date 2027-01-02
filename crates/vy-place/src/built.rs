@@ -6,13 +6,13 @@
 use alloc::vec::Vec;
 
 use super::thrift::THING;
-use super::{number, unfold, word, Ball, Form, Opening, Pack};
+use super::{number, round, unfold, word, Block, Form, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::frame::Frame;
 use vy_sdk::m3::{self, Cut, Glass, Mesh, RawModel, Relief, Sheer, Wind};
 use vy_sdk::math::{cos, sin};
 use vy_sdk::prelude::ResourceId;
-use vy_sdk::sight::Sight;
+use vy_sdk::sight::{self, Sight};
 use vy_sdk::space::{add, cross, dot, place, scale, sub, unit, TAU, V3};
 
 /// How many files they are, after the place's own: the models, and pictures of
@@ -119,8 +119,8 @@ impl<'a> Shoots<'a> {
         })
     }
 
-    /// All of them as one model, and the ball round it.
-    fn grown(&self) -> (RawModel, Ball) {
+    /// All of them as one model.
+    fn grown(&self) -> RawModel {
         let many = self.each.len() / Self::EACH;
         let mut m = RawModel::with_room(4 * many, 2 * many);
         for b in self.each.chunks_exact(Self::EACH) {
@@ -159,8 +159,7 @@ impl<'a> Shoots<'a> {
                 m.triangle(k + 1, k + 2, k + 3);
             }
         }
-        let (mid, r) = super::boxed(self.low, self.wide);
-        (m, (mid, r + 0.7))
+        m
     }
 }
 
@@ -228,9 +227,16 @@ pub(super) fn among(parts: Option<&[u8]>, k: usize) -> bool {
 
 /// Whether a part that throws a shadow is so near the eye that the light about
 /// it is wrong without it, also when it is behind.
-pub(super) fn about(sight: &Sight, mid: V3, r: f32) -> bool {
-    near(sight, mid, r, 9.0)
+pub(super) fn about(sight: &Sight, (mid, half): &Block) -> bool {
+    let eye = sight.eye();
+    let off = |k: usize| ((mid[k] - eye[k]).abs() - half[k]).max(0.0);
+    let d = [off(0), off(1), off(2)];
+    dot(d, d) < ABOUT * ABOUT
 }
+
+const ABOUT: f32 = 9.0;
+/// How far the wind may take a shoot, metres.
+const SWAYS: f32 = 0.15;
 
 /// How far off the shoots on a thicket are drawn.
 const SHOOTS_TO: f32 = 45.0;
@@ -249,7 +255,7 @@ pub(super) struct Built {
     files: &'static [u16],
     open: Option<(Pack, usize)>,
     opening: Opening,
-    coats: Vec<(usize, Form, Ball)>,
+    coats: Vec<(usize, Form, Block)>,
     /// What is seen from where, and how many parts the ground has before these.
     pub seen: Seen,
     pub before: usize,
@@ -303,17 +309,19 @@ impl Built {
             if spent > 0 && spent + long > portion {
                 return Ok(false);
             }
-            let (form, ball) = if let Some(shoots) = shoots {
-                let (m, ball) = shoots.grown();
-                let form = (m3::upload(&m.to_bytes())?, super::fuel(m.triangles()));
-                (form, ball)
+            let (form, block) = if let Some(shoots) = shoots {
+                let m = shoots.grown();
+                let bytes = m.to_bytes();
+                let (mid, half) = sight::block(&bytes);
+                let form = (m3::upload(&bytes)?, super::fuel(m.triangles()));
+                (form, (mid, add(half, [SWAYS; 3])))
             } else {
                 match self.opening.goes_on(model)? {
                     Some(there) => there,
                     None => return Ok(false),
                 }
             };
-            self.coats.push((layer, form, ball));
+            self.coats.push((layer, form, block));
             spent += long;
             *at += 1;
         }
@@ -347,19 +355,22 @@ impl Built {
         day: f32,
     ) -> Result<f32, VyError> {
         let mut laid = 0.0;
-        let parts = self.seen.from(sight.eye());
-        for (k, (layer, (id, fuel), (mid, r))) in self.coats.iter().enumerate() {
+        let (parts, here) = (self.seen.from(sight.eye()), place([0.0; 3], 0.0));
+        for (k, (layer, (id, fuel), block)) in self.coats.iter().enumerate() {
             let Some(&(of, tint, gloss, casts)) = LAYERS.get(*layer) else {
                 continue;
             };
-            let shade = || sight.sees_shadow(*mid, *r) || about(sight, *mid, *r);
-            let seen = sight.sees(*mid, *r) || casts && shade();
-            // (Shoots a hand long are not missed where they are a few pixels.)
-            let far = of == Of::Built(SHOOTS) && !near(sight, *mid, *r, SHOOTS_TO);
-            if CLEAR.contains(layer) || !seen || far || !among(parts, self.before + k) {
+            if CLEAR.contains(layer) || !among(parts, self.before + k) {
                 continue;
             }
-            let mut mesh = Mesh::new(place([0.0; 3], 0.0));
+            let shade = || about(sight, block) || sight.sees_block_shadow(block);
+            let seen = sight.sees_block(block) || casts && shade();
+            // (Shoots a hand long are not missed where they are a few pixels.)
+            let (mid, r) = round(*block);
+            if !seen || of == Of::Built(SHOOTS) && !near(sight, mid, r, SHOOTS_TO) {
+                continue;
+            }
+            let mut mesh = Mesh::new(here);
             mesh.image = self.image(of, own);
             (mesh.gloss, mesh.tint, mesh.casts) = (gloss, [tint; 3], casts);
             if *layer == DAY {
@@ -425,8 +436,8 @@ impl Built {
     /// The bottom painted over the water: among the glass.
     pub fn glass(&self, f: &mut Frame, sight: &Sight, bed: ResourceId) -> Result<(), VyError> {
         let parts = self.seen.from(sight.eye());
-        for (k, (layer, (id, _), (mid, r))) in self.coats.iter().enumerate() {
-            let seen = sight.sees(*mid, *r) && among(parts, self.before + k);
+        for (k, (layer, (id, _), block)) in self.coats.iter().enumerate() {
+            let seen = sight.sees_block(block) && among(parts, self.before + k);
             if !CLEAR.contains(layer) || !seen {
                 continue;
             }
@@ -502,7 +513,7 @@ mod tests {
         b.extend_from_slice(&[0, 0, 0, 0, 0, 0, 127, 0, 0, 80, 1, 128, 128, 128]);
         b.extend_from_slice(&[255, 255, 0, 0, 255, 255, 0, 0, 0, 100, 6, 64, 64, 64]);
         let shoots = Shoots::read(&b).expect("shoots");
-        let (m, (mid, r)) = shoots.grown();
+        let m = shoots.grown();
         assert_eq!((m.vertices(), m.triangles()), (8, 4));
         let bytes = m.to_bytes();
         let at = |k: usize| [0, 1, 2].map(|i| number(&bytes, 8 + 36 * k + 4 * i));
@@ -514,10 +525,6 @@ mod tests {
         );
         // The other one lies flat.
         assert!((4..8).all(|k| at(k)[1].abs() < 1.0e-4));
-        for k in 0..8 {
-            let d = vy_sdk::space::sub(at(k), mid);
-            assert!(vy_sdk::space::dot(d, d) <= r * r);
-        }
         assert!(Shoots::read(&b[..b.len() - 1]).is_none());
         assert!(Shoots::read(&bytes).is_none());
     }
