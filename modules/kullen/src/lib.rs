@@ -559,7 +559,8 @@ impl Page {
         self.world.meshes(f, &sight)?;
         people.meshes(f, self.eye.at, &sight)?;
         f.look(&self.world.light().look())?;
-        for light in self.fx.lights(rules, people, self.now).into_iter().take(8) {
+        let lights = self.fx.lights(rules, people, self.eye.at, self.now);
+        for light in lights.into_iter().take(8) {
             f.light(&light)?;
         }
         f.shade(&Shade {
