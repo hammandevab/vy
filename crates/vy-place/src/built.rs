@@ -46,8 +46,9 @@ enum Of {
 /// The layers of `bygg.bin`: the picture, how light, how it shines, and
 /// whether it throws a shadow.
 const LAYERS: [(Of, f32, f32, bool); 15] = [
-    (Of::Built(THICKET), 1.15, 0.03, true),
-    (Of::Built(SHOOTS), 1.15, 0.04, false),
+    // (Needles and leaves do not shine: between them it is to be dark.)
+    (Of::Built(THICKET), 1.15, 0.0, true),
+    (Of::Built(SHOOTS), 1.15, 0.0, false),
     (Of::Built(BOARDS), 1.0, 0.06, true),
     (Of::Built(TIMBER), 1.0, 0.07, true),
     (Of::Built(ROOF), 1.0, 0.12, true),
@@ -129,15 +130,16 @@ impl<'a> Shoots<'a> {
             let turn = 0.5 * TAU * f32::from(b[8] as i8) / 127.0;
             let high = f32::from(b[9]) / 200.0;
             let [x, y, w, h] = PICTURES[usize::from(b[10]) % PICTURES.len()];
-            // Up along the wall and a little out from it; one that lies on the
-            // water has no up but its own.
+            // Up along the wall, or down, and a little out from it either way; one
+            // that lies on the water has no up but its own.
             let flat = out[1] > 0.9;
             let up = if flat {
                 [sin(turn), 0.0, cos(turn)]
             } else {
                 let side = unit(cross([0.0, 1.0, 0.0], out));
-                let steep = add(scale([0.0, 1.0, 0.0], 0.90), scale(out, 0.36));
-                unit(add(scale(steep, cos(turn)), scale(side, sin(turn))))
+                let (along, over) = (cos(turn), sin(turn));
+                let steep = add([0.0, 0.90 * along, 0.0], scale(out, 0.36 * along.abs()));
+                unit(add(steep, scale(side, over)))
             };
             let side = scale(unit(cross(up, out)), 0.5 * high * w / h);
             let lit = unit(add(out, [0.0, 0.55, 0.0]));
@@ -227,16 +229,24 @@ pub(super) fn among(parts: Option<&[u8]>, k: usize) -> bool {
 /// Whether a part that throws a shadow is so near the eye that the light about
 /// it is wrong without it, also when it is behind.
 pub(super) fn about(sight: &Sight, mid: V3, r: f32) -> bool {
-    const ABOUT: f32 = 9.0;
+    near(sight, mid, r, 9.0)
+}
+
+/// How far off the shoots on a thicket are drawn.
+const SHOOTS_TO: f32 = 45.0;
+
+fn near(sight: &Sight, mid: V3, r: f32, off: f32) -> bool {
     let d = sub(mid, sight.eye());
-    dot(d, d) < (r + ABOUT) * (r + ABOUT)
+    dot(d, d) < (r + off) * (r + off)
 }
 
 /// All of it.
 #[derive(Default)]
 pub(super) struct Built {
-    /// Its first file in the package, or 0 when the place has none.
+    /// Its first file in the package, or 0 when the place has none; and the
+    /// number of each where they do not lie in a row.
     first: u16,
+    files: &'static [u16],
     open: Option<(Pack, usize)>,
     opening: Opening,
     coats: Vec<(usize, Form, Ball)>,
@@ -247,10 +257,11 @@ pub(super) struct Built {
 }
 
 impl Built {
-    /// The one whose files begin at `first`.
-    pub fn new(first: u16) -> Self {
+    /// The one whose files begin at `first`, or are these.
+    pub fn new(first: u16, files: Option<&'static [u16]>) -> Self {
         Built {
             first,
+            files: files.unwrap_or_default(),
             ..Self::default()
         }
     }
@@ -261,7 +272,12 @@ impl Built {
     }
 
     fn id(&self, k: u16) -> ResourceId {
-        ResourceId(self.first + k)
+        ResourceId(
+            self.files
+                .get(usize::from(k))
+                .copied()
+                .unwrap_or(self.first + k),
+        )
     }
 
     /// Whether the place has none of it.
@@ -338,7 +354,9 @@ impl Built {
             };
             let shade = || sight.sees_shadow(*mid, *r) || about(sight, *mid, *r);
             let seen = sight.sees(*mid, *r) || casts && shade();
-            if CLEAR.contains(layer) || !seen || !among(parts, self.before + k) {
+            // (Shoots a hand long are not missed where they are a few pixels.)
+            let far = of == Of::Built(SHOOTS) && !near(sight, *mid, *r, SHOOTS_TO);
+            if CLEAR.contains(layer) || !seen || far || !among(parts, self.before + k) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));

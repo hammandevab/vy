@@ -1,14 +1,14 @@
-//! Skärgården in its own dress (Arena 36): the place that the recipe
-//! `recept/skargarden.toml` of the project's smithy grows out of the rules' own
-//! solids ([`vy_place`]). The other maps are painted boxes; this one is rock,
-//! thicket, water and red boards, and what hides someone in the rules is what
-//! hides them here (`skar_tests`).
+//! Skärgården and Fjället in their own dress (Arena 36 and 38): the places that
+//! the recipes `recept/skargarden.toml` and `recept/fjallet.toml` of the
+//! project's smithy grow out of the rules' own solids ([`vy_place`]). The other
+//! maps are painted boxes; these are rock, thicket, water, snow and boards, and
+//! what hides someone in the rules is what hides them here (`skar_tests`).
 
 use crate::math::V3;
 use crate::three::{image, Eye};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use arena_rules::maps::{MAPS, SEA_THEME};
+use arena_rules::maps::{MAPS, SEA_THEME, SNOW_THEME};
 use vy_place::{Place, BUILT_FILES, FILES};
 use vy_sdk::m3::{Grade, Light, Look, Matter, Scene, Shade};
 use vy_sdk::prelude::*;
@@ -21,6 +21,8 @@ use vy_sdk::snd::{self, SoundId};
 /// has been dropped in it floats: a hand's depth, in which the rules wade.
 pub const WATER: f32 = 0.08;
 const AFLOAT: f32 = WATER + 0.015;
+/// How high over the rules' ground the snow's waves go, at the most.
+const ON_SNOW: f32 = 0.045;
 /// What a frame costs besides the place, the meshes and their triangles, over
 /// what the place itself reckons with: the page's own work and what stands on
 /// the screen; and a million more, kept for the smoke, the shots and the
@@ -41,24 +43,85 @@ pub fn own((meshes, triangles): (u64, u64)) -> f32 {
     PAGE + MESH * meshes as f32 + TRIANGLE * triangles as f32
 }
 
-/// What the place itself costs to draw, at the most: for what is loaded while
-/// it is in view.
-const DRAWN: u32 = 2_000_000;
-
-/// About what a frame on map `k` takes that draws so much of the page's own:
-/// what is loaded beside it has the rest.
-pub fn taken(k: usize, drawn: (u64, u64)) -> u32 {
-    own(drawn) as u32 + if on(k) { DRAWN } else { 0 }
+/// Which of the places map `k` is, if it has a dress of its own.
+fn which(k: usize) -> Option<usize> {
+    match MAPS.get(k)?.theme {
+        SEA_THEME => Some(SEA),
+        SNOW_THEME => Some(SNOW),
+        _ => None,
+    }
 }
+const SEA: usize = 0;
+const SNOW: usize = 1;
 
-/// Whether map `k` has this dress.
+/// Whether map `k` has such a dress.
 pub fn on(k: usize) -> bool {
-    MAPS.get(k).is_some_and(|m| m.theme == SEA_THEME)
+    which(k).is_some()
 }
 
-/// The map that lies behind the start menu: the first in this dress.
+/// Whether it is the one in the sea.
+pub fn at_sea(k: usize) -> bool {
+    which(k) == Some(SEA)
+}
+
+/// Fjället's files in the order a place has them: its own, and those that are
+/// Skärgården's too.
+/// How many of them are its own.
+const OWN: u16 = 26;
+static MOUNTAIN: [u16; (FILES + BUILT_FILES) as usize] = {
+    const fn own(k: u16) -> u16 {
+        image::FJALL + k
+    }
+    const fn shared(k: u16) -> u16 {
+        image::SKAR + k
+    }
+    [
+        own(0),
+        own(1),
+        shared(2),
+        own(2),
+        shared(4),
+        own(3),
+        own(4),
+        own(5),
+        shared(8),
+        own(6),
+        own(7),
+        own(25),
+        shared(12),
+        shared(13),
+        shared(14),
+        shared(15),
+        shared(16),
+        shared(17),
+        shared(18),
+        own(8),
+        own(9),
+        own(10),
+        own(11),
+        own(12),
+        own(13),
+        own(14),
+        own(15),
+        own(16),
+        own(17),
+        own(18),
+        own(19),
+        shared(31),
+        own(20),
+        own(21),
+        own(22),
+        shared(FILES + 3),
+        shared(FILES + 4),
+        own(22),
+        own(23),
+        own(24),
+    ]
+};
+
+/// The map that lies behind the start menu: the one in the sea.
 pub fn behind() -> u8 {
-    (0..MAPS.len()).find(|&k| on(k)).unwrap_or(0) as u8
+    (0..MAPS.len()).find(|&k| at_sea(k)).unwrap_or(0) as u8
 }
 
 /// From where it is seen behind the menu, and what is looked at, metres; and
@@ -100,45 +163,76 @@ pub fn looks(now: i64) -> (Eye, f32) {
     (eye, 1.0 - 0.75 * edge)
 }
 
-/// The place, and how much of it is there.
+/// The places, which of them is played on, and whether each is there.
 pub struct Skar {
-    place: Place,
-    done: bool,
+    places: [Place; 2],
+    done: [bool; 2],
+    /// Their files have come.
+    here: [bool; 2],
+    at: usize,
 }
 
 impl Skar {
     pub fn new() -> Self {
         Skar {
-            place: Place::new(ResourceId(image::SKAR)),
-            done: false,
+            places: [
+                Place::new(ResourceId(image::SKAR)),
+                Place::listed(&MOUNTAIN),
+            ],
+            done: [false; 2],
+            here: [false; 2],
+            at: SEA,
         }
     }
 
-    /// Some more of it; true when all of it is there.
-    pub fn builds(&mut self) -> Result<bool, VyError> {
-        self.done = self.done || self.place.builds()?;
-        Ok(self.done)
+    /// Some more of map `k`'s; true when all of it is there.
+    pub fn builds(&mut self, k: usize) -> Result<bool, VyError> {
+        let Some(k) = which(k) else { return Ok(true) };
+        // (Some files come when the page has already begun, SPEC-M.4.1.)
+        if !self.here[k] {
+            let first = if k == 0 { image::SKAR } else { image::FJALL };
+            let all = first..first + if k == 0 { FILES + BUILT_FILES } else { OWN };
+            self.here[k] = res::all_ready(all.map(ResourceId))?;
+            if !self.here[k] {
+                return Ok(false);
+            }
+        }
+        self.done[k] = self.done[k] || self.places[k].builds()?;
+        Ok(self.done[k])
     }
 
-    /// A frame of `dt` seconds begins, seen from `eye`; the one before drew
-    /// `meshes` of the page's own, of `triangles` in all, and what is made in
-    /// it takes `more`.
-    pub fn frames(&mut self, dt: f32, eye: V3, drawn: (u64, u64), more: f32) {
+    fn place(&self) -> &Place {
+        &self.places[self.at]
+    }
+
+    /// A frame of `dt` seconds on map `k` begins, seen from `eye`; the one before
+    /// drew so many meshes of the page's own, of so many triangles in all, and
+    /// what is made in this one takes `more`.
+    pub fn frames(&mut self, k: usize, dt: f32, eye: V3, (drawn, more): ((u64, u64), f32)) {
+        let Some(k) = which(k) else { return };
+        self.at = k;
         let crowd = if drawn.1 == 0 { CROWD } else { 0.0 };
         let own = own(drawn) + KEPT + crowd + more;
-        self.place.frames(dt, (eye, eye), own);
+        self.places[k].frames(dt, (eye, eye), own);
+    }
+
+    /// About what a frame on map `k` takes that draws so much of the page's own:
+    /// what is loaded beside it has the rest.
+    pub fn taken(&self, k: usize, drawn: (u64, u64)) -> u32 {
+        let place = which(k).map_or(0.0, |k| self.places[k].cost());
+        (own(drawn) + place) as u32
     }
 
     /// Towards the sun, and the light of the sun, the sky, the ground and the
     /// air far off, as light.
     pub fn light(&self) -> [V3; 5] {
-        let l = self.place.light();
+        let l = self.place().light();
         [l.sun_at, l.sun, l.sky, l.ground, l.fog]
     }
 
     /// Where the haze begins, where it is full and how much of it there is.
     pub fn haze(&self) -> [f32; 3] {
-        let h = self.place.light().haze;
+        let h = self.place().light().haze;
         [h[0], h[1], h[2]]
     }
 
@@ -148,30 +242,40 @@ impl Skar {
 
     /// The sky, the ground and what is built: first after the scene.
     pub fn meshes(&self, f: &mut Frame, scene: &Scene, eye: &Eye) -> Result<(), VyError> {
-        self.place.meshes(f, &Self::sight(scene, eye))
+        self.place().meshes(f, &Self::sight(scene, eye))
     }
 
     /// How the picture is made of the light, darker behind the menu.
     pub fn look(&self, dusk: f32) -> Look {
-        let mut look = self.place.light().look();
+        let mut look = self.place().light().look();
         look.exposure *= 1.0 - 0.45 * dusk;
         look
     }
 
     /// The lanterns indoors.
     pub fn lamps(&self) -> &[Light] {
-        self.place.lamps()
+        self.place().lamps()
     }
 
     /// How light falls.
     pub fn shade(&self) -> Shade {
-        self.place.light().shade()
+        self.place().light().shade()
     }
 
     /// How the picture is finished: sharp, clear out to its corners, and with
     /// less between light and dark than an eye would have, so that one who
     /// stands in the shade is seen.
     pub fn grade(&self) -> Grade {
+        // (On the snow there is light enough, and no more colour than there is.)
+        if self.at == SNOW {
+            return Grade {
+                saturation: 1.04,
+                contrast: 0.97,
+                warmth: 0.02,
+                vignette: 0.1,
+                sharpen: 0.25,
+            };
+        }
         Grade {
             saturation: 1.10,
             contrast: 0.90,
@@ -185,22 +289,26 @@ impl Skar {
     /// says of the page's.
     pub fn matters(&self, f: &mut Frame, now: i64, own: &[Matter]) -> Result<(), VyError> {
         let now = now.rem_euclid(3_600_000) as f32 / 1000.0;
-        self.place.matters(f, now, own)
+        self.place().matters(f, now, own)
     }
 
     /// The trees and what grows, and the water.
     pub fn grows(&self, f: &mut Frame, scene: &Scene, eye: &Eye, now: i64) -> Result<(), VyError> {
         let sight = Self::sight(scene, eye);
         let now = now.rem_euclid(3_600_000) as f32 / 1000.0;
-        self.place.many(f, &sight, eye.at)?;
-        self.place.waters(f, &sight, now)
+        self.place().many(f, &sight, eye.at)?;
+        self.place().waters(f, &sight, now)
     }
 }
 
-/// Where something that lies at `at` on map `k` is drawn: in the sea it floats.
+/// Where something that lies at `at` on map `k` is drawn: in the sea it floats,
+/// and on the mountain it lies on the snow, which goes up and down a little over
+/// the rules' ground.
 pub fn lies(k: usize, mut at: V3) -> V3 {
-    if on(k) {
-        at[1] = at[1].max(AFLOAT);
+    match which(k) {
+        Some(SEA) => at[1] = at[1].max(AFLOAT),
+        Some(_) => at[1] += ON_SNOW,
+        None => (),
     }
     at
 }

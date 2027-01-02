@@ -14,7 +14,7 @@ och Arena sina regler i en egen crate), har sitt manifestutkast i
 | Block | `block` | `storage` 512 KB | 22 KB |
 | Hopp | `hopp` | `storage` 512 KB | 154 KB |
 | Hopp 3D | `hopp3d` | `storage` 512 KB | 274 KB och fem bilder om 88 KB |
-| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 7,4 MB och 89 filer om 12,9 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
+| Arena | `arena` | `net` mot sin egen server, `storage` 512 KB, `ime` | 4,8 MB och 131 filer om 21 MB, några av dem Kullens, och en regelmodul om 1,2 MB på servern |
 | Ljud i rymden | `ljud` | inga | 39 KB och sju ljudfiler om 620 KB |
 | Kullen | `kullen` | `net` mot sin egen server, `storage` 64 KB, `ime`, `identity` | 608 KB, 41 bilder, 15 modeller och platsens ljud om 16 MB, och samma regelmodul på servern |
 | Gläntan | `glantan` | inga | 304 KB, 35 bilder och 12 filer om 12 MB med ljudet, de flesta Kullens |
@@ -458,14 +458,14 @@ sekunder; lagets bottar går dit, men skjuter inte genom väggarna. Sidan säger
 hälsan. Svaret säger lagens fraktioner, när spelarens förmåga är redo och vad förmågorna gör med
 varje figur (trådens version 20). De lättaste bottarna använder inte förmågorna.
 
-Varje fraktion har sina egna kläder (Arena 24), två agenter var som laget bär i tur och ordning:
-infiltratörerna i svart med mörkerglasögon eller huva, barbarerna i päls och läder med vildt hår
-eller horn och krigsmålning, magikerna i kåpor med runor och luva eller diadem, kemisterna i
-skyddsdräkt med gasmask eller andningsskydd och tankar på ryggen, cyborgerna med plåtar, armar av
-metall och ett lysande öga eller ett visir. Spelaren ser sin fraktions armar framför sig. I Sist
-kvar bär alla de sex agenterna som förut. Sidan bygger fraktionernas delar efter granaterna, och
-matchens två fraktioner före ljuden; en agent vars delar inte är klara ritas som sin fraktions
-förste, eller som det blå lagets. Fallen `klader-*` visar varje fraktion.
+Vilket lag en figur hör till syns på färgen, och vilken fraktion laget är på kläderna (Arena 37,
+`src/lag.rs`): Infiltratörerna är svarta och tätt åtsittande, med huva och långa glasögon i lagets färg på axlar och huvud;
+Barbarerna har päls över axlarna, horn på mössan och flikar av läder; Magikerna en lång kåpa med spetsig luva, diadem och
+bårder med påhittade tecken som lyser svagt; Kemisterna en skyddsdräkt med rund huva, gasmask och två tankar på ryggen;
+Cyborgerna bröstplåt, en hög axelplåt, en arm av stål och ett öga som lyser. Kläderna är samma för båda lagen, blekt
+ljusgrå där sidan lägger på lagets färg, och sitter utanpå lagets egen kropp. Vad man träffar är detsamma vad man än har
+på sig. Bara de två fraktionernas kläder som matchen har läses in, och filerna kommer efter att sidan har startat
+(manifestets `later`, SPEC-M.4.1): tills de är där har figurerna sina vanliga kläder. Fallen `klader-*` visar varje fraktion.
 
 Varje fraktion har sina egna vapen (Arena 25): butiken säljer sex eller sju, bland dem fraktionens
 eget, och vapen som ligger på marken tar vem som helst. Infiltratörerna börjar med en ljuddämpad
@@ -584,7 +584,9 @@ sista del, så att ingen ser igenom den, inte ens på snedden, och tornets utsik
 över bröstvärnet, så att ingen hoppar ut på skogen. Den sista ringen hamnar alltid där man kan stå. Där cyklarna står på Staden står tio par
 skidor, och den som tar ett par åker skidor som man cyklar, i samma fart, med stavarna i händerna
 (trådens version 28; `docs/notes/arena-30.md`). Skidorna glider i snön varje stavtag, som på
-Lavinen, och låter inte som cykeldäck (Arena 34).
+Lavinen, och låter inte som cykeldäck (Arena 34). Från Arena 38 har Fjället en egen dräkt, som Skärgården: en klar eftermiddag i februari,
+sprucken klippa med snö på avsatserna, istappar och granar på krönet, hus i panel och virke och en linbana, allt gjort av reglernas egna klossar
+(`recept/fjallet.toml` i smedjan, `docs/notes/arena-38.md`). Reglerna är orörda.
 
 **Skärgården** (Arena 31). En bana för Flaggan, 88 × 60 meter, en skärgård en sommarkväll: havet en
 hand djupt överallt mellan öar av granit som står en, två och tre meter upp ur det, under täta
@@ -923,27 +925,21 @@ Det är den första sidan där spelet inte räknas hos spelaren. Tre crates:
   rör på lagerhusets tak, lyktor, skorstenar, balkonger, överliggare och kolonner. En
   spränggranat nära kastar blicken och lyser upp skärmen ett ögonblick. Banans modeller innehåller bara det
   som går att se: inte den del av en yta som en annan låda står mot, och inte det som vetter ut
-  från banan. Figurerna är sex agenter, tre på varje sida (Arena 18): på den blå en i plåtväst
-  med headset, en i mössa och softshell med ryggsäck och en i keps och lätt väst med glasögon; på
-  den röda en i stickmössa och bröstsele med halsduk, en med en sjal lindad om huvudet och ett
-  patronbälte, och en rakad och skäggig i öppen väst. En figur är den agent av sin sida som följer
-  av hur många av sidan som står före den i rummets lista, och den som är ensam (Sist kvar) ser alla
-  andra som röda. Varje del (höft, bål, huvud, hjälm, över- och underarm, hand, lår, underben,
-  känga, och huvudet utan det agenten bär på det, för hjälmen) är skulpterad som ett avståndsfält
-  av rundade former som flyter ihop, kläderna lagda på kroppen med veck, sömmar och fickor, och
-  gjord till en yta i `res/make_figures.py` (`res/figurer.vyf`, 0,9 MB, 72 000 trianglar för de
-  36 formerna). Varje hörn vet vad det är av och hur mycket av himlen en fördjupning släpper in, och
-  sidan färgar det efter agenten (`figures::PALETTES`). Ett ben eller en arm är den högra, och den
-  vänstra ritas speglad (`rig::sided`). Varje sidas första agent byggs med det banan behöver, de
-  andra efter, och till dess ritas de som den första. `rig.rs` ställer delarna efter vad figuren
+  från banan. Figurerna är två kroppar, en för varje lag (Arena 37,
+  `src/lag.rs`): det blå lagets har rund hjälm, skyddsväst, blå axlar och en låg väska, det rödas
+  stickad mössa, anorak till låren och en hög packning med en rullad filt. Kroppen är smidd i ett
+  stycke ur ett recept i smedjan och böjs av klienten (`BEND`), i tre former med samma leder och
+  samma bild: nära (högst tre åt gången, omkring 6 500 trianglar), mellan och långt bort. Halsduken,
+  hjälmen man köper och vapnet i handen är stela saker och ritas många åt gången (`MANY`). Formerna är
+  resurser, inte en del av modulen; den enkla och händerna i förstaperson laddas medan den första
+  banan byggs, och sidan ber om ett rum först när de är framme. `rig.rs` ställer delarna efter vad figuren
   gör: fötterna tar steg i den takt och åt det håll den rör sig och benen böjs för att nå dem,
   höften sjunker när den duckar och gungar när den springer, benen dras upp i ett hopp, överkroppen
   och armarna följer siktet och händerna håller vapnet, en träff rycker till i den, och den som
-  slås ut faller baklänges. Handen är en vänsterhand med fingrar och tumme som sluter sig om ett
-  hål lika djupt som ett grepp (`models::FIST`), böjda som `models::FINGERS` säger; den högra är
-  den speglad. I förstapersonen
-  läggs handen så att hålet är vapnets grepp och den andra handens hål handskyddet eller pumpen
-  (`arms::grip`, `arms::fore`).
+  slås ut faller baklänges. `lag.rs` lägger lederna där ställningen har sina delar,
+  rullar foten från häl till tå och sluter händerna om vapnets grepp och framstock
+  (`arms::grip`, `arms::fore`). I förstapersonen är händerna egna former med egna rörelser
+  (`src/hands.rs`).
 
 **Ljudet** (ABI 1.3). Spelets ljud är inspelade, som musiken: gjorda och framräknade av
 `res/make_sounds.py`, en kanal vid 48 000 Hz, klientens egen takt, och liggande i sidan som QOA
@@ -1129,7 +1125,11 @@ honom och tangenterna. Själva platsen är inte skriven i den, utan gjord av ett
 handboken heter `docs/PLATS.md` i smedjan.
 
 Skogen är 165 träd och 317 stenar. När de som syns blir för dyra ritas de enklare på håll, så att en bildruta kostar högst omkring 5,4
-miljoner (`vy_sdk::thrift`). Fallet: `glantan-1280x800@1`.
+miljoner (`vy_sdk::thrift`). Bäcken speglar det som står vid den (`MIRROR` i den höjd vattnet har närmast ögat). Fallet: `glantan-1280x800@1`.
+
+Ljudet är ett anrop till (`vy_place::Heard`): vind och sus från två håll, bäcken där den rinner, mesar och en hackspett på olika ställen, och
+steg efter vad man går på. Allt är räknat av `platsljud.py` i smedjan, och `vy-cli sound glantan-1280x800@1 --headphones --out fil.wav` gör det
+till en fil att lyssna på.
 
 Ljudet är ett anrop till (`vy_place::Heard`): vind och sus från två håll, bäcken där den rinner, mesar och en hackspett på olika ställen, och
 steg efter vad man går på. Allt är räknat av `platsljud.py` i smedjan, och `vy-cli sound glantan-1280x800@1 --headphones --out fil.wav` gör det

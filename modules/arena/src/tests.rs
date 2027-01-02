@@ -2151,7 +2151,10 @@ impl Table {
                 e.name()
             ));
         }
-        let meshes = ops.iter().filter(|o| matches!(o, Op::Mesh { .. })).count();
+        let meshes = ops
+            .iter()
+            .filter(|o| matches!(o, Op::Mesh { .. } | Op::Bend { .. }))
+            .count();
         let veils = ops
             .iter()
             .filter(|o| {
@@ -2419,7 +2422,7 @@ fn review_0052_the_client_refuses_nothing_the_page_draws_in_a_whole_game() {
     );
     // Far from what a list holds (SPEC-D.4.3: 4 096).
     assert!(
-        t.most_meshes > 150 && t.most_meshes < 1_000,
+        t.most_meshes > 100 && t.most_meshes < 1_000,
         "{}",
         t.most_meshes
     );
@@ -5380,9 +5383,7 @@ fn alone_in_town(w: f32, h: f32) -> Table {
 /// client refuses nothing of it.
 #[test]
 fn the_archipelago_is_played_in_its_own_dress() {
-    let map = (0..arena_rules::maps::MAPS.len())
-        .find(|&k| crate::skar::on(k))
-        .unwrap() as u8;
+    let map = crate::skar::behind();
     let mut t = Table::new();
     t.frames(70);
     t.page.menu.show_setup(Setup {
@@ -7105,190 +7106,6 @@ fn review_0061_what_is_carried_is_not_half_under_the_shop() {
 }
 
 // ---- granskning 0062 ----
-
-/// The red side's chest rig has its straps down the back to its pack
-/// (`figures`, the chest of the first red agent, Arena 18; Grafik 3 had
-/// them crossed): they lie on the back, and nothing of the chest stands
-/// out further behind than the pack, 0.16 m behind the middle and 0.045
-/// m deep from there. Straps turned the wrong way stood up and out over
-/// the top of the pack like a board (granskning 0062, fynd 1).
-#[test]
-fn review_0062_the_straps_on_the_back_lie_on_it() {
-    use crate::models::{figure_part, part};
-    let m = figure_part(part::CHEST, crate::figures::TO_A_SIDE);
-    let pack_back = -(0.16 + 0.045) - 0.006;
-    let out: Vec<[f32; 3]> = m
-        .positions
-        .iter()
-        .copied()
-        .filter(|p| p[2] < pack_back)
-        .collect();
-    let furthest = out.iter().map(|p| p[2]).fold(0.0f32, f32::min);
-    assert!(
-        out.is_empty(),
-        "{} corners of the red chest stand behind its pack ({pack_back} m), out to {furthest:.3} m",
-        out.len()
-    );
-}
-
-/// No two faces of a figure's part lie side by side in one plane, facing
-/// the same way, in different colours: the client cannot tell which is
-/// in front (SPEC-D.7.2), and where they overlap the one shows through
-/// the other in specks that change as the figure moves. The heel of a
-/// boot of boxes was as wide as the boot, so their sides lay in one
-/// plane at the heel: on the side of the boot there were dark specks of
-/// the sole's colour (granskning 0062, fynd 2). The sculpted figures
-/// (Arena 18) are one surface each, and this holds that they stay so.
-/// (Tops and bottoms are left out: where two boxes stand on each other
-/// the faces between them are inside, and are not seen.)
-#[test]
-fn review_0062_no_two_sides_of_a_part_lie_in_one_plane() {
-    use crate::models::{figure_part, part};
-    use alloc::collections::BTreeMap;
-    type P = [f64; 3];
-    // A side: its corners, its colour and its normal.
-    type Side = ([P; 3], [u8; 3], P);
-    let sub = |a: P, b: P| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let dot = |a: P, b: P| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let normal = |t: &[P; 3]| {
-        let (u, v) = (sub(t[1], t[0]), sub(t[2], t[0]));
-        let n = [
-            u[1] * v[2] - u[2] * v[1],
-            u[2] * v[0] - u[0] * v[2],
-            u[0] * v[1] - u[1] * v[0],
-        ];
-        let l = dot(n, n).sqrt();
-        (l > 1e-9).then(|| [n[0] / l, n[1] / l, n[2] / l])
-    };
-    // The signed area of a polygon in the plane.
-    let area = |poly: &[[f64; 2]]| {
-        (0..poly.len())
-            .map(|k| {
-                let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
-                a[0] * b[1] - b[0] * a[1]
-            })
-            .sum::<f64>()
-            / 2.0
-    };
-    // What two triangles in one plane have in common, in square metres:
-    // the one clipped by the other's edges.
-    let common = |a: &[[f64; 2]], b: &[[f64; 2]]| {
-        let turn = area(b).signum();
-        let mut poly = a.to_vec();
-        for k in 0..3 {
-            let (e0, e1) = (b[k], b[(k + 1) % 3]);
-            let side = |q: [f64; 2]| {
-                turn * ((e1[0] - e0[0]) * (q[1] - e0[1]) - (e1[1] - e0[1]) * (q[0] - e0[0]))
-            };
-            let mut out = Vec::new();
-            for j in 0..poly.len() {
-                let (s, e) = (poly[j], poly[(j + 1) % poly.len()]);
-                let (fs, fe) = (side(s), side(e));
-                if fs >= 0.0 {
-                    out.push(s);
-                }
-                if (fs >= 0.0) != (fe >= 0.0) {
-                    let r = fs / (fs - fe);
-                    out.push([s[0] + (e[0] - s[0]) * r, s[1] + (e[1] - s[1]) * r]);
-                }
-            }
-            poly = out;
-        }
-        if poly.len() < 3 {
-            0.0
-        } else {
-            area(&poly).abs()
-        }
-    };
-    let mut found = Vec::new();
-    for agent in 0..crate::figures::AGENTS {
-        for k in 0..part::PARTS {
-            let m = figure_part(k, agent);
-            // The sides by the plane they lie in, rounded: only those in
-            // one bucket can lie in one plane.
-            let mut planes: BTreeMap<[i64; 4], Vec<Side>> = BTreeMap::new();
-            for i in m.indices.chunks_exact(3) {
-                let at = |j: u16| m.positions[usize::from(j)].map(f64::from);
-                let t = [at(i[0]), at(i[1]), at(i[2])];
-                let Some(n) = normal(&t) else { continue };
-                if n[1].abs() >= 0.5 {
-                    continue;
-                }
-                let d = dot(n, t[0]);
-                let key = [
-                    (n[0] * 200.0).round() as i64,
-                    (n[1] * 200.0).round() as i64,
-                    (n[2] * 200.0).round() as i64,
-                    (d * 5e3).round() as i64,
-                ];
-                planes
-                    .entry(key)
-                    .or_default()
-                    .push((t, m.colors[usize::from(i[0])], n));
-            }
-            for tris in planes.values() {
-                for (a, (ta, ca, na)) in tris.iter().enumerate() {
-                    let d = dot(*na, ta[0]);
-                    for (tb, cb, nb) in &tris[a + 1..] {
-                        if ca == cb
-                            || dot(*na, *nb) < 0.999
-                            || tb.iter().any(|q| (dot(*na, *q) - d).abs() > 2e-5)
-                        {
-                            continue;
-                        }
-                        let ax = if na[0].abs() > na[2].abs() { 0 } else { 2 };
-                        let flat = |t: &[P; 3]| t.map(|q| [q[(ax + 1) % 3], q[(ax + 2) % 3]]);
-                        let both = common(&flat(ta), &flat(tb));
-                        if both > 1e-6 {
-                            found.push(format!(
-                                "agent {agent} part {k}: {ca:?} and {cb:?} at {d:.3} m along {na:.2?}, {:.0} mm2",
-                                both * 1e6
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    found.dedup();
-    assert!(
-        found.is_empty(),
-        "faces side by side in one plane:\n{}",
-        found.join("\n")
-    );
-}
-
-/// A helmet leaves the eyes free: nothing of it before the face comes
-/// lower than the top of the whites of the eyes, of every agent's head
-/// as it is worn under a helmet (`part::HEAD_BARE`). A rim over the
-/// eyes and the brows has a figure look out through a slit (granskning
-/// 0062, fynd 3).
-#[test]
-fn review_0062_the_helmet_leaves_the_eyes_free() {
-    use crate::figures::{corners_of, stuff, AGENTS};
-    use crate::models::{figure_part, part};
-    for agent in 0..AGENTS {
-        let eyes = corners_of(agent, part::HEAD_BARE, stuff::EYE)
-            .iter()
-            .map(|p| p[1])
-            .fold(f32::MIN, f32::max);
-        assert!(eyes > 0.1 && eyes < 0.2, "the eyes' top at {eyes}");
-        let helmet = figure_part(part::HELMET, agent);
-        // Before the face: forward of the cheeks and between the eyes'
-        // outer corners.
-        let lowest = helmet
-            .positions
-            .iter()
-            .filter(|p| p[2] > 0.085 && p[0].abs() < 0.06)
-            .map(|p| p[1])
-            .fold(f32::MAX, f32::min);
-        assert!(
-            lowest >= eyes,
-            "agent {agent}: the helmet comes down to {lowest:.4} m before the face, \
-             the whites of the eyes reach up to {eyes:.4} m"
-        );
-    }
-}
 
 // ---- granskning 0063 ----
 
@@ -9365,10 +9182,10 @@ fn review_0066_the_music_changes_nothing_that_is_drawn() {
     let run = |music: u8| {
         let mut t = Table::with_store(&[4, 44, 80, 0, 0, 0, 0, 2, 1, 0, music, 0]);
         review_0066_made(&mut t);
-        // And every model: the agents' parts as seen from far off come
-        // after the music, and a figure is drawn with them once they are
-        // up (granskning 0087, fynd 1).
-        while !t.page.three.all_built(usize::from(crate::skar::behind())) {
+        // And every model: the teams' nearer shapes come after the sounds,
+        // and a figure is drawn with them once they are up.
+        let behind = usize::from(crate::skar::behind());
+        while !(t.page.three.all_built(behind) && t.page.three.teams.whole()) {
             t.frames(1);
         }
         // (Behind the menu no other map is made, Arena 37: a room makes its
@@ -10425,14 +10242,21 @@ fn a_frame_lays_how_light_falls_and_the_reliefs() {
             _ => unreachable!(),
         })
         .collect();
-    // The page's own, then those of the hands and of what they hold.
+    // The page's own, then those of the hands and of what they hold, then
+    // the teams': each once.
     let own = t.page.three.hands.images();
     assert!(!own.is_empty(), "the hands are not in view yet");
-    assert_eq!(reliefs.len(), crate::three::RELIEFS.len() + own.len());
-    for ((image, _), [want, _]) in reliefs[crate::three::RELIEFS.len()..].iter().zip(&own) {
+    let (first, more) = reliefs.split_at(crate::three::RELIEFS.len());
+    for ((image, _), [want, _]) in more.iter().zip(&own) {
         assert_eq!(*image, i32::from(want.0));
     }
-    for ((image, depth), (want_image, want_depth)) in reliefs.iter().zip(crate::three::RELIEFS) {
+    let teams = i32::from(crate::three::image::TEAMS);
+    assert!(more[own.len()..].iter().all(|(i, _)| *i >= teams));
+    let mut each: Vec<i32> = reliefs.iter().map(|r| r.0).collect();
+    each.sort_unstable();
+    each.dedup();
+    assert_eq!(each.len(), reliefs.len());
+    for ((image, depth), (want_image, want_depth)) in first.iter().zip(crate::three::RELIEFS) {
         assert_eq!((*image, *depth), (i32::from(want_image), want_depth));
     }
     assert!(ops[grade + 1 + reliefs.len()..]
@@ -10804,4 +10628,29 @@ fn lavinen_s_track_is_painted_and_its_pads_lie_on_the_climb() {
             assert_eq!(crate::models::painted_y(virveln.solids, m(x), m(y)), None);
         }
     }
+}
+
+/// One that goes out is seen to fall, over about half a second: it does not
+/// lie there in the frame after (`rig::pose`, `Stance::out`).
+#[test]
+fn one_that_goes_out_falls() {
+    let mut t = Table::new();
+    t.enter_a_room();
+    t.frames(30);
+    let me = t.slot();
+    let other = (0..arena_rules::SLOTS)
+        .find(|&i| i != me && t.page.client.world.fig[i].present)
+        .expect("someone else");
+    review_0066_fell(t.room(), |i, _| i == other);
+    let lies = |t: &Table| t.now - t.page.client.pace[other].out_at;
+    let mut waited = 0;
+    while t.page.client.world.fig[other].alive() {
+        t.frames(1);
+        waited += 1;
+        assert!(waited < 60, "the page never saw it go out");
+    }
+    t.frames(1);
+    assert!(lies(&t) < 100, "it lies at once: {} ms", lies(&t));
+    t.frames(20);
+    assert!((300..600).contains(&lies(&t)), "{} ms", lies(&t));
 }

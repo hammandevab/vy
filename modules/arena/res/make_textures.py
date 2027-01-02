@@ -558,7 +558,7 @@ def grating(u, v, x, y):
     return c
 
 
-# ---- the sky, cloth -----------------------------------------------------------
+# ---- the sky -----------------------------------------------------------------
 
 def sky(u, v, x, y):
     # v: 0 at the top of the dome, 1 at the horizon. Blue, lighter down to
@@ -580,21 +580,6 @@ def sky(u, v, x, y):
     high = 1 - smoothstep(0.15, 0.5, v)
     s = fbm(u, v * 0.35, 3, 5, 313)
     c = mix(c, (236, 242, 250), smoothstep(0.6, 0.78, s) * high * 0.55)
-    return c
-
-
-def cloth(u, v, x, y):
-    # Pale: the clothes have their own colours, and this is their weave,
-    # their folds and their seams.
-    weave = 0.95 + 0.05 * ((x // 2 + y // 2) % 2)
-    thread = 0.97 + 0.06 * fbm2(u, v, 32, 128, 1, 123)
-    fold = 0.88 + 0.16 * fbm(u, v, 8, 4, 121)
-    c = mul((250, 250, 250), weave * thread * fold)
-    Y = y / S
-    if Y % 64 < 1.6:
-        c = mul(c, 0.82)
-    elif Y % 64 < 2.6:
-        c = mul(c, 1.04)
     return c
 
 
@@ -1222,7 +1207,6 @@ IMAGES = [
     ("roof.png", roof),
     ("metal.png", metal),
     ("sky.png", sky),
-    ("cloth.png", cloth),
     ("wood.png", wood),
     ("paving.png", paving),
     ("house_plaster.png", house_plaster),

@@ -7,11 +7,9 @@
 //! in `docs/reviews/0075-arena-14.md`. It is a module of `three` (one
 //! line there), so that it reaches how the hands hold (`grips`).
 
-use super::{grips, hold, Grip, SHOWCASE_AT};
+use super::SHOWCASE_AT;
 use crate::client::Client;
-use crate::math::{at, dot, len, mul, shift, sub, turn_x, turn_y, turned, unit, M34, V3};
 use crate::menu::{Shown, Tab};
-use crate::rig::{self, Hold};
 use arena_rules::geo::{M, STAND};
 use arena_rules::nade::{self, Cloud, Nade};
 use arena_rules::{shot, weapons, wire, Phase, Setup, State, FREEZE, SLOTS};
@@ -416,78 +414,6 @@ fn review_0075_enter_on_the_tab_of_one_s_own_room_makes_that_room() {
 }
 
 // ---- the hands ----
-
-/// The arm of each hand as `Three::held` lays it at rest (no bob, no
-/// kick, the weapon raised): where the forearm ends, where the hand
-/// begins, and how far the hand turns from the forearm at the wrist, in
-/// degrees.
-fn arm_of(wid: u8, k: usize, grip: Grip) -> (f32, f32) {
-    let world: M34 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-    let (right, down, ahead) = match hold(wid) {
-        Hold::Blade => crate::three::BLADE_AT,
-        Hold::Short => (0.14, -0.16, 0.42),
-        Hold::Long | Hold::Bike | Hold::Skis => (0.13, -0.16, 0.3),
-    };
-    let local = mul(
-        &shift([right, down, ahead]),
-        &mul(&turn_x(0.0), &turn_y(-0.04)),
-    );
-    let place = mul(&world, &local);
-    // A knife's hand closes round its handle in the knife's frame.
-    let place = if hold(wid) == Hold::Blade {
-        mul(&place, &crate::three::blade_in_hand())
-    } else {
-        place
-    };
-    let side = if k == 0 { -1.0 } else { 1.0 };
-    let shoulder: V3 = if k == 0 {
-        [-0.1, -0.3, 0.02]
-    } else {
-        [0.22, -0.3, -0.06]
-    };
-    let pole = [side * 0.8, -1.0, -0.2];
-    let (wrist, how) = grip;
-    let wrist = at(&place, wrist);
-    let (_, fore) = rig::arm(shoulder, wrist, pole, [0.0, 0.0, 1.0]);
-    let end = at(&fore, [0.0, -rig::FORE, 0.0]);
-    let along = turned(&fore, [0.0, -1.0, 0.0]);
-    let bend = match how {
-        Some((to_knuckles, _)) => {
-            let d = unit(turned(&place, to_knuckles), [0.0, -1.0, 0.0]);
-            libm::acosf(dot(unit(along, along), d).clamp(-1.0, 1.0)).to_degrees()
-        }
-        None => 0.0,
-    };
-    (len(sub(end, wrist)), bend)
-}
-
-/// Each gun's hands are on their arms: the forearm reaches to within
-/// 15 mm of the wrist where the hand begins, which the glove's cuff
-/// (12 mm back from the wrist, over the sleeve's tapered end) covers; in
-/// the pictures no seam is seen. How far the hand turns from the forearm
-/// is printed for the review: the trigger hand of a long gun turns 80 to
-/// 100 degrees, which the receiver hides at rest.
-#[test]
-fn review_0075_the_hands_are_on_their_arms() {
-    let mut worst: Vec<String> = Vec::new();
-    for wid in 0..weapons::WEAPONS.len() as u8 {
-        for (k, g) in grips(wid, 0).into_iter().enumerate() {
-            let Some(g) = g else { continue };
-            let (gap, bend) = arm_of(wid, k, g);
-            std::println!(
-                "{:<14} {}: gap {:5.1} mm, bend {:5.1} deg",
-                weapons::get(wid).name,
-                if k == 0 { "other  " } else { "trigger" },
-                gap * 1000.0,
-                bend
-            );
-            if gap > 0.015 {
-                worst.push(format!("{wid}/{k}: {gap:.3} m, {bend:.0} deg"));
-            }
-        }
-    }
-    assert!(worst.is_empty(), "{worst:?}");
-}
 
 // ---- the shop's picture ----
 

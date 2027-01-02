@@ -55,22 +55,21 @@ EOF
     printf 'form.wasm: %s bytes (ceiling %s): ok\n' "$form_size" "$form_max"
   fi
 fi
-# Arena holds its figures, sounds and music in the module: a module is at most 8 MiB
+# Arena holds its sounds and music in the module: a module is at most 8 MiB
 # (SPEC-4.1.4, crates/vy-manifest MAX_MODULE_BYTES), and a page over it is refused by every
-# client. The ceiling leaves about 1 MB under that, so that the way to room is taken before
+# client. The ceiling leaves over 2 MB under that, so that the way to room is taken before
 # it is needed.
 arena=target/wasm/arena.wasm
-arena_max=7500000
+arena_max=6000000
 if [ -f "$arena" ]; then
   arena_size=$(wc -c < "$arena" | tr -d ' ')
   if [ "$arena_size" -gt "$arena_max" ]; then
     cat >&2 <<EOF
 arena.wasm: $arena_size bytes, over its ceiling of $arena_max: FAILED
-  A module may be at most 8 388 608 bytes (SPEC-4.1.4); this ceiling keeps about 1 MB of it.
-  Most of Arena is its data: the figures (res/figurer.vyf, 2.7 MB), the sounds (res/ljud.vyl)
-  and the music. Make room first, for example by packing the figures smaller in the module
-  (docs/reviews/0099-fraktionsklader.md, fynd 5, has the ways), then raise arena_max in
-  tools/test_modules.sh in the same commit and say why in its message.
+  A module may be at most 8 388 608 bytes (SPEC-4.1.4), and what is in it is waited for before the
+  first picture. Most of Arena is its data: the sounds (res/ljud.vyl) and the music. Make them
+  resources, as the figures and the hands are, before raising arena_max in tools/test_modules.sh;
+  raise it in the same commit and say why in its message.
 EOF
     status=1
   else

@@ -20,20 +20,9 @@ pub fn cos(v: f32) -> f32 {
     libm::cosf(v)
 }
 
-/// `a · b`: `b` first, then `a`.
-pub fn mul(a: &M34, b: &M34) -> M34 {
-    let mut out = [0.0f32; 12];
-    for r in 0..3 {
-        for c in 0..4 {
-            let mut v = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c];
-            if c == 3 {
-                v += a[r * 4 + 3];
-            }
-            out[r * 4 + c] = v;
-        }
-    }
-    out
-}
+/// `a · b`: `b` first, then `a`. (The kit's own, which is built for speed: a
+/// frame does thousands of them.)
+pub use vy_sdk::asset::mul;
 
 pub fn shift(t: V3) -> M34 {
     [

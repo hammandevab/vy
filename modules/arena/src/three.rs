@@ -10,13 +10,12 @@
 //! the fog hides the far end of the world.
 
 use crate::client::{Client, Tracer, TEAMS};
-use crate::figures;
 use crate::hands::Does;
 use crate::math::{
     add, at, cos, cross, dot, facing, mul, scale, shift, sin, sized, sub, turn_x, turn_y, turn_z,
     turned, unit, M34, V3,
 };
-use crate::models::{self, part, Lay};
+use crate::models::{self, Lay};
 use crate::props;
 use crate::rig::{self, Hold, Stance};
 use alloc::vec::Vec;
@@ -43,42 +42,47 @@ pub mod image {
     pub const ROOF: u16 = 10;
     pub const METAL: u16 = 11;
     pub const SKY: u16 = 12;
-    pub const CLOTH: u16 = 13;
-    pub const WOOD: u16 = 14;
-    pub const PAVING: u16 = 15;
-    pub const HOUSE_PLASTER: u16 = 16;
-    pub const HOUSE_BRICK: u16 = 17;
-    pub const GRASS: u16 = 18;
-    pub const LEAVES: u16 = 19;
-    pub const HAY: u16 = 20;
-    pub const ROCK: u16 = 21;
+    pub const WOOD: u16 = 13;
+    pub const PAVING: u16 = 14;
+    pub const HOUSE_PLASTER: u16 = 15;
+    pub const HOUSE_BRICK: u16 = 16;
+    pub const GRASS: u16 = 17;
+    pub const LEAVES: u16 = 18;
+    pub const HAY: u16 = 19;
+    pub const ROCK: u16 = 20;
     /// The factory's (Arena 28): yellow and black stripes, and grating.
-    pub const HAZARD: u16 = 22;
-    pub const GRATING: u16 = 23;
+    pub const HAZARD: u16 = 21;
+    pub const GRATING: u16 = 22;
     /// Its walls' steel sheet, and the goods on its racks (granskning
     /// 0106, fynd 7: they were the container's and the crate's).
-    pub const CLADDING: u16 = 24;
-    pub const GOODS: u16 = 25;
+    pub const CLADDING: u16 = 23;
+    pub const GOODS: u16 = 24;
     /// The jungle's (Arena 29): its thick of leaves, its floor of earth
     /// and fallen leaves, and a stream's water.
-    pub const JUNGLE: u16 = 26;
-    pub const FOREST: u16 = 27;
-    pub const WATER: u16 = 28;
+    pub const JUNGLE: u16 = 25;
+    pub const FOREST: u16 = 26;
+    pub const WATER: u16 = 27;
     /// The mountain's (Arena 30): snow, and a frozen lake's ice.
-    pub const SNOW: u16 = 29;
-    pub const ICE: u16 = 30;
+    pub const SNOW: u16 = 28;
+    pub const ICE: u16 = 29;
     /// Its thickets of firs under snow.
-    pub const FIRS: u16 = 31;
+    pub const FIRS: u16 = 30;
     /// Virveln's (Arena 32): its stands full of people, and the fair's
     /// tents in red and white.
-    pub const STANDS: u16 = 32;
-    pub const TENTS: u16 = 33;
+    pub const STANDS: u16 = 31;
+    pub const TENTS: u16 = 32;
     /// The first of Skärgården's files (`crate::skar`, Arena 36): its
     /// pictures, its ground and what stands on it.
-    pub const SKAR: u16 = 34;
+    pub const SKAR: u16 = 33;
     /// The first of the files of the hands and the weapons in them
     /// (`crate::hands`), after Skärgården's.
     pub const HANDS: u16 = SKAR + vy_place::FILES + vy_place::BUILT_FILES + 2;
+    /// The first of the files of the two teams' figures (`crate::lag`).
+    pub const TEAMS: u16 = HANDS + 14;
+    /// The first of those that are Fjället's alone (Arena 38), after all the
+    /// others: what the two teams are and the three weapons seen a little way
+    /// off, and six files for each faction.
+    pub const FJALL: u16 = TEAMS + 25 + 5 * 6;
 }
 
 /// How a look is painted: its image, how the image lies, its tint and
@@ -726,6 +730,8 @@ pub struct Three {
     pub skar: crate::skar::Skar,
     /// The player's own hands, and the weapons made for them.
     pub hands: crate::hands::Hands,
+    /// The two teams' figures.
+    pub teams: crate::lag::Teams,
     looks: [[[Up; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
     /// The looks each map has solids of, a bit each, once worked out
     /// (none yet, 0): a look a map has none of is nothing, at once,
@@ -743,9 +749,6 @@ pub struct Three {
     domes: [Up; MAPS.len()],
     /// The shade on the floor about the foot of what stands on it.
     skirts: [[Up; models::SKIRT_PARTS]; MAPS.len()],
-    parts: [[Up; part::PARTS]; figures::AGENTS],
-    /// The same as seen from far off ([`FIGURE_FAR`]).
-    far_parts: [[Up; part::PARTS]; figures::AGENTS],
     arms: [Up; weapons::WEAPONS.len()],
     /// The knives of other makes, by make (the first is the knife of
     /// `arms`, and is not used).
@@ -793,10 +796,6 @@ pub struct Three {
     /// built while the page holds back too, or the rider would sit on
     /// nothing (granskning 0088, fynd 6).
     pub ridden: bool,
-    /// The factions the two teams of the match are of (Arena 24): their
-    /// agents' parts are built as soon as the grenades' models are, before
-    /// the other factions' and the sounds (`Three::worn_ready`).
-    pub worn: [u8; 2],
     /// Every figure drawn, out of view too: for the tests of which part
     /// is drawn.
     #[cfg(test)]
@@ -897,6 +896,17 @@ impl Job {
             _ => None,
         }
     }
+
+    /// Whether the place has this in its stead on a map in its own dress
+    /// (`crate::skar`): all but its floor, which is the place, and what lies
+    /// there to ride on.
+    fn replaced(self) -> bool {
+        use props::shape::{BIKE_PAINT, POLE};
+        let ridden = |s: usize| (BIKE_PAINT..=POLE).contains(&(s % props::NEAR_SHAPES));
+        !matches!(self, Job::Floor(_))
+            && !matches!(self, Job::Prop(_, s) if ridden(s))
+            && self.map().is_some_and(crate::skar::on)
+    }
 }
 
 /// Every model the page builds, in the order it builds them.
@@ -911,9 +921,6 @@ enum Job {
     Look(usize, u8, u8),
     /// A prop's shape (`props::shape`), of a map that has it.
     Prop(usize, usize),
-    Part(usize, usize),
-    /// The same as seen from far off (`figures::far_of`).
-    FarPart(usize, usize),
     Arm(u8),
     Blade(u8),
     Butterfly(bool),
@@ -938,64 +945,11 @@ const _: () = assert!(look::LOOKS <= 64, "a look a bit of `Three::look_mask`");
 const OWN_JOBS: usize =
     4 + models::HORIZON_PARTS + look::LOOKS * models::LOOK_PARTS + props::SHAPES
         - 2 * (props::NEAR_SHAPES - props::shape::BIKE_PAINT);
-const SHARED_JOBS: usize = 5 + 2 * (part::PARTS - 1) + FIRST_ARMS as usize;
+const SHARED_JOBS: usize = 5 + FIRST_ARMS as usize;
 /// The weapons there were before Arena 5, whose models come with what
 /// every map needs; those that came then, and the knives of other makes,
 /// come after it, with the grenades.
 const FIRST_ARMS: u8 = 7;
-
-/// The parts of each side's first agent (`figures`), but the head under
-/// a helmet: what a map needs to be played. Until the other agents are
-/// built, each is drawn as the first of its side ([`Three::body`]).
-fn first_parts() -> impl Iterator<Item = Job> {
-    [0, figures::TO_A_SIDE].into_iter().flat_map(|a| {
-        (0..part::PARTS)
-            .filter(|&p| p != part::HEAD_BARE)
-            .map(move |p| Job::Part(a, p))
-    })
-}
-
-/// The other parts of every agent of the two sides, built after what a
-/// map needs; but a head under a helmet that is the agent's head (one who
-/// wears nothing on it), which is drawn as the head ([`Three::body`]).
-fn other_parts() -> impl Iterator<Item = Job> {
-    agents_parts(0..2 * figures::TO_A_SIDE)
-}
-
-/// The parts of the factions' agents (Arena 24), after the grenades'
-/// fire and smoke: until one is up, a figure is drawn as its faction's
-/// first, or the blue side's.
-fn faction_parts() -> impl Iterator<Item = Job> {
-    agents_parts(2 * figures::TO_A_SIDE..figures::AGENTS)
-}
-
-/// The parts of `agents` that [`other_parts`] says.
-fn agents_parts(agents: core::ops::Range<usize>) -> impl Iterator<Item = Job> {
-    agents
-        .flat_map(|a| (0..part::PARTS).map(move |p| Job::Part(a, p)))
-        .filter(|j| !first_parts().any(|f| f == *j))
-        .filter(|&j| j != Job::Part(0, part::HEAD_BARE))
-        .filter(|&j| j != Job::Part(figures::TO_A_SIDE, part::HEAD_BARE))
-        .filter(|j| match *j {
-            Job::Part(a, p) if p == part::HEAD_BARE => {
-                figures::shape_of(a, part::HEAD_BARE) != figures::shape_of(a, part::HEAD)
-            }
-            _ => true,
-        })
-}
-
-/// The parts of `agents` as they are seen from far off: each that it
-/// wears, but a head under a helmet that is its head.
-fn far_parts_of(agents: core::ops::Range<usize>) -> impl Iterator<Item = Job> {
-    agents
-        .flat_map(|a| (0..part::PARTS).map(move |p| (a, p)))
-        .filter(|&(a, p)| figures::shape_of(a, p).is_some())
-        .filter(|&(a, p)| {
-            p != part::HEAD_BARE
-                || figures::shape_of(a, part::HEAD_BARE) != figures::shape_of(a, part::HEAD)
-        })
-        .map(|(a, p)| Job::FarPart(a, p))
-}
 
 /// Whether the lamp of explosive `left` ms from going off is lit: a
 /// blink a second at first, five a second in its last second (Arena 27).
@@ -1014,31 +968,23 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
     let maps = (0..MAPS.len()).map(move |k| (first + k) % MAPS.len());
     let shared = [Job::Cube, Job::Flash, Job::Ball, Job::Ring, Job::Hole]
         .into_iter()
-        .chain(first_parts())
         .chain((0..FIRST_ARMS).map(Job::Arm))
         // The factions' own weapons (Arena 25): the infiltrators begin
         // with theirs, and the others are bought at once. (After them the
         // weapons there were before come ten frames later: the cases that
         // show those run so much longer, granskning 0102, fynd 3.)
         .chain((weapons::SILENCED..weapons::WEAPONS.len() as u8).map(Job::Arm));
-    let later = [
-        Job::Cloud,
-        Job::Part(0, part::HEAD_BARE),
-        Job::Part(figures::TO_A_SIDE, part::HEAD_BARE),
-    ]
-    .into_iter()
-    .chain((FIRST_ARMS..weapons::LAUNCHER).map(Job::Arm))
-    .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
-    .chain([Job::Butterfly(false), Job::Butterfly(true)])
-    .chain((0..=nade::KINDS as u8).map(Job::Nade))
-    // The launcher after what was there before it (Arena 18), and its
-    // round.
-    .chain((weapons::LAUNCHER..weapons::SILENCED).map(Job::Arm))
-    // The six's other agents after the grenades' fire and smoke, so
-    // that a match's factions come before them (`Three::worn`, granskning
-    // 0099, fynd 3).
-    .chain([Job::Vest, Job::Flame, Job::Scorch])
-    .chain(other_parts());
+    let later = [Job::Cloud]
+        .into_iter()
+        .chain((FIRST_ARMS..weapons::LAUNCHER).map(Job::Arm))
+        .chain((1..weapons::blade::KINDS as u8).map(Job::Blade))
+        .chain([Job::Butterfly(false), Job::Butterfly(true)])
+        .chain((0..=nade::KINDS as u8).map(Job::Nade))
+        // The launcher after what was there before it (Arena 18), and its
+        // round.
+        .chain((weapons::LAUNCHER..weapons::SILENCED).map(Job::Arm))
+        // The grenades' fire and smoke.
+        .chain([Job::Vest, Job::Flame, Job::Scorch]);
     let own = |k: usize| {
         [
             Job::Floor(k),
@@ -1092,13 +1038,6 @@ fn jobs(first: usize) -> impl Iterator<Item = Job> {
         .chain([Job::Wall])
         .chain(skirts(first))
         .chain(later)
-        // The factions' parts after the six's as they are seen far off:
-        // a match's two come first on their own (`Three::worn`), and
-        // where everyone is on their own nobody wears them (granskning
-        // 0099, fynd 3).
-        .chain(far_parts_of(0..2 * figures::TO_A_SIDE))
-        .chain(faction_parts())
-        .chain(far_parts_of(2 * figures::TO_A_SIDE..figures::AGENTS))
         .chain(rest)
 }
 
@@ -1110,9 +1049,12 @@ impl Default for Three {
 
 impl Three {
     pub fn new() -> Three {
+        // (What a page before this drew is nothing to this one.)
+        drawn();
         Three {
             skar: crate::skar::Skar::new(),
             hands: crate::hands::Hands::new(),
+            teams: crate::lag::Teams::new(),
             looks: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
             look_mask: [0; MAPS.len()],
             away: [[[Up::Not; models::LOOK_PARTS]; look::LOOKS]; MAPS.len()],
@@ -1122,8 +1064,6 @@ impl Three {
             marks: [Up::Not; MAPS.len()],
             domes: [Up::Not; MAPS.len()],
             skirts: [[Up::Not; models::SKIRT_PARTS]; MAPS.len()],
-            parts: [[Up::Not; part::PARTS]; figures::AGENTS],
-            far_parts: [[Up::Not; part::PARTS]; figures::AGENTS],
             arms: [Up::Not; weapons::WEAPONS.len()],
             blades: [Up::Not; weapons::blade::KINDS],
             butterfly: [Up::Not; 2],
@@ -1149,7 +1089,6 @@ impl Three {
             props: [Up::Not; props::SHAPES],
             hold: false,
             ridden: false,
-            worn: [arena_rules::faction::NONE; 2],
             #[cfg(test)]
             see_all: false,
             built: 0,
@@ -1163,15 +1102,6 @@ impl Three {
         jobs(only)
             .filter(|j| j.map().is_none_or(|k| k == only))
             .all(|j| self.done(j))
-    }
-
-    /// Forget the agents' parts as seen from far off, so that every
-    /// figure is drawn with its near ones, and draw every figure, in view
-    /// or not: for the tests of which part is drawn.
-    #[cfg(test)]
-    pub fn without_far_parts(&mut self) {
-        self.far_parts = [[Up::Not; part::PARTS]; figures::AGENTS];
-        self.see_all = true;
     }
 
     /// A point light this frame at `at`, of `color`, reaching `reach`
@@ -1241,14 +1171,19 @@ impl Three {
         // What the hands are made of: every relief before the first matter,
         // and what bends after them.
         self.hands.reliefs(f)?;
-        let own = self.hands.matters();
+        let held = self.hands.images();
+        self.teams.settle();
+        self.teams.reliefs(f, &held)?;
+        let mut own = self.hands.matters();
+        own.extend(self.teams.matters(&held));
         match dress {
             Some((_, v, _)) => self.skar.matters(f, v.now, &own)?,
             None => own.iter().try_for_each(|m| f.matter(m))?,
         }
         self.hands.bends(f)?;
+        self.teams.bends(f)?;
         // (As many triangles as they cost: eight a triangle.)
-        let fuel = (self.hands.fuel() / 8.0) as u64;
+        let fuel = ((self.hands.fuel() + self.teams.fuel()) / 8.0) as u64;
         tally(|t| t.drawn.fetch_add(fuel, Relaxed));
         if let Some((scene, v, _)) = dress {
             self.skar.grows(f, scene, &v.eye, v.now)?;
@@ -1291,8 +1226,6 @@ impl Three {
             Job::Prop(_, s) => &mut self.props[s],
             Job::Dome(k) => &mut self.domes[k],
             Job::Skirts(k, p) => &mut self.skirts[k][p],
-            Job::Part(t, p) => &mut self.parts[t][p],
-            Job::FarPart(t, p) => &mut self.far_parts[t][p],
             Job::Arm(a) => &mut self.arms[usize::from(a)],
             Job::Blade(k) => &mut self.blades[usize::from(k)],
             Job::Butterfly(b) => &mut self.butterfly[usize::from(b)],
@@ -1311,9 +1244,8 @@ impl Three {
     }
 
     fn done(&self, job: Job) -> bool {
-        // A map in its own dress is its floor alone: all of it is built as
-        // that (`crate::skar`).
-        if !matches!(job, Job::Floor(_)) && job.map().is_some_and(crate::skar::on) {
+        // A map in its own dress is built as its floor.
+        if job.replaced() {
             return true;
         }
         let up = match job {
@@ -1339,8 +1271,6 @@ impl Three {
             Job::Prop(_, s) => self.props[s],
             Job::Dome(k) => self.domes[k],
             Job::Skirts(k, p) => self.skirts[k][p],
-            Job::Part(t, p) => self.parts[t][p],
-            Job::FarPart(t, p) => self.far_parts[t][p],
             Job::Arm(a) => self.arms[usize::from(a)],
             Job::Blade(k) => self.blades[usize::from(k)],
             Job::Butterfly(b) => self.butterfly[usize::from(b)],
@@ -1457,56 +1387,6 @@ impl Three {
         self.nades.iter().all(|u| u.done()) && self.flame.done() && self.scorch.done()
     }
 
-    /// The agents of the factions [`Three::worn`].
-    fn worn_agents(&self) -> impl Iterator<Item = core::ops::Range<usize>> + use<> {
-        let worn = self.worn;
-        worn.into_iter()
-            .filter(|&f| f < arena_rules::faction::COUNT)
-            .map(|f| {
-                let first = 2 * figures::TO_A_SIDE + usize::from(f) * figures::TO_A_FACTION;
-                first..first + figures::TO_A_FACTION
-            })
-    }
-
-    /// Their parts as they are seen near, then far off.
-    fn worn_jobs(&self) -> impl Iterator<Item = Job> + use<> {
-        self.worn_agents()
-            .flat_map(agents_parts)
-            .chain(self.worn_agents().flat_map(far_parts_of))
-    }
-
-    /// The agent figure `i` is drawn as (Arena 24): its own ([`agent`])
-    /// once all its parts are up; a faction's not yet up as the first of
-    /// its faction when that one is, else as the agent its side had
-    /// before the factions, so that the two teams are not drawn alike
-    /// while their clothes load (granskning 0099, fynd 2).
-    fn dressed(&self, c: &Client, i: usize) -> usize {
-        let a = agent(c, i);
-        if a < 2 * figures::TO_A_SIDE || self.agent_up(a) {
-            return a;
-        }
-        let first = figures::first_of(a);
-        if self.agent_up(first) {
-            return first;
-        }
-        let team = c.world.fig[i.min(SLOTS - 1)].team();
-        // (Two by two in a race, Arena 32.)
-        figures::agent_of(usize::from(team % 2), i)
-    }
-
-    /// Whether every part agent `a` wears is uploaded (as it is seen near).
-    fn agent_up(&self, a: usize) -> bool {
-        agents_parts(a..a + 1).all(|j| self.done(j))
-    }
-
-    /// Whether the parts of the factions the match is of are uploaded, as
-    /// they are seen near.
-    pub fn worn_ready(&self) -> bool {
-        self.worn_agents()
-            .flat_map(agents_parts)
-            .all(|j| self.done(j))
-    }
-
     /// How much of what the map `k` is drawn with is uploaded, of 1.
     pub fn share(&self, k: usize) -> f32 {
         let needs = || jobs(k).take(OWN_JOBS + SHARED_JOBS);
@@ -1542,61 +1422,29 @@ impl Three {
         let dear = |j: &Job| {
             matches!(
                 j,
-                Job::Skirts(..)
-                    | Job::Cloud
-                    | Job::Arm(_)
-                    | Job::Blade(_)
-                    | Job::Butterfly(_)
-                    | Job::FarPart(..)
+                Job::Skirts(..) | Job::Cloud | Job::Arm(_) | Job::Blade(_) | Job::Butterfly(_)
             ) || (!self.ridden && matches!(j, Job::Prop(_, s) if is_bike(*s)))
-                // A faction's agent not worn in this match (Arena 24).
-                || matches!(j, Job::Part(a, _) if *a >= 2 * figures::TO_A_SIDE)
         };
-        // (After what the map, the hands and the grenades need, before the
-        // other factions' and the parts seen from far off.)
-        // (Once the grenades are up, before the six's other parts:
-        // granskning 0099, fynd 3. Far off only where there is room.)
-        let worn = if self.nades_ready() {
-            self.worn_jobs()
-                .find(|j| !self.done(*j) && !(self.hold && matches!(j, Job::FarPart(..))))
-        } else {
-            None
-        };
-        let Some(job) = worn.or_else(|| {
-            jobs(first).find(|j| {
-                !self.done(*j)
-                    && (others || j.map().is_none_or(|k| k == first))
-                    && !(self.hold && dear(j))
-            })
+        let Some(job) = jobs(first).find(|j| {
+            !self.done(*j)
+                && (others || j.map().is_none_or(|k| k == first))
+                && !(self.hold && dear(j))
         }) else {
             return Ok(None);
         };
         if let Job::Floor(k) = job {
             if crate::skar::on(k) {
-                if self.skar.builds()? {
+                if self.skar.builds(k)? {
                     *self.slot(job) = Up::Empty;
                     self.built += 1;
                 }
                 return Ok(Some(Up::Not));
             }
         }
-        // An agent's part is read from the figures' file straight into
-        // what is uploaded (`figures::figure_bytes`).
         if let Job::Prop(_, k) = job {
             *self.slot(job) = up(&props::prop_bytes(k))?;
             self.built += 1;
             return Ok(Some(*self.slot(job)));
-        }
-        if let Job::Part(a, p) | Job::FarPart(a, p) = job {
-            let bytes = figures::figure_bytes(a, p, matches!(job, Job::FarPart(..)));
-            let up = if bytes.len() <= 8 {
-                Up::Empty
-            } else {
-                up(&bytes)?
-            };
-            *self.slot(job) = up;
-            self.built += 1;
-            return Ok(Some(up));
         }
         let model: Model = match job {
             Job::Floor(k) => {
@@ -1694,7 +1542,6 @@ impl Three {
             }
             Job::Dome(k) => models::dome(150.0, 32, 10, weather(MAPS[k].theme).sun_dir),
             Job::Skirts(k, p) => models::skirts(&MAPS[k], 4.0, p),
-            Job::Part(a, p) | Job::FarPart(a, p) => models::figure_part(p, a),
             Job::Prop(..) => Model::new(),
             Job::Arm(a) => models::weapon(a),
             Job::Blade(k) => models::knife(k),
@@ -1737,13 +1584,12 @@ impl Three {
 /// it one is a few pixels.
 const DROPS_SEEN: f32 = 45.0;
 
-/// How far off, in metres, a figure is drawn with its parts as they are
-/// seen from far off (`figures::far_of`): six figures in view were a
-/// sixth of a frame (granskning 0087, fynd 1).
+/// How far off, in metres, a figure is drawn without what is small about it
+/// (`crate::lag` says what shape it has).
 pub const FIGURE_FAR: f32 = 12.0;
 /// In a race (Arena 32), where twelve figures on six bikes ride in a
-/// pack, a figure is drawn as from far off nearer, and so is a bike: the
-/// pack in front was two thirds of a frame.
+/// pack, nearer, and so is a bike drawn as from far off: the pack in front
+/// was two thirds of a frame.
 pub const RACE_FAR: f32 = 7.0;
 pub const RACE_BIKE_FAR: f32 = 9.0;
 
@@ -1916,6 +1762,7 @@ impl Three {
     pub fn draw(&self, f: &mut Frame, c: &Client, v: &View) -> Result<(), VyError> {
         {
             self.hands.clear();
+            self.teams.clear();
             let mut after = self.after.borrow_mut();
             after.lights.clear();
             after.glass.clear();
@@ -3540,17 +3387,20 @@ impl Three {
         // as (granskning 0104, fynd 9): no weapon's model is number MAX.
         let c4 = alive && fig.hand == weapons::C4_HAND;
         let arm = if c4 { (u8::MAX, 0) } else { (wid, fig.blade) };
-        let far = away(v.eye.at, at) > if c.race() { RACE_FAR } else { FIGURE_FAR };
-        self.posed(
-            f,
-            &pose,
-            &base,
-            self.dressed(c, i),
-            arm,
-            fig.has(flag::HELMET),
-            flash,
-            far,
-        )?;
+        let off = away(v.eye.at, at);
+        let far = off > if c.race() { RACE_FAR } else { FIGURE_FAR };
+        // (A pack in a race is drawn simpler, and what a scope brings near is
+        // near.)
+        let zoom = (v.eye.focal * 0.7536 / v.eye.centre[1]).max(1.0);
+        let seen = off * if c.race() { 1.7 } else { 1.0 } / zoom;
+        let mut who = who(c, i);
+        who.weapon = wid;
+        who.made = !c4 && (wid != weapons::KNIFE || fig.blade == 0);
+        self.teams.stand(&base, &pose, &stance, who, seen);
+        if pose.armed {
+            let made = self.teams.arms();
+            self.armed(f, &mul(&base, &pose.weapon), arm, made, flash)?;
+        }
         if c4 && pose.armed && !far {
             self.c4_pack(f, &mul(&base, &pose.weapon), false)?;
         }
@@ -3588,134 +3438,37 @@ impl Three {
         Ok(())
     }
 
-    /// A figure in a pose, with its weapon; `far` off, as its parts seen
-    /// from far off.
-    #[allow(clippy::too_many_arguments)]
-    fn posed(
+    /// The weapon in a figure's hands, held at `gun`, and its flash if it has
+    /// just fired; one that is `made` for the hands is drawn with them.
+    fn armed(
         &self,
         f: &mut Frame,
-        pose: &rig::Pose,
-        base: &M34,
-        agent: usize,
+        gun: &M34,
         (wid, make): (u8, u8),
-        helmet: bool,
+        made: bool,
         flash: Option<i64>,
-        far: bool,
     ) -> Result<(), VyError> {
-        self.body(f, agent, base, &pose.parts, helmet, true, far)?;
-        if !pose.armed {
+        let Some(id) = self.arm(wid, make) else {
             return Ok(());
-        }
-        if let Some(id) = self.arm(wid, make) {
-            let gun = mul(base, &pose.weapon);
-            let mut m = Mesh::new(gun);
+        };
+        if !made {
+            let mut m = Mesh::new(*gun);
             m.image = Some(ResourceId(image::METAL));
             m.gloss = 0.5;
             put(f, id, &m)?;
-            // A flash at its muzzle when it has just fired.
-            // (Not a silenced pistol's, granskning 0102, fynd 8.)
-            let flashes = weapons::get(wid).magazine > 0 && !weapons::quiet(wid);
-            if let Some(when) = flash.filter(|_| flashes) {
-                if let Some(fl) = self.flash.id() {
-                    let at = mul(&gun, &shift([0.0, 0.03, muzzle(wid)]));
-                    let mut g = Glass::new(mul(&at, &models::flash_turn(when)), 1.0);
-                    g.tint = [3.6, 3.0, 2.0];
-                    g.additive = true;
-                    let p = [at[3], at[7], at[11]];
-                    let eye = self.after.borrow().eye;
-                    self.lay(fl, &g, eye);
-                    self.shine(p, [3.0, 2.2, 1.0], 4.0, eye);
-                }
-            }
         }
-        Ok(())
-    }
-
-    /// The parts of a body of `agent` (`figures`), each placed by `parts`
-    /// and all by `base`; under a helmet, the head without what the agent
-    /// wears on it.
-    #[allow(clippy::too_many_arguments)]
-    fn body(
-        &self,
-        f: &mut Frame,
-        agent: usize,
-        base: &M34,
-        parts: &[(usize, M34)],
-        helmet: bool,
-        casts: bool,
-        far: bool,
-    ) -> Result<(), VyError> {
-        let agent = agent.min(figures::AGENTS - 1);
-        // An agent not yet built is drawn as the first of its side, and a
-        // head under a helmet not yet built as the head; one far off as
-        // its parts seen from far off, those that are up.
-        // A faction's agent (Arena 24) is drawn whole or not at all: until
-        // all its parts are up, as the first of the faction, and before
-        // that as the blue side's first. (A figure of half one agent and
-        // half another was seen for a moment at the start of a match.)
-        let agent = if agent < 2 * figures::TO_A_SIDE || self.agent_up(agent) {
-            agent
-        } else if self.agent_up(figures::first_of(agent)) {
-            figures::first_of(agent)
-        } else {
-            0
-        };
-        let first = figures::first_of(agent);
-        let side_first = if first < 2 * figures::TO_A_SIDE {
-            first
-        } else {
-            0
-        };
-        let model = |a: usize, p: usize| {
-            far.then(|| self.far_parts[a][p].id())
-                .flatten()
-                .or_else(|| self.parts[a][p].id())
-                .or_else(|| self.parts[first][p].id())
-                .or_else(|| self.parts[side_first][p].id())
-        };
-        let mut draw = |p: usize, m: &M34| -> Result<(), VyError> {
-            // Under a helmet: the agent's own head without what it wears
-            // on it, or its head when that is the same shape (one who
-            // wears nothing on it), and only then the first's (granskning
-            // 0085, fynd 3).
-            let shown = if p == part::HEAD && helmet {
-                let same = figures::shape_of(agent, part::HEAD_BARE)
-                    == figures::shape_of(agent, part::HEAD);
-                let head = if same { part::HEAD } else { part::HEAD_BARE };
-                far.then(|| self.far_parts[agent][head].id())
-                    .flatten()
-                    .or_else(|| self.parts[agent][part::HEAD_BARE].id())
-                    .or_else(|| same.then(|| self.parts[agent][part::HEAD].id()).flatten())
-                    .or_else(|| model(first, part::HEAD_BARE))
-                    .or_else(|| model(agent, part::HEAD))
-            } else {
-                model(agent, p)
-            };
-            let Some(id) = shown else {
-                return Ok(());
-            };
-            let mut mesh = Mesh::new(mul(base, m));
-            // Cloth has a weave; skin and leather have not.
-            if !matches!(
-                p,
-                part::HEAD
-                    | part::HEAD_BARE
-                    | part::HAND
-                    | part::HAND_ON_FORE
-                    | part::BOOT
-                    | part::HELMET
-            ) {
-                mesh.image = Some(ResourceId(image::CLOTH));
-            }
-            mesh.gloss = if p == part::HELMET { 0.3 } else { 0.06 };
-            mesh.casts = casts;
-            put(f, id, &mesh)
-        };
-        for (p, m) in parts {
-            draw(*p, m)?;
-            if *p == part::HEAD && helmet {
-                draw(part::HELMET, m)?;
-            }
+        // A flash at its muzzle when it has just fired.
+        // (Not a silenced pistol's, granskning 0102, fynd 8.)
+        let flashes = weapons::get(wid).magazine > 0 && !weapons::quiet(wid);
+        if let (Some(when), Some(fl)) = (flash.filter(|_| flashes), self.flash.id()) {
+            let at = mul(gun, &shift([0.0, 0.03, muzzle(wid)]));
+            let mut g = Glass::new(mul(&at, &models::flash_turn(when)), 1.0);
+            g.tint = [3.6, 3.0, 2.0];
+            g.additive = true;
+            let p = [at[3], at[7], at[11]];
+            let eye = self.after.borrow().eye;
+            self.lay(fl, &g, eye);
+            self.shine(p, [3.0, 2.2, 1.0], 4.0, eye);
         }
         Ok(())
     }
@@ -3827,88 +3580,26 @@ impl Three {
         let nade = c.nade_in_hand();
         // Explosive is held in the fist as a grenade is (Arena 27).
         let c4 = c.hand == weapons::C4_HAND;
-        let (grip_frame, grips) = match nade {
-            Some(_) => (nade_frame, [None, Some(round_nade())]),
-            None if c4 => (nade_frame, [None, Some(round_nade())]),
-            None => (grip_frame, grips(wid, make)),
+        let grip_frame = if nade.is_some() || c4 {
+            nade_frame
+        } else {
+            grip_frame
         };
-        // The arms: from shoulders beside the eye to the weapon.
-        let you = self.dressed(c, usize::from(c.you));
-        // How each hand holds, in the weapon's frame: where the wrist is,
-        // and for a gun the way from it to the knuckles and the way the
-        // palm faces (the fingers curl that way). The trigger hand is at
-        // the grip, its palm to the left of it and its fingers round the
-        // front; the other under the fore-end, palm up, its fingers round
-        // the right of it. A knife's hand goes on along the forearm. (The
-        // model is a left hand: the right one is it mirrored,
-        // `models::part::HAND`.)
-        let front = turned(&world, [0.0, 0.0, 1.0]);
-        // The new hands, once they are there, and the weapon made for them
-        // (of the knives the one every figure has).
-        let ready = self.hands.ready();
-        let own = ready && !fist && self.hands.has(wid) && (wid != weapons::KNIFE || make == 0);
-        if ready {
-            let does = Does {
-                weapon: (!fist).then_some(wid),
-                shot: v.now.saturating_sub(c.cases[0]),
-                loading: loading.filter(|_| !fist),
-                raise: v.raise,
-                rounds: c.rounds().0,
-                now: v.now,
-                eye: world,
-                lit: v.now < c.flash_until,
-                shirt: lin(
-                    figures::PALETTES[you][figures::stuff::SHIRT].map(|c| f32::from(c) / 255.0)
-                ),
-            };
-            self.hands.hold(&grip_frame, &does, own.then_some(&drawn))?;
-        }
-        let old = if ready { [None, None] } else { grips };
-        for (k, grip) in old.into_iter().enumerate() {
-            let Some((wrist, how)) = grip else {
-                continue;
-            };
-            let side = if k == 0 { -1.0 } else { 1.0 };
-            let shoulder = at(
-                &world,
-                if k == 0 {
-                    [-0.1, -0.3, 0.02]
-                } else {
-                    [0.22, -0.3, -0.06]
-                },
-            );
-            let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
-            let wrist = at(&grip_frame, wrist);
-            let (upper, fore) = rig::arm(shoulder, wrist, pole, front);
-            let hand = match how {
-                Some((to_knuckles, palm)) => crate::math::limb(
-                    wrist,
-                    unit(turned(&grip_frame, to_knuckles), [0.0, -1.0, 0.0]),
-                    turned(&grip_frame, palm),
-                ),
-                None => mul(&fore, &shift([0.0, -rig::FORE, 0.0])),
-            };
-            let hand = if k == 1 {
-                mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
-            } else {
-                hand
-            };
-            // The hand under a fore-end holds it as a fore-end is held,
-            // and so does the hand round a knife's handle: every finger
-            // round it and the thumb along it towards the blade. Only a
-            // gun's trigger hand has its first finger along the trigger.
-            let shape = if k == 0 || hold(wid) == Hold::Blade || nade.is_some() || c4 {
-                part::HAND_ON_FORE
-            } else {
-                part::HAND
-            };
-            let parts = [
-                (part::UPPER_ARM, rig::sided(upper, side)),
-                (part::FOREARM, rig::sided(fore, side)),
-                (shape, hand),
-            ];
-            self.body(f, you, &Mesh::IDENTITY, &parts, false, false, false)?;
-        }
+        // The hands on it, and the weapon made for them (of the knives the one
+        // every figure has).
+        let own = !fist && self.hands.has(wid) && (wid != weapons::KNIFE || make == 0);
+        let does = Does {
+            weapon: (!fist).then_some(wid),
+            shot: v.now.saturating_sub(c.cases[0]),
+            loading: loading.filter(|_| !fist),
+            raise: v.raise,
+            rounds: c.rounds().0,
+            now: v.now,
+            eye: world,
+            lit: v.now < c.flash_until,
+            shirt: shirt(c),
+        };
+        self.hands.hold(&grip_frame, &does, own.then_some(&drawn))?;
         if c4 {
             let frame = mul(&nade_frame, &mul(&shift([0.0, 0.01, 0.02]), &turn_x(-0.4)));
             self.c4_pack(f, &frame, false)?;
@@ -4201,9 +3892,8 @@ impl Three {
         ];
         let frame = mul(&shift(feet), &turn_y(v.eye.yaw));
         self.skis(f, &frame, paint, Skis::Worn, false, false)?;
-        let you = self.dressed(c, usize::from(c.you));
         let world = v.eye.world();
-        let front = turned(&world, [0.0, 0.0, 1.0]);
+        let mut holds = [[[0.0; 3]; 3]; 2];
         for (k, side) in [(0usize, -1.0f32), (1, 1.0)] {
             // (Higher and further ahead than a figure's hands, at the foot
             // of the view, as a bike's grips are: the pole from there
@@ -4231,31 +3921,13 @@ impl Three {
                 put(f, id, &m)?;
             }
             // The thumb up along the pole, the palm in.
-            let (wrist, how) = closed(grip, [0.0, 1.0, 0.0], [-side, 0.0, 0.0], side > 0.0);
-            let Some((to_knuckles, palm)) = how else {
-                continue;
-            };
-            let shoulder = at(&world, [side * 0.2, -0.3, -0.04]);
-            let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
-            let wrist = at(&frame, wrist);
-            let (upper, fore) = rig::arm(shoulder, wrist, pole, front);
-            let hand = crate::math::limb(
-                wrist,
-                unit(turned(&frame, to_knuckles), [0.0, -1.0, 0.0]),
-                turned(&frame, palm),
-            );
-            let hand = if k == 1 {
-                mul(&hand, &sized([-1.0, 1.0, 1.0]))
-            } else {
-                hand
-            };
-            let parts = [
-                (part::UPPER_ARM, rig::sided(upper, side)),
-                (part::FOREARM, rig::sided(fore, side)),
-                (part::HAND_ON_FORE, hand),
+            holds[k] = [
+                at(&frame, grip),
+                turned(&pole, [0.0, 1.0, 0.0]),
+                turned(&frame, [-side, 0.0, 0.0]),
             ];
-            self.body(f, you, &Mesh::IDENTITY, &parts, false, false, false)?;
         }
+        self.hands.grips(&holds, &world, shirt(c))?;
         Ok(())
     }
 
@@ -4280,40 +3952,15 @@ impl Three {
         );
         let frame = mul(&world, &local);
         self.bike(f, &frame, paint, cranked, false, false)?;
-        let you = self.dressed(c, usize::from(c.you));
-        let front = turned(&world, [0.0, 0.0, 1.0]);
-        for (k, side) in [(0usize, -1.0f32), (1, 1.0)] {
-            // The thumb inwards along the grip, the palm down and ahead.
-            let (wrist, how) = closed(
-                [side * g[0], g[1], g[2]],
-                [-side, 0.0, 0.0],
-                [0.0, -0.86, 0.5],
-                side > 0.0,
-            );
-            let Some((to_knuckles, palm)) = how else {
-                continue;
-            };
-            let shoulder = at(&world, [side * 0.2, -0.3, -0.04]);
-            let pole = turned(&world, [side * 0.8, -1.0, -0.2]);
-            let wrist = at(&frame, wrist);
-            let (upper, fore) = rig::arm(shoulder, wrist, pole, front);
-            let hand = crate::math::limb(
-                wrist,
-                unit(turned(&frame, to_knuckles), [0.0, -1.0, 0.0]),
-                turned(&frame, palm),
-            );
-            let hand = if k == 1 {
-                mul(&hand, &sized([-1.0, 1.0, 1.0]))
-            } else {
-                hand
-            };
-            let parts = [
-                (part::UPPER_ARM, rig::sided(upper, side)),
-                (part::FOREARM, rig::sided(fore, side)),
-                (part::HAND_ON_FORE, hand),
-            ];
-            self.body(f, you, &Mesh::IDENTITY, &parts, false, false, false)?;
-        }
+        // The thumb inwards along the grip, the palm down and ahead.
+        let holds = [-1.0f32, 1.0].map(|side| {
+            [
+                at(&frame, [side * g[0], g[1], g[2]]),
+                turned(&frame, [-side, 0.0, 0.0]),
+                turned(&frame, [0.0, -0.86, 0.5]),
+            ]
+        });
+        self.hands.grips(&holds, &world, shirt(c))?;
         Ok(())
     }
 }
@@ -4344,19 +3991,39 @@ fn pole_frame(tip: V3, hand: V3) -> M34 {
 /// far under the eye and before it, in metres (`Three::ridden`).
 const RIDDEN_GRIPS: [f32; 2] = [-0.22, 0.5];
 
-/// Which agent (`figures`) figure `i` of the world is: of its side, the
-/// one its place in the world's list says, so that it keeps its clothes
-/// when others come and go, and every page sees the same (granskning
-/// 0085, fynd 5). Where everyone is on their own, everyone else is of the
-/// other side, and the player of the blue; where the teams are of
-/// factions, of the team's faction.
-pub(crate) fn agent(c: &Client, i: usize) -> usize {
+/// The colour of the player's own sleeves, as light.
+fn shirt(c: &Client) -> [f32; 3] {
+    crate::lag::SLEEVES[who(c, usize::from(c.you)).team]
+}
+
+/// What factions the blue and the red of the world are of, where there are
+/// teams.
+pub(crate) fn factions(c: &Client) -> [u8; 2] {
     if c.world.setup.mode == mode::LAST {
-        return figures::agent_of(usize::from(i != usize::from(c.you)), i);
+        [arena_rules::faction::NONE; 2]
+    } else {
+        [0, 1].map(|team| c.faction_of_team(team))
     }
-    // A team of a faction wears the faction's (Arena 24).
+}
+
+/// Who figure `i` of the world is (`crate::lag`): of its team, and where
+/// everyone is on their own the player is of the blue and the rest of the
+/// red.
+pub(crate) fn who(c: &Client, i: usize) -> crate::lag::Who {
     let team = c.world.fig[i.min(SLOTS - 1)].team();
-    figures::agent_of_faction(c.faction_of_team(team), usize::from(team % 2), i)
+    let alone = c.world.setup.mode == mode::LAST;
+    crate::lag::Who {
+        team: if alone {
+            usize::from(i != usize::from(c.you))
+        } else {
+            usize::from(team % 2)
+        },
+        faction: factions(c)[usize::from(team % 2)],
+        place: i,
+        helmet: c.world.fig[i.min(SLOTS - 1)].has(flag::HELMET),
+        weapon: weapons::KNIFE,
+        made: false,
+    }
 }
 
 /// How near the eye the scene is drawn from, and how far.
@@ -5072,80 +4739,6 @@ fn hold(wid: u8) -> Hold {
     }
 }
 
-/// How a hand holds, in the weapon's frame: where the wrist is, and for a
-/// gun the way from it to the knuckles and the way the palm faces.
-type Grip = (V3, Option<(V3, V3)>);
-
-/// How the player's two hands hold weapon `wid` in the first person, the
-/// other hand first and the trigger hand second (`Three::held`). A gun's
-/// hands are put so that what they close round, the hole of the fist
-/// (`models::FIST`), is its grip and its fore-end (`arms::grip`,
-/// `arms::fore`), and so that it runs through the hole as a grip runs
-/// across a palm (`models::GRIP_SLANT`).
-/// A hand closed round what runs through `at` towards `top` (the way its
-/// thumb is), its palm facing `palm` (square to `top`): the right hand
-/// (the model mirrored) or the left. In the hand's frame what it holds
-/// runs towards the thumb along (∓1, −GRIP_SLANT, 0); the way to the
-/// knuckles follows from that and from the palm.
-fn closed(at: V3, top: V3, palm: V3, right: bool) -> Grip {
-    let g = unit(top, [0.0, 1.0, 0.0]);
-    let z = unit(sub(palm, scale(g, dot(palm, g))), [-1.0, 0.0, 0.0]);
-    let k = models::GRIP_SLANT;
-    let across = cross(z, g);
-    let across = if right { scale(across, -1.0) } else { across };
-    let to_knuckles = unit(add(scale(g, k), across), [0.0, 0.0, 1.0]);
-    let y = scale(to_knuckles, -1.0);
-    let (fy, fz) = models::FIST;
-    let wrist = sub(at, add(scale(y, fy), scale(z, fz)));
-    (wrist, Some((to_knuckles, z)))
-}
-
-/// The middle of a grenade, in its own frame (`models::grenade`): what
-/// the hand that holds it closes round.
-pub(crate) const NADE_MIDDLE: V3 = [0.0, 0.036, 0.0];
-
-/// The right hand closed round a grenade, upright in the fist, in the
-/// grenade's frame.
-pub(crate) fn round_nade() -> Grip {
-    closed(NADE_MIDDLE, [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], true)
-}
-
-fn grips(wid: u8, make: u8) -> [Option<Grip>; 2] {
-    let (grip_at, rake) = crate::arms::grip(wid);
-    let raked = |v: V3| crate::math::turned(&turn_x(rake), v);
-    let trigger = closed(grip_at, raked([0.0, 1.0, 0.0]), [-1.0, 0.0, 0.0], true);
-    match hold(wid) {
-        Hold::Long => [
-            Some(closed(
-                crate::arms::fore(wid),
-                [0.0, 0.0, 1.0],
-                [0.0, 1.0, 0.0],
-                false,
-            )),
-            Some(trigger),
-        ],
-        Hold::Short => [None, Some(trigger)],
-        // The knife's handle, in the knife's frame: along it, or for the
-        // curved knife tilted up as its handle is (`arms::knife`). The
-        // fist closes round it with the thumb towards the blade.
-        Hold::Blade => {
-            let along = if make == 3 {
-                [
-                    0.0,
-                    sin(crate::arms::CURVED_HANDLE),
-                    cos(crate::arms::CURVED_HANDLE),
-                ]
-            } else {
-                [0.0, 0.0, 1.0]
-            };
-            [None, Some(closed([0.0; 3], along, [-1.0, 0.0, 0.0], true))]
-        }
-        // A bike's hands are on its grips (`Three::ridden`), and a skier's
-        // on its poles (`Three::skied`).
-        Hold::Bike | Hold::Skis => [None, None],
-    }
-}
-
 /// How far before its grip the muzzle of weapon `wid` is.
 fn muzzle(wid: u8) -> f32 {
     match wid {
@@ -5402,8 +4995,8 @@ pub(crate) mod tests {
             // (A shape of a prop that a map has none of is no model of
             // its own: it counts as done.)
             .filter(|j| !matches!(*j, Job::Prop(k, s) if !props::uses(&MAPS[k], s)))
-            // (And a map in its own dress is its floor alone.)
-            .filter(|j| matches!(j, Job::Floor(_)) || !j.map().is_some_and(crate::skar::on))
+            // (And a map in its own dress is its floor.)
+            .filter(|j| !j.replaced())
             .count()
     }
     use super::*;
@@ -5894,158 +5487,6 @@ pub(crate) mod tests {
         // The same picture at twice the pixels each way has more room,
         // not less.
         assert!(at(1280.0, 800.0, 2.0, 1.0) > usual);
-    }
-
-    /// The owner: the hands held the weapon the wrong way, the fingers
-    /// round nothing beside the grip. Each gun's trigger hand closes round
-    /// its grip, and a long gun's other hand round its fore-end: the hole
-    /// of the fist lies where `arms` says, whichever way the hand is
-    /// turned and whether the model is mirrored for the right hand.
-    #[test]
-    fn the_hands_close_round_the_grip_and_the_fore_end() {
-        let hole = [0.0, models::FIST.0, models::FIST.1];
-        // (The guns: a blade is held as the knife, Arena 25.)
-        for wid in (1..weapons::WEAPONS.len() as u8).filter(|&w| !weapons::melee(w)) {
-            let [other, trigger] = grips(wid, 0);
-            let held = |g: Grip, mirrored: bool| -> V3 {
-                let (wrist, how) = g;
-                let (to_knuckles, palm) = how.expect("a gun's hand closes");
-                let hand = crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm);
-                let hand = if mirrored {
-                    mul(&hand, &crate::math::sized([-1.0, 1.0, 1.0]))
-                } else {
-                    hand
-                };
-                at(&hand, hole)
-            };
-            let near = |a: V3, b: V3| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-4);
-            let g = held(trigger.expect("a trigger hand"), true);
-            assert!(near(g, crate::arms::grip(wid).0), "{wid}: {g:?}");
-            match (hold(wid), other) {
-                (Hold::Long, Some(o)) => {
-                    let f = held(o, false);
-                    assert!(near(f, crate::arms::fore(wid)), "{wid}: {f:?}");
-                }
-                (Hold::Short, None) => {}
-                (h, o) => panic!("{wid}: {h:?} {o:?}"),
-            }
-        }
-    }
-
-    /// The owner: the knife and its looks were silly, the hand open
-    /// beside the knife. The hand closes round every knife's handle, the
-    /// hole of its fist on the handle's middle, the handle running through
-    /// it as a grip runs across a palm, the thumb's end towards the blade;
-    /// and only one hand holds it. A grenade is held in the fist too.
-    #[test]
-    fn the_hand_closes_round_the_knife_s_handle() {
-        let hole = [0.0, models::FIST.0, models::FIST.1];
-        let thumbward = [-1.0, -models::GRIP_SLANT, 0.0];
-        for make in 0..weapons::blade::KINDS as u8 {
-            let [other, trigger] = grips(weapons::KNIFE, make);
-            assert!(other.is_none(), "{make}");
-            let (wrist, how) = trigger.expect("a hand round the handle");
-            let (to_knuckles, palm) = how.expect("closed");
-            let hand = mul(
-                &crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm),
-                &sized([-1.0, 1.0, 1.0]),
-            );
-            let middle = at(&hand, hole);
-            assert!(middle.iter().all(|v| v.abs() < 1e-4), "{make}: {middle:?}");
-            let along = unit(
-                sub(at(&hand, add(hole, scale(thumbward, 0.05))), middle),
-                [0.0; 3],
-            );
-            let handle = if make == 3 {
-                let a = crate::arms::CURVED_HANDLE;
-                [0.0, libm::sinf(a), libm::cosf(a)]
-            } else {
-                [0.0, 0.0, 1.0]
-            };
-            assert!(dot(along, handle) > 0.9999, "{make}: {along:?}");
-        }
-        // And a grenade in the hand: the fist round its middle.
-        let (wrist, how) = round_nade();
-        let (to_knuckles, palm) = how.expect("closed");
-        let hand = mul(
-            &crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm),
-            &sized([-1.0, 1.0, 1.0]),
-        );
-        let middle = at(&hand, hole);
-        assert!(
-            (0..3).all(|i| (middle[i] - NADE_MIDDLE[i]).abs() < 1e-4),
-            "{middle:?}"
-        );
-    }
-
-    /// The owner: the hands looked painted by a child. A grip lies across
-    /// a palm slanted, from the heel of the hand to the root of the first
-    /// finger (`models::GRIP_SLANT`): each hand is turned so that the line
-    /// that runs slanted through its fist is the line of its grip or its
-    /// fore-end, the thumb's end of it towards the top of the grip and
-    /// the front of the fore-end.
-    #[test]
-    fn a_grip_runs_across_the_palm_as_in_a_hand() {
-        let hole = [0.0, models::FIST.0, models::FIST.1];
-        let thumbward = [-1.0, -models::GRIP_SLANT, 0.0];
-        let along = |g: Grip, mirrored: bool| -> V3 {
-            let (wrist, how) = g;
-            let (to_knuckles, palm) = how.expect("a gun's hand closes");
-            let hand = crate::math::limb(wrist, unit(to_knuckles, [0.0, -1.0, 0.0]), palm);
-            let hand = if mirrored {
-                mul(&hand, &sized([-1.0, 1.0, 1.0]))
-            } else {
-                hand
-            };
-            unit(
-                sub(
-                    at(&hand, add(hole, scale(thumbward, 0.05))),
-                    at(&hand, hole),
-                ),
-                [0.0; 3],
-            )
-        };
-        // (The guns: a blade is held as the knife, Arena 25.)
-        for wid in (1..weapons::WEAPONS.len() as u8).filter(|&w| !weapons::melee(w)) {
-            let [other, trigger] = grips(wid, 0);
-            let rake = crate::arms::grip(wid).1;
-            let up = crate::math::turned(&turn_x(rake), [0.0, 1.0, 0.0]);
-            let a = along(trigger.expect("a trigger hand"), true);
-            assert!(dot(a, up) > 0.9999, "{wid}: {a:?}");
-            if let Some(o) = other {
-                let f = along(o, false);
-                assert!(dot(f, [0.0, 0.0, 1.0]) > 0.9999, "{wid}: {f:?}");
-            }
-        }
-    }
-
-    /// The fingers that close round a grip lie on it: from the middle
-    /// joint to the tip, none sinks into a grip as deep as a pistol's
-    /// more than a little, nor stands off it, at any finger's place along
-    /// the slanted grip; the first finger too when it goes round a
-    /// fore-end (`models::ROUND_FIRST`).
-    #[test]
-    fn the_fingers_lie_round_the_grip() {
-        let (yc, zc) = models::FIST;
-        let (a, b) = (0.025f32, 0.016f32);
-        let mut fingers: Vec<models::Finger> = models::FINGERS[1..].to_vec();
-        fingers.push(models::Finger {
-            bends: models::ROUND_FIRST,
-            ..models::FINGERS[0]
-        });
-        for f in &fingers {
-            let j = f.joints();
-            let half = |p: V3, q: V3| scale(add(p, q), 0.5);
-            for p in [j[1], half(j[1], j[2]), j[2], half(j[2], j[3]), j[3]] {
-                let (dy, dz) = (p[1] - (yc + models::GRIP_SLANT * p[0]), p[2] - zc);
-                let rho = libm::sqrtf((dy / a) * (dy / a) + (dz / b) * (dz / b));
-                let ang = libm::atan2f(dz / b, dy / a);
-                let (ca, sb) = (a * cos(ang), b * sin(ang));
-                let local = libm::sqrtf(ca * ca + sb * sb);
-                let gap = (rho - 1.0) * local - f.r;
-                assert!((-0.004..0.009).contains(&gap), "{}: {p:?} {gap}", f.x);
-            }
-        }
     }
 
     #[test]

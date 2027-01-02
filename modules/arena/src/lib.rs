@@ -53,10 +53,10 @@ extern crate alloc;
 mod account;
 mod arms;
 mod client;
-mod figures;
 mod hands;
 mod icons;
 mod keys;
+mod lag;
 mod math;
 mod menu;
 mod models;
@@ -97,8 +97,6 @@ mod review_0095;
 mod review_0096;
 #[cfg(test)]
 mod review_0097;
-#[cfg(test)]
-mod review_0099;
 #[cfg(test)]
 mod review_0100;
 #[cfg(test)]
@@ -984,7 +982,7 @@ impl Page {
     /// gulls, never so many voices that the game's own have no room, and less
     /// with ringing ears.
     fn play_airs(&mut self, yaw: f32, now: i64) {
-        let here = self.client.live && skar::on(usize::from(self.client.world.map));
+        let here = self.client.live && skar::at_sea(usize::from(self.client.world.map));
         if !here || self.voices.len() > VOICES / 2 {
             return;
         }
@@ -3337,6 +3335,14 @@ fn team_style(s: &Styles, team: u8) -> StyleId {
     s.team[usize::from(team.min(1))]
 }
 
+/// What is kept for the map's own models in a frame that loads something else
+/// as well: most of them cost a third of it.
+const BESIDE: u32 = 1_500_000;
+
+/// What is kept besides in a frame that loads what can wait: one that sees
+/// far, as from the town's tower, takes more than [`skar::Skar::taken`] reckons.
+const GENTLY: u32 = 1_500_000;
+
 impl App for Page {
     fn init(window: Window, _abi_minor: i32) -> Result<Self, VyError> {
         let white = Color::rgb(0xFF, 0xFF, 0xFF);
@@ -3480,24 +3486,32 @@ impl App for Page {
         } else {
             music::MENU_PACE
         };
-        // A team of a faction wears its own (Arena 24): those parts are
-        // built first.
-        self.three.worn = if alone || !self.client.live {
-            [arena_rules::faction::NONE; 2]
-        } else {
-            [0, 1].map(|t| self.client.faction_of_team(t))
-        };
+        self.three.teams.are(three::factions(&self.client));
+        // The hands and the teams' figures beside the map, from the first
+        // frame on: what is built of the map in a frame is a small part of
+        // what a frame has, and both are there when a round begins. What
+        // is seen only near (`Teams`) comes after.
+        if calm && !self.three.hands.ready() {
+            let map_too = if self.three.ready(map) { 0 } else { BESIDE };
+            let spent = self.three.skar.taken(map, drawn) + map_too;
+            self.three.hands.loads(spent)?;
+        } else if calm && !self.three.teams.ready() {
+            let map_too = if self.three.ready(map) { 0 } else { BESIDE };
+            let spent = self.three.skar.taken(map, drawn) + map_too;
+            self.three.teams.loads(spent)?;
+        }
         if calm {
             let bikes = self.client.race() && !self.three.bikes_ready();
-            if !self.three.ready(map)
-                || !self.three.nades_ready()
-                || !self.three.worn_ready()
-                || bikes
-            {
+            if !self.three.ready(map) || !self.three.nades_ready() || bikes {
                 self.three.build(map, !playing)?;
-            } else if self.three.hands.loads(skar::taken(map, drawn))? {
-                // (The hands and what is made for them, a little a frame.)
-            } else if dressed && self.client.live && self.airs.work() {
+            } else if self
+                .three
+                .teams
+                .loads(self.three.skar.taken(map, drawn) + GENTLY)?
+            {
+                // (What is seen of the two teams' figures near, a little a
+                // frame: they are seen in their simpler shapes until then.)
+            } else if dressed && self.client.live && skar::at_sea(map) && self.airs.work() {
                 // (The sea and its gulls, a little a frame.)
             } else if dressed && self.client.live && self.three.hold {
                 // (A take handed over is dear: not while several are in
@@ -3518,7 +3532,9 @@ impl App for Page {
                 self.making = self.three.build(map, false)?;
             }
         }
-        let ready = self.three.ready(map);
+        // (Nobody is to play against figures that are not there yet, nor see
+        // their own hands come.)
+        let ready = self.three.ready(map) && self.three.hands.ready() && self.three.teams.ready();
         if ready && self.want.is_some() {
             if let Link::Out { again } = self.link {
                 if now >= again {
@@ -3583,7 +3599,7 @@ impl App for Page {
         } else {
             eye.at
         };
-        self.three.skar.frames(0.001 * dt, seen, drawn, more);
+        self.three.skar.frames(map, 0.001 * dt, seen, (drawn, more));
         vy_sdk::span!("sound");
         self.play_music(now);
         self.play_cues(&eye, now);
