@@ -205,12 +205,6 @@ impl Rough {
         Some(part.bent(its, &stand.joints, first))
     }
 
-    /// The ball round all of the model, before it is placed.
-    #[cfg(feature = "gpu")]
-    pub(crate) fn ball(&self) -> Option<Ball> {
-        self.parts.first().map(|p| p.ball)
-    }
-
     /// The halves of part `k`.
     pub(crate) fn halves(&self, k: u32) -> Option<(u32, u32)> {
         self.parts[k as usize].halves
@@ -499,16 +493,18 @@ impl Placed {
         let v = &sc.view;
         let (e, all) = (apply(v, self.mid), stretch(v));
         let far = all * (len(self.mid) + self.r) + len([v[3], v[7], v[11]]);
-        let off = off(far);
-        let r = (self.r * all + off) * 1.001;
+        let wide = off(far);
+        let r = (self.r * all + wide) * 1.001;
         let (z0, z1) = (e[2] - r, e[2] + r);
         if z1 < sc.near || z0 > sc.far {
             return 0.0;
         }
-        if z0 < sc.near && off > 1e-4 * sc.near {
-            // What is cut at `near` may land on the other side of the eye.
+        // What is cut at `near` may land on the other side of the eye, where
+        // the ends of a side are that far from it.
+        if z0 < sc.near && off(z1 - z0) > 1e-4 * sc.near {
             return self.n * w as f64 * h as f64;
         }
+        let off = wide;
         let near = f64::from(z0.max(sc.near));
         let far = f64::from(z1.min(sc.far)).max(near);
         let (f, scale) = (f64::from(sc.focal), f64::from(scale));
@@ -570,6 +566,12 @@ impl Placed {
         };
         let ((wide, x), (high, y)) = (across(0), across(1));
         self.boxes((x, y), (wide, high))
+    }
+
+    /// The ball they all are in.
+    #[cfg(feature = "gpu")]
+    pub(crate) fn ball(&self) -> Ball {
+        (self.mid, self.r)
     }
 
     /// How many of `lights` may reach it.

@@ -616,6 +616,18 @@ impl Place {
     /// them in one order, so `own` is what the page's own images are made of:
     /// the figures', for one.
     pub fn matters(&self, f: &mut Frame, now: f32, own: &[Matter]) -> Result<(), VyError> {
+        self.matters_cut(f, now, own, &[])
+    }
+
+    /// The same, and which of the page's own images have holes in them: a
+    /// figure whose hair is cards with strands.
+    pub fn matters_cut(
+        &self,
+        f: &mut Frame,
+        now: f32,
+        own: &[Matter],
+        holes: &[Cut],
+    ) -> Result<(), VyError> {
         vy_sdk::span!("place: matters");
         for (image, depth) in [
             (BOTTOM, 0.012),
@@ -644,6 +656,9 @@ impl Place {
         })?;
         for matter in own {
             f.matter(matter)?;
+        }
+        for cut in holes {
+            f.cut(cut)?;
         }
         for (image, edge) in [
             (TRAIL, 0.5),

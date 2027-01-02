@@ -22,19 +22,39 @@ struct Arena {
     last: UnsafeCell<(usize, usize)>,
 }
 
+impl Arena {
+    const fn new() -> Self {
+        Arena {
+            buf: UnsafeCell::new([0; ARENA_BYTES]),
+            used: UnsafeCell::new(0),
+            last: UnsafeCell::new((0, 0)),
+        }
+    }
+}
+
 // SAFETY: modules are single-threaded (SPEC-4.2.3) and the host never
-// re-enters an export (SPEC-5.3.4); native tests run one host per thread
-// and touch the arena only from that thread.
+// re-enters an export (SPEC-5.3.4); natively each thread has its own.
 unsafe impl Sync for Arena {}
 
-static ARENA: Arena = Arena {
-    buf: UnsafeCell::new([0; ARENA_BYTES]),
-    used: UnsafeCell::new(0),
-    last: UnsafeCell::new((0, 0)),
-};
+#[cfg(target_arch = "wasm32")]
+fn arena() -> &'static Arena {
+    static ARENA: Arena = Arena::new();
+    &ARENA
+}
+
+/// A page under test is a thread's own, and many are tested at once: what one
+/// is handed never lies where another's does.
+#[cfg(not(target_arch = "wasm32"))]
+fn arena() -> &'static Arena {
+    std::thread_local! {
+        static ARENA: &'static Arena =
+            alloc::boxed::Box::leak(alloc::boxed::Box::new(Arena::new()));
+    }
+    ARENA.with(|a| *a)
+}
 
 fn base() -> *mut u8 {
-    ARENA.buf.get().cast()
+    arena().buf.get().cast()
 }
 
 /// The arena's start as the host sees it: its address on wasm32; natively
@@ -59,11 +79,11 @@ pub fn alloc(size: i32) -> i32 {
     }
     // SAFETY: single-threaded access, see `Sync` above.
     unsafe {
-        let used = &mut *ARENA.used.get();
+        let used = &mut *arena().used.get();
         let start = (*used + 7) & !7;
         let start = if start + size > ARENA_BYTES { 0 } else { start };
         *used = start + size;
-        *ARENA.last.get() = (start, size);
+        *arena().last.get() = (start, size);
         (origin() + start) as i32
     }
 }
@@ -112,7 +132,7 @@ pub fn write(data: &[u8]) -> Option<(i32, i32)> {
     }
     // SAFETY: `alloc` just reserved `len` bytes at this handle.
     unsafe {
-        let (start, _) = *ARENA.last.get();
+        let (start, _) = *arena().last.get();
         core::ptr::copy_nonoverlapping(data.as_ptr(), base().add(start), data.len());
     }
     Some((handle, len))
@@ -121,5 +141,5 @@ pub fn write(data: &[u8]) -> Option<(i32, i32)> {
 /// The last `(offset, size)` handed out, for tests.
 pub fn last() -> (usize, usize) {
     // SAFETY: single-threaded access, see `Sync` above.
-    unsafe { *ARENA.last.get() }
+    unsafe { *arena().last.get() }
 }

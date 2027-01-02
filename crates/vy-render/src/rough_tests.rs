@@ -13,7 +13,7 @@ use crate::stage::{look, models, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage};
 
 /// Numbers that are the same each time.
-struct Dice(u64);
+pub(crate) struct Dice(pub(crate) u64);
 
 impl Dice {
     fn next(&mut self) -> u64 {
@@ -23,7 +23,7 @@ impl Dice {
         self.0
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
 
@@ -147,7 +147,7 @@ impl Dice {
 const JOINTS: [usize; 8] = [0, 0, 0, 0, 1, 2, 7, 20];
 
 /// Models 1 to 8, the last four with a skin, and two pictures.
-fn cache(dice: &mut Dice) -> ImageCache {
+pub(crate) fn cache(dice: &mut Dice) -> ImageCache {
     let mut all = Vec::new();
     for joints in JOINTS {
         let side = 1 + dice.below(14);
@@ -178,7 +178,7 @@ fn scene(dice: &mut Dice, w: f32, h: f32) -> Scene {
 }
 
 /// A list of all that is counted, some of it left out.
-fn list(dice: &mut Dice, w: f32, h: f32) -> Vec<Op> {
+pub(crate) fn list(dice: &mut Dice, w: f32, h: f32) -> Vec<Op> {
     let flags = [
         0,
         m3::CASTS,
@@ -338,7 +338,7 @@ fn list(dice: &mut Dice, w: f32, h: f32) -> Vec<Op> {
     ops
 }
 
-const SIZES: [(u32, u32, f32); 3] = [(320, 200, 1.0), (96, 160, 2.0), (640, 48, 1.5)];
+pub(crate) const SIZES: [(u32, u32, f32); 3] = [(320, 200, 1.0), (96, 160, 2.0), (640, 48, 1.5)];
 
 /// SPEC-9.3.3: a part of a mesh never costs more than is said without a
 /// look at its triangles, and what its parts cost is what the mesh costs.

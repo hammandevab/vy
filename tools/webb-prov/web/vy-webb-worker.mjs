@@ -11,7 +11,7 @@ import { keeper, keepsUp, keptStore, openPage, openPackage, openParts, OverBudge
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
-  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo',
+  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo', 'measure',
   'lock', 'delta', 'audible', 'mute', 'listening', 'volume', 'mix', 'skip', 'fetched', 'fetchCap', 'text',
   'signed', 'identity', 'idGrant', 'padDrawn', 'tap',
 ]);
