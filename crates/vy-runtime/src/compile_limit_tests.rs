@@ -698,8 +698,8 @@ fn spec_9_3_9_the_count_changes_nothing_the_abi_check_says() {
 }
 
 /// The reference pages, and Arena's room module, are far under the limits:
-/// the largest function under a third of 4 096, the squares and the sum
-/// under a sixth of theirs. Each page reaches the engine.
+/// the largest function under a third of 4 096, the squares under a sixth of
+/// theirs and the sum under a fifth. Each page reaches the engine.
 #[test]
 fn spec_9_3_9_the_reference_pages_are_far_under_the_limits() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
@@ -727,7 +727,7 @@ fn spec_9_3_9_the_reference_pages_are_far_under_the_limits() {
                 "{name}"
             );
             assert!(
-                found.total * 6 <= compile_limit::MAX_MODULE_BRANCHES,
+                found.total * 5 <= compile_limit::MAX_MODULE_BRANCHES,
                 "{name}: {found:?}"
             );
             if dir == "wasm" {

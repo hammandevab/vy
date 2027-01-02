@@ -10,7 +10,7 @@ use arena_rules::geo::{M, STAND};
 use arena_rules::maps::{look, Map, MAPS};
 use arena_rules::shot::{self, V};
 use std::path::{Path, PathBuf};
-use vy_place::{Grown, Pack};
+use vy_place::{Fine, Grown, Pack};
 use vy_sdk::m3::RawModel;
 use vy_sdk::mock;
 
@@ -286,9 +286,9 @@ fn leafy(d: &Dress) -> Vec<[P3; 3]> {
         .filter_map(|k| pack.get(k))
         .map(|(sort, b)| {
             let tree = Grown::read(b).unwrap();
-            let mut m: RawModel = tree.room(false, vy_place::PARTS);
-            tree.wood(&mut m, false);
-            tree.leaves(&mut m, false, None);
+            let mut m: RawModel = tree.room(Fine::Near, vy_place::PARTS);
+            tree.wood(&mut m, Fine::Near);
+            tree.leaves(&mut m, Fine::Near, None);
             (sort, m.to_bytes())
         })
         .collect();

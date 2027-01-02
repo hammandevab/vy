@@ -1352,6 +1352,11 @@ export async function servedViewer({ send, evaluate }) {
     const atOnce = await pressButton('Tillåt');
     const after0 = await evaluate('document.pointerLockElement?.id ?? null');
     let kb = eventBars((await canvas()).px, 800);
+    // The question stands before the page has drawn that the lock is gone
+    // (11: it still has it): its next picture says so.
+    for (const end = Date.now() + 5000; kb[6] === 11 && Date.now() < end; await sleep(50)) {
+      kb = eventBars((await canvas()).px, 800);
+    }
     check(held === 'vy' && after0 === null && kb[6] === 3 && kb[8] > 100,
       `the lock before the question: ${held}, after it ${after0}; the page's last POINTER_LOCK ${kb[6]} (3 is b = 2); id_sign ${kb[8] - 100}`);
     check(s.id === 'asking' && s.status.includes(`${idHost} vill veta vem du är`) && s.status.includes('(ada)')

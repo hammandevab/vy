@@ -392,6 +392,162 @@ impl Said {
     }
 }
 
+/// The program of two shaders, each after `header`, with `attributes` at
+/// the places 0 and up.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn program(
+    gl: &dyn Gl,
+    header: &str,
+    vertex: &str,
+    fragment: &str,
+    attributes: &[&str],
+) -> Result<Program, String> {
+    let p = gl.create_program()?;
+    let mut shaders = Vec::new();
+    for (kind, src) in [(VERTEX_SHADER, vertex), (FRAGMENT_SHADER, fragment)] {
+        let sh = gl.create_shader(kind)?;
+        gl.shader_source(sh, &format!("{header}{src}"));
+        gl.compile_shader(sh);
+        if !gl.get_shader_compile_status(sh) {
+            return Err(format!("shader: {}", gl.get_shader_info_log(sh)));
+        }
+        gl.attach_shader(p, sh);
+        shaders.push(sh);
+    }
+    for (i, name) in attributes.iter().enumerate() {
+        gl.bind_attrib_location(p, i as u32, name);
+    }
+    gl.link_program(p);
+    for sh in shaders {
+        gl.detach_shader(p, sh);
+        gl.delete_shader(sh);
+    }
+    if !gl.get_program_link_status(p) {
+        return Err(format!("link: {}", gl.get_program_info_log(p)));
+    }
+    Ok(p)
+}
+
+/// A texture with nearest filtering and edge clamping.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn texture(gl: &dyn Gl) -> Result<Texture, String> {
+    let t = gl.create_texture()?;
+    gl.bind_texture(TEXTURE_2D, Some(t));
+    for (k, v) in [
+        (TEXTURE_MIN_FILTER, NEAREST),
+        (TEXTURE_MAG_FILTER, NEAREST),
+        (TEXTURE_WRAP_S, CLAMP_TO_EDGE),
+        (TEXTURE_WRAP_T, CLAMP_TO_EDGE),
+    ] {
+        gl.tex_parameter_i32(TEXTURE_2D, k, v as i32);
+    }
+    Ok(t)
+}
+
+/// A shelf packer over a `w` × `h` texture.
+#[derive(Default)]
+pub struct Shelves {
+    w: i32,
+    h: i32,
+    /// (y, height, next x) of each shelf.
+    shelves: Vec<(i32, i32, i32)>,
+    bottom: i32,
+}
+
+impl Shelves {
+    /// An empty one.
+    pub fn new(w: i32, h: i32) -> Self {
+        Self {
+            w,
+            h,
+            ..Self::default()
+        }
+    }
+
+    /// Room for a `w` × `h` box, with a texel of margin.
+    pub fn place(&mut self, w: i32, h: i32) -> Option<(i32, i32)> {
+        let (bw, bh) = (w + 1, h + 1);
+        if bw > self.w {
+            return None;
+        }
+        for s in &mut self.shelves {
+            if bh <= s.1 && s.2 + bw <= self.w {
+                let at = (s.2, s.0);
+                s.2 += bw;
+                return Some(at);
+            }
+        }
+        if self.bottom + bh > self.h {
+            return None;
+        }
+        self.shelves.push((self.bottom, bh, bw));
+        let at = (0, self.bottom);
+        self.bottom += bh;
+        Some(at)
+    }
+}
+
+/// The mean of each pixel's samples in `from` into `into`, both `w` x `h`.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn resolve(gl: &dyn Gl, from: Framebuffer, into: Framebuffer, w: i32, h: i32) {
+    gl.bind_framebuffer(READ_FRAMEBUFFER, Some(from));
+    gl.bind_framebuffer(DRAW_FRAMEBUFFER, Some(into));
+    let (what, how) = (COLOR_BUFFER_BIT, NEAREST);
+    gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, what, how);
+}
+
+/// A row-major 3 x 4 matrix as GL's 4 x 4, column by column.
+pub fn mat4(m: &[f32; 12]) -> [f32; 16] {
+    let mut out = [0.0; 16];
+    for c in 0..4 {
+        for r in 0..3 {
+            out[c * 4 + r] = m[4 * r + c];
+        }
+    }
+    out[15] = 1.0;
+    out
+}
+
+/// Half a space in the world, where `n · p + d` is not below 0, with `n` of
+/// length 1.
+pub type Half = [f32; 4];
+
+/// The halves whose common part `rows` of the world must be in to be drawn:
+/// `of` says each as so much of each row of it, and so much beside.
+pub fn halves(rows: &[f32; 12], of: &[[f32; 4]]) -> Vec<Half> {
+    let half = |k: &[f32; 4]| {
+        let h: Half = core::array::from_fn(|c| {
+            let beside = if c == 3 { k[3] } else { 0.0 };
+            k[0] * rows[c] + k[1] * rows[4 + c] + k[2] * rows[8 + c] + beside
+        });
+        let long = (h[0] * h[0] + h[1] * h[1] + h[2] * h[2]).sqrt();
+        h.map(|v| v / long)
+    };
+    of.iter().map(half).collect()
+}
+
+/// Those of a map, whose rows go from -1 to 1 (SPEC-D.7.5).
+pub const MAP: [[f32; 4]; 6] = [
+    [1.0, 0.0, 0.0, 1.0],
+    [-1.0, 0.0, 0.0, 1.0],
+    [0.0, 1.0, 0.0, 1.0],
+    [0.0, -1.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0, 1.0],
+    [0.0, 0.0, -1.0, 1.0],
+];
+
+/// What is not outside one of `halves`, of a ball: when the numbers cannot
+/// say, it is there.
+pub fn there(halves: &[Half], (mid, r): ([f32; 3], f32)) -> bool {
+    halves.iter().all(|h| {
+        let at = h[0] * mid[0] + h[1] * mid[1] + h[2] * mid[2];
+        let slack = 1e-3 + 1e-5 * (at.abs() + h[3].abs() + r);
+        // So that what is no number is there.
+        let gone = at + h[3] < -(r + slack);
+        !gone
+    })
+}
+
 /// `data` in the texture `into` of 32-bit floats, `wide` texels a row
 /// and at most `most` rows, bound to `unit`; made the first time, and when
 /// it has not the rows.
@@ -1066,5 +1222,32 @@ mod tests {
         ] {
             assert!(!src.contains(concat!("glow", "::")), "{file} names glow");
         }
+    }
+}
+
+#[cfg(test)]
+mod culled_tests {
+    use super::{halves, there};
+
+    /// What is outside what is drawn is left out, and never what may touch
+    /// it: a ball is there until all of it is behind one of the sides.
+    #[test]
+    fn what_no_pass_can_see_is_left_out() {
+        let id = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        // From -1 to 1 along x, and along z from 2 on, twice as large there.
+        let all = halves(
+            &id,
+            &[
+                [1.0, 0.0, 0.0, 1.0],
+                [-1.0, 0.0, 0.0, 1.0],
+                [0.0, 0.0, 2.0, -4.0],
+            ],
+        );
+        assert!(there(&all, ([1.9, 50.0, 3.0], 1.0)));
+        assert!(!there(&all, ([2.1, 50.0, 3.0], 1.0)));
+        assert!(!there(&all, ([-2.1, 0.0, 3.0], 1.0)));
+        assert!(there(&all, ([0.0, 0.0, 1.1], 1.0)));
+        assert!(!there(&all, ([0.0, 0.0, 0.9], 1.0)));
+        assert!(there(&all, ([f32::NAN, 0.0, 0.0], 1.0)));
     }
 }

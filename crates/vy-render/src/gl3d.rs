@@ -38,7 +38,7 @@ use vy_glsl::{
 };
 
 use crate::gl::GlError;
-use crate::gles::{self, Said};
+use crate::gles::{self, halves, mat4, resolve, there, Half, Said, MAP};
 use crate::scene3d::{self, Layer, Sun};
 use crate::ImageCache;
 
@@ -317,46 +317,6 @@ fn lots(drawn: &[scene3d::Drawn], seen: &[Seen]) -> (Vec<Lot>, Vec<f32>) {
     (lots.collect(), data)
 }
 
-/// Half a space in the world, where `n · p + d` is not below 0, with `n` of
-/// length 1.
-type Half = [f32; 4];
-
-/// The halves whose common part `rows` of the world must be in to be drawn:
-/// `of` says each as so much of each row of it, and so much beside.
-fn halves(rows: &[f32; 12], of: &[[f32; 4]]) -> Vec<Half> {
-    let half = |k: &[f32; 4]| {
-        let h: Half = core::array::from_fn(|c| {
-            let beside = if c == 3 { k[3] } else { 0.0 };
-            k[0] * rows[c] + k[1] * rows[4 + c] + k[2] * rows[8 + c] + beside
-        });
-        let long = (h[0] * h[0] + h[1] * h[1] + h[2] * h[2]).sqrt();
-        h.map(|v| v / long)
-    };
-    of.iter().map(half).collect()
-}
-
-/// Those of a map, whose rows go from -1 to 1 (SPEC-D.7.5).
-const MAP: [[f32; 4]; 6] = [
-    [1.0, 0.0, 0.0, 1.0],
-    [-1.0, 0.0, 0.0, 1.0],
-    [0.0, 1.0, 0.0, 1.0],
-    [0.0, -1.0, 0.0, 1.0],
-    [0.0, 0.0, 1.0, 1.0],
-    [0.0, 0.0, -1.0, 1.0],
-];
-
-/// What is not outside one of `halves`, of a ball: when the numbers cannot
-/// say, it is there.
-fn there(halves: &[Half], (mid, r): ([f32; 3], f32)) -> bool {
-    halves.iter().all(|h| {
-        let at = h[0] * mid[0] + h[1] * mid[1] + h[2] * mid[2];
-        let slack = 1e-3 + 1e-5 * (at.abs() + h[3].abs() + r);
-        // So that what is no number is there.
-        let gone = at + h[3] < -(r + slack);
-        !gone
-    })
-}
-
 /// The pixels of a window, from the left and the top: the first and one past
 /// the last.
 type Pixels = [i32; 4];
@@ -611,60 +571,21 @@ pub(crate) struct Gl3d {
     made: Option<(gles::VertexArray, gles::Buffer)>,
 }
 
-unsafe fn compile(
+/// The program of a pass over a whole picture.
+unsafe fn picture(gl: &dyn gles::Gl, header: &str, of: &[&str]) -> Result<gles::Program, String> {
+    let fragment = format!("{IMAGE_ROWS}{}", of.concat());
+    gles::program(gl, header, POST_VERTEX, &fragment, &[])
+}
+
+/// The program of a pass over the meshes.
+unsafe fn placed(
     gl: &dyn gles::Gl,
     header: &str,
     vertex: &str,
     fragment: &str,
-    attributes: &[&str],
-) -> Result<gles::Program, GlError> {
-    let p = gl.create_program().map_err(GlError::Setup)?;
-    let mut shaders = Vec::new();
-    for (kind, src) in [
-        (gles::VERTEX_SHADER, vertex),
-        (gles::FRAGMENT_SHADER, fragment),
-    ] {
-        let sh = gl.create_shader(kind).map_err(GlError::Setup)?;
-        gl.shader_source(sh, &format!("{header}{src}"));
-        gl.compile_shader(sh);
-        if !gl.get_shader_compile_status(sh) {
-            return Err(GlError::Setup(format!(
-                "3D layer shader: {}",
-                gl.get_shader_info_log(sh)
-            )));
-        }
-        gl.attach_shader(p, sh);
-        shaders.push(sh);
-    }
-    for (i, name) in attributes.iter().enumerate() {
-        gl.bind_attrib_location(p, i as u32, name);
-    }
-    gl.link_program(p);
-    for sh in shaders {
-        gl.detach_shader(p, sh);
-        gl.delete_shader(sh);
-    }
-    if !gl.get_program_link_status(p) {
-        return Err(GlError::Setup(format!(
-            "3D layer link: {}",
-            gl.get_program_info_log(p)
-        )));
-    }
-    Ok(p)
-}
-
-/// The mean of each pixel's samples in `from` into `into`, both `w` x `h`.
-unsafe fn resolve(
-    gl: &dyn gles::Gl,
-    from: gles::Framebuffer,
-    into: gles::Framebuffer,
-    w: i32,
-    h: i32,
-) {
-    gl.bind_framebuffer(gles::READ_FRAMEBUFFER, Some(from));
-    gl.bind_framebuffer(gles::DRAW_FRAMEBUFFER, Some(into));
-    let (what, how) = (gles::COLOR_BUFFER_BIT, gles::NEAREST);
-    gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, what, how);
+) -> Result<gles::Program, String> {
+    let vertex = format!("{BEND}{INSTANCE}{WIND}{vertex}");
+    gles::program(gl, header, &vertex, fragment, &ATTRIBUTES)
 }
 
 /// The normal matrix of `m` (SPEC-D.7.4) as GL's 3 x 3, column by column.
@@ -677,18 +598,6 @@ fn normal_cols(m: &[f32; 12]) -> [f32; 9] {
         }
     }
     cols
-}
-
-/// A row-major 3 x 4 matrix as GL's 4 x 4, column by column.
-fn mat4(m: &[f32; 12]) -> [f32; 16] {
-    let mut out = [0.0; 16];
-    for c in 0..4 {
-        for r in 0..3 {
-            out[c * 4 + r] = m[4 * r + c];
-        }
-    }
-    out[15] = 1.0;
-    out
 }
 
 /// Eye to clip in a `w` x `h` physical window: the focal length and centre
@@ -728,27 +637,9 @@ impl Gl3d {
     /// # Safety
     /// `gl` must be current on this thread.
     pub(crate) unsafe fn new(gl: &dyn gles::Gl, header: &str) -> Result<Self, GlError> {
-        let program = compile(
-            gl,
-            header,
-            &format!("{BEND}{INSTANCE}{WIND}{VERTEX}"),
-            &format!("{HOLES}{FRAGMENT}"),
-            &ATTRIBUTES,
-        )?;
-        let shadow_program = compile(
-            gl,
-            header,
-            &format!("{BEND}{INSTANCE}{WIND}{SHADOW_VERTEX}"),
-            SHADOW_FRAGMENT,
-            &ATTRIBUTES,
-        )?;
-        let shadow_cut_program = compile(
-            gl,
-            header,
-            &format!("{BEND}{INSTANCE}{WIND}{SHADOW_VERTEX}"),
-            SHADOW_CUT_FRAGMENT,
-            &ATTRIBUTES,
-        )?;
+        let program = placed(gl, header, VERTEX, &format!("{HOLES}{FRAGMENT}"))?;
+        let shadow_program = placed(gl, header, SHADOW_VERTEX, SHADOW_FRAGMENT)?;
+        let shadow_cut_program = placed(gl, header, SHADOW_VERTEX, SHADOW_CUT_FRAGMENT)?;
         let (shadow_map, shadow_fbo) = Self::new_shadow_map(gl)?;
         Ok(Self {
             program,
@@ -852,13 +743,12 @@ impl Gl3d {
     /// window changes.
     unsafe fn ensure_post(&mut self, gl: &dyn gles::Gl, w: u32, h: u32) -> Result<(), GlError> {
         if self.post.is_none() {
-            let shared = |src: &str| format!("{IMAGE_ROWS}{src}");
-            let header = self.header.clone();
-            let down = compile(gl, &header, POST_VERTEX, &shared(DOWN), &[])?;
-            let blur = compile(gl, &header, POST_VERTEX, &shared(BLUR), &[])?;
-            let composite = compile(gl, &header, POST_VERTEX, &shared(COMPOSITE), &[])?;
-            let even = compile(gl, &header, POST_VERTEX, &shared(vy_glsl::EVEN), &[])?;
-            let vao = gl.create_vertex_array().map_err(GlError::Setup)?;
+            let of = |src: &[&str]| unsafe { picture(gl, &self.header, src) };
+            let down = of(&[DOWN])?;
+            let blur = of(&[BLUR])?;
+            let composite = of(&[COMPOSITE])?;
+            let even = of(&[vy_glsl::EVEN])?;
+            let vao = gl.create_vertex_array()?;
             self.post = Some(Post {
                 down,
                 blur,
@@ -901,42 +791,22 @@ impl Gl3d {
     /// window, made the first time and when the window changes; after
     /// [`Gl3d::ensure_post`].
     unsafe fn ensure_shading(&mut self, gl: &dyn gles::Gl, w: u32, h: u32) -> Result<(), GlError> {
-        let header = self.header.clone();
         let post = self.post.as_mut().expect("made before");
         if post.shade.is_none() {
-            let shared = |src: &str| format!("{IMAGE_ROWS}{SURFACE}{src}");
-            let depths_program = compile(
-                gl,
-                &header,
-                &format!("{BEND}{INSTANCE}{WIND}{DEPTHS_VERTEX}"),
-                &format!("{HOLES}{DEPTHS_FRAGMENT}"),
-                &ATTRIBUTES,
-            )?;
-            let occlusion = compile(gl, &header, POST_VERTEX, &shared(OCCLUSION), &[])?;
-            let smooth = compile(gl, &header, POST_VERTEX, &shared(SMOOTH), &[])?;
-            let shafts = compile(gl, &header, POST_VERTEX, &shared(SHAFTS), &[])?;
-            let edges = compile(gl, &header, POST_VERTEX, &shared(EDGES), &[])?;
-            let widen = compile(
-                gl,
-                &header,
-                POST_VERTEX,
-                &format!("{IMAGE_ROWS}{WIDEN}"),
-                &[],
-            )?;
-            let ink_program =
-                compile(gl, &header, POST_VERTEX, &format!("{IMAGE_ROWS}{INK}"), &[])?;
-            let sharpen = compile(
-                gl,
-                &header,
-                POST_VERTEX,
-                &format!("{IMAGE_ROWS}{SHARPEN}"),
-                &[],
-            )?;
-            let focused = |src: &str| format!("{IMAGE_ROWS}{SURFACE}{FOCUS_COMMON}{src}");
-            let focus_first = compile(gl, &header, POST_VERTEX, &focused(FOCUS_FIRST), &[])?;
-            let focus_down = compile(gl, &header, POST_VERTEX, &focused(FOCUS_DOWN), &[])?;
-            let focus_blur = compile(gl, &header, POST_VERTEX, &focused(FOCUS_BLUR), &[])?;
-            let focus_apply = compile(gl, &header, POST_VERTEX, &focused(FOCUS_APPLY), &[])?;
+            let fragment = format!("{HOLES}{DEPTHS_FRAGMENT}");
+            let depths_program = placed(gl, &self.header, DEPTHS_VERTEX, &fragment)?;
+            let of = |src: &[&str]| unsafe { picture(gl, &self.header, src) };
+            let occlusion = of(&[SURFACE, OCCLUSION])?;
+            let smooth = of(&[SURFACE, SMOOTH])?;
+            let shafts = of(&[SURFACE, SHAFTS])?;
+            let edges = of(&[SURFACE, EDGES])?;
+            let widen = of(&[WIDEN])?;
+            let ink_program = of(&[INK])?;
+            let sharpen = of(&[SHARPEN])?;
+            let focus_first = of(&[SURFACE, FOCUS_COMMON, FOCUS_FIRST])?;
+            let focus_down = of(&[SURFACE, FOCUS_COMMON, FOCUS_DOWN])?;
+            let focus_blur = of(&[SURFACE, FOCUS_COMMON, FOCUS_BLUR])?;
+            let focus_apply = of(&[SURFACE, FOCUS_COMMON, FOCUS_APPLY])?;
             post.shade = Some(Shading {
                 depths_program,
                 occlusion,
@@ -1462,7 +1332,7 @@ impl Gl3d {
     unsafe fn new_shadow_map(
         gl: &dyn gles::Gl,
     ) -> Result<(gles::Texture, gles::Framebuffer), GlError> {
-        let shadow_map = gl.create_texture().map_err(GlError::Setup)?;
+        let shadow_map = gl.create_texture()?;
         gl.bind_texture(gles::TEXTURE_2D, Some(shadow_map));
         gl.tex_image_2d(
             gles::TEXTURE_2D,
@@ -1491,7 +1361,7 @@ impl Gl3d {
         // compares on its unit, used or not (INVALID_OPERATION), where
         // desktop GL draws.
         gl.bind_texture(gles::TEXTURE_2D, None);
-        let shadow_fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
+        let shadow_fbo = gl.create_framebuffer()?;
         gl.bind_framebuffer(gles::FRAMEBUFFER, Some(shadow_fbo));
         gl.framebuffer_texture_2d(
             gles::FRAMEBUFFER,
@@ -1580,11 +1450,11 @@ impl Gl3d {
         h: u32,
         hdr: bool,
     ) -> Result<(Msaa, u32), GlError> {
-        let color = gl.create_renderbuffer().map_err(GlError::Setup)?;
+        let color = gl.create_renderbuffer()?;
         gl.bind_renderbuffer(gles::RENDERBUFFER, Some(color));
         let format = if hdr { gles::RGBA16F } else { gles::RGBA8 };
         gl.renderbuffer_storage_multisample(gles::RENDERBUFFER, 4, format, w as i32, h as i32);
-        let depth = gl.create_renderbuffer().map_err(GlError::Setup)?;
+        let depth = gl.create_renderbuffer()?;
         gl.bind_renderbuffer(gles::RENDERBUFFER, Some(depth));
         gl.renderbuffer_storage_multisample(
             gles::RENDERBUFFER,
@@ -1593,7 +1463,7 @@ impl Gl3d {
             w as i32,
             h as i32,
         );
-        let fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
+        let fbo = gl.create_framebuffer()?;
         gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_renderbuffer(
             gles::FRAMEBUFFER,
@@ -2617,28 +2487,6 @@ mod tests {
         let its = vec![(EYE, 0, 1), (both, 1, 2), (NEAR_MAP, 3, 1)];
         assert_eq!(runs, [(0, its), (1, vec![])]);
         assert_eq!(data[INSTANCE_FLOATS + 3], 2.0);
-    }
-
-    /// What is outside what is drawn is left out, and never what may touch
-    /// it: a ball is there until all of it is behind one of the sides.
-    #[test]
-    fn what_no_pass_can_see_is_left_out() {
-        let id = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-        // From -1 to 1 along x, and along z from 2 on, twice as large there.
-        let all = halves(
-            &id,
-            &[
-                [1.0, 0.0, 0.0, 1.0],
-                [-1.0, 0.0, 0.0, 1.0],
-                [0.0, 0.0, 2.0, -4.0],
-            ],
-        );
-        assert!(there(&all, ([1.9, 50.0, 3.0], 1.0)));
-        assert!(!there(&all, ([2.1, 50.0, 3.0], 1.0)));
-        assert!(!there(&all, ([-2.1, 0.0, 3.0], 1.0)));
-        assert!(there(&all, ([0.0, 0.0, 1.1], 1.0)));
-        assert!(!there(&all, ([0.0, 0.0, 0.9], 1.0)));
-        assert!(there(&all, ([f32::NAN, 0.0, 0.0], 1.0)));
     }
 
     /// SPEC-D.7.4, SPEC-D.7.5: the numbers of the frozen rules that the
