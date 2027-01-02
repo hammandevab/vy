@@ -11,7 +11,7 @@ import { decoder, keeper, keepsUp, keptStore, openPage, openPackage, openParts, 
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
-  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo', 'measure',
+  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo', 'measure', 'ready',
   'lock', 'delta', 'audible', 'mute', 'listening', 'volume', 'mix', 'skip', 'fetched', 'fetchCap', 'text',
   'signed', 'identity', 'idGrant', 'padDrawn', 'tap',
 ]);
@@ -170,7 +170,9 @@ async function handle(m) {
     }
     if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);
     if (!page) throw new Error('no page is open');
-    const value = page[m.method](...m.args);
+    const made = page[m.method](...m.args);
+    // ready() alone is waited for, and the page is told of keys meanwhile.
+    const value = made instanceof Promise ? await made : made;
     if (m.method === 'visibility' && !m.args[0]) lastWrite();
     else keeping?.changed();
     // Pixels, lists and the mix go back without a copy, a tick's image too.

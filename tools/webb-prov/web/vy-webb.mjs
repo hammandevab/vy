@@ -42,7 +42,7 @@
 // with page.signed(); page.identity() and page.idGrant() change what it
 // may ask.
 
-import { cardClock, cardName, webglImports, openGl } from './vy-webb-gl.mjs';
+import { cardClock, cardName, cardQueue, webglImports, openGl } from './vy-webb-gl.mjs';
 
 /** A call stopped at the hard limit. */
 export class OverBudget extends Error {}
@@ -507,6 +507,7 @@ async function start(core, load) {
       if (!gl) throw new Error('this browser gives no WebGL 2');
       gpu.gl = gl;
       gpu.canvas = canvas;
+      gpu.queue = cardQueue(gl);
       if (x.webb_gpu_start(1) !== 0) {
         gpu.gl = null;
         throw new Error(outText());
@@ -523,6 +524,8 @@ async function start(core, load) {
       gpu.clock ??= cardClock(gpu.gl);
       return cardName(gpu.gl);
     },
+    /** After a tick() whose `behind` is true: when it is time for the next (cardQueue). */
+    ready: () => gpu.queue?.ready(),
     /** How the last frame was drawn with WebGL 2 (webb_gpu_info), or null. */
     gpuInfo() {
       if (!gpu.gl) return null;
@@ -798,11 +801,12 @@ async function start(core, load) {
         // What the drawing took on this thread: the GL calls, and any
         // wait for the GPU they make.
         const drawMs = performance.now() - t;
+        const behind = gpu.queue.drew(t0);
         x.webb_gpu_info();
         const info = JSON.parse(outText());
         // `byGpu` false: the frame was drawn by the CPU and uploaded, as
         // the window draws one the GPU path does not.
-        const r = { fuel, frameMs, gpu: true, byGpu: info.gpu, drawMs, rect: null, pixels: null };
+        const r = { fuel, frameMs, gpu: true, byGpu: info.gpu, drawMs, behind, rect: null, pixels: null };
         if (gpu.clock) {
           r.measured = { calls: gpu.drew.calls - calls, triangles: gpu.drew.triangles - triangles, cardMs: gpu.clock.ms() };
         }
@@ -1109,6 +1113,7 @@ async function startWorker(opening, options, caller, onHost = null, rest = null)
     },
     gpuInfo: call('gpuInfo'),
     measure: call('measure'),
+    ready: call('ready'),
     init: call('init'),
     wantsFrame: call('wantsFrame'),
     frame: call('frame'),

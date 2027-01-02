@@ -441,7 +441,9 @@ async function main() {
     ? speedMeter(await page.measure(), document.getElementById('vy').parentElement) : null;
   // A turn of the screen that came while a picture was made: the next one is
   // begun as soon as that is done, and not at the turn after, which would
-  // give a page that needs 17 ms half the pictures it can make.
+  // give a page that needs 17 ms half the pictures it can make. But the
+  // Worker is asked first whether it is time (page.ready): what the user did
+  // meanwhile is not to wait behind a picture that was asked for too soon.
   let late = false;
   const loop = () => {
     if (stopped) return;
@@ -478,6 +480,7 @@ async function main() {
           const [x, y, w, h] = r.rect;
           ctx.putImageData(new ImageData(r.pixels, w, h), x, y);
         }
+        if (r.behind || late) await page.ready();
         frames++;
         canvas.dataset.frames = String(frames);
         if (fine) {
