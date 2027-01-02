@@ -653,6 +653,10 @@ export async function servedViewer({ send, evaluate }) {
     check(!leaveUnlocked && leaveLocked && !leaveFree,
       `leaving is asked about first: before the lock ${leaveUnlocked}, under it ${leaveLocked}, after Escape ${leaveFree}`);
     // The next Escape is the page's: a key that is held is not held for ever.
+    // This page asks for the lock at every key, and a browser that gives it
+    // (1.25 s after the user's Escape, so on a slow machine) takes the
+    // release itself: the viewer does not ask one without the focus.
+    await evaluate('document.hasFocus = () => false');
     await key('Escape', 'Escape', 27, 'rawKeyDown');
     // Until the page has drawn it: a slow machine takes more than a moment.
     const lastKey = async (want) => {
@@ -666,6 +670,7 @@ export async function servedViewer({ send, evaluate }) {
     const nextDown = await lastKey(41);
     await key('Escape', 'Escape', 27, 'keyUp');
     const nextUp = await lastKey(341);
+    await evaluate('delete document.hasFocus');
     check(nextDown === 41 && nextUp === 341, `the next Escape reached the page: ${nextDown} and its release ${nextUp} (41 and 341)`);
     // The mark goes 1.5 s after the last sound ends (two seconds each).
     let gone = await lockState();
