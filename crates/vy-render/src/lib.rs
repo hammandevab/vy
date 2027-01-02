@@ -39,7 +39,7 @@ mod many_tests;
 mod matter_tests;
 #[cfg(test)]
 mod mirror_tests;
-pub mod model;
+pub use vy_model as model;
 #[cfg(test)]
 mod over_tests;
 pub mod picture;
@@ -57,8 +57,6 @@ mod review_0081;
 mod review_0084;
 #[cfg(test)]
 mod rim_tests;
-#[cfg(any(feature = "gpu", test))]
-mod rough;
 #[cfg(test)]
 mod rough_tests;
 pub mod scene3d;
