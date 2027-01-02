@@ -51,8 +51,9 @@ impl Fx {
         }
     }
 
-    /// The lights of it: what the heroes carry, the fire, and a flash where a blow bit.
-    pub(crate) fn lights(&self, w: &Rules, people: &People, now: f32) -> Vec<Light> {
+    /// The lights of it: what the heroes carry, the fire, a flash where a blow
+    /// bit, and the embers in the crowns of the guards that are near `eye`.
+    pub(crate) fn lights(&self, w: &Rules, people: &People, eye: V3, now: f32) -> Vec<Light> {
         let mut out: Vec<Light> = people
             .lanterns()
             .zip(0..)
@@ -87,6 +88,14 @@ impl Fx {
                     reach: 4.0,
                 });
             }
+        }
+        for (at, k) in people.embers(eye).zip(0..) {
+            let flares = 0.85 + 0.15 * sin(7.0 * now + 2.0 * k as f32) * sin(4.3 * now);
+            out.push(Light {
+                at,
+                color: [0.70, 0.23, 0.05].map(|v| v * flares),
+                reach: 1.6,
+            });
         }
         out
     }
