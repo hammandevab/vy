@@ -9,6 +9,7 @@ import {
   PAD_BITS, padOf, padStick, padTriggers, padWatch, padLayout, padParts, signSize, touchPad, finePixels, ARMED_MS, STICK_REACH,
   idRules, FINGER_AWAY, YES_AFTER_MS, chordOf, keysToKeep, wholeWithLock,
 } from '../web/vy-webb.mjs';
+import { cardQueue } from '../web/vy-webb-gl.mjs';
 
 const tests = [];
 const test = (title, fn) => tests.push({ title, fn });
@@ -332,6 +333,47 @@ test('a slow telephone draws fewer pixels, a hidden page none fewer', () => {
   assert(run(50, 41) === null, 'one slow spell');
   assert(run(50, 40) === 6 && f.pixels() === 6, 'two in a row');
   assert(run(50, 81) === 3 && run(50, 400) === null && f.pixels() === 3, 'to the last step and no further');
+});
+
+/**
+ * `n` pictures to a card that takes `card` ms for each, by a page that takes
+ * `work`; `pairs`: it says of none that it is done before all are. When each
+ * was begun and was done.
+ */
+async function drawn({ card, work, pairs = false, n = 200 }) {
+  let now = 0;
+  const begun = [];
+  const done = [];
+  const gl = {
+    SYNC_STATUS: 1, SIGNALED: 2, UNSIGNALED: 3, flush() {}, deleteSync() {},
+    fenceSync: () => done[done.push(Math.max(now, done.at(-1) ?? 0) + card) - 1],
+    getSyncParameter: (s) => (now >= (pairs ? done.at(-1) : s) ? 2 : 3),
+  };
+  const queue = cardQueue(gl, () => now, (go) => { now += 4; go(); });
+  let waits = 0;
+  while (begun.length < n) {
+    const at = now;
+    begun.push(at);
+    now += work;
+    if (queue.drew(at)) {
+      waits += 1;
+      await queue.ready();
+    }
+    now = Math.max(now, at + 1000 / 60);
+  }
+  const steps = begun.slice(n / 2).map((b, i) => b - begun[n / 2 + i - 1]);
+  return { waits, least: Math.min(...steps), most: Math.max(...steps), late: Math.max(...begun.slice(n / 2).map((b, i) => done[n / 2 + i] - b)) };
+}
+
+test('a card in time is never waited for, whatever the page takes', async () => {
+  for (const work of [2, 8, 30]) same((await drawn({ card: 5, work })).waits, 0, `the page taking ${work} ms`);
+});
+
+test('a slow card: the page goes on evenly, and no more than two of its pictures are on the way', async () => {
+  const slow = await drawn({ card: 40, work: 8 });
+  assert(slow.least >= 36 && slow.most <= 44 && slow.late <= 84, `its own pace: ${JSON.stringify(slow)}`);
+  const pairs = await drawn({ card: 40, work: 8, pairs: true });
+  assert(pairs.least >= 28 && pairs.most <= 60 && pairs.late <= 84, `done two at a time: ${JSON.stringify(pairs)}`);
 });
 
 test('SPEC-7.2.10, SPEC-8.1.2: the page says which buttons there are and what stands on them', () => {

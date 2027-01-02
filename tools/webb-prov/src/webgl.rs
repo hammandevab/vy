@@ -23,11 +23,14 @@ use vy_render::gles::{
 /// What `getError` says of a context that is lost, WebGL's own number.
 const CONTEXT_LOST_WEBGL: u32 = 0x9242;
 /// How many of the first questions for errors the browser is asked: the
-/// setup's, and about two hundred frames' of three each.
-const ERRORS_FIRST: u32 = 700;
-/// And then one in this many, not divisible by three so that each of a
-/// frame's comes up: once in about five seconds.
-const ERRORS_EVERY: u32 = 1009;
+/// setup's, and some of the first frames'.
+const ERRORS_FIRST: u32 = 60;
+/// Then one in the first of these, up to so many questions, as many as of
+/// two hundred frames of three each: what a page draws first in 3D may be
+/// what this browser cannot. And then one in the second, once in about five
+/// seconds. Neither is divisible by three, so that each of a frame's comes up.
+const ERRORS_EVERY: [u32; 2] = [49, 1009];
+const ERRORS_SOON: u32 = 700;
 
 #[link(wasm_import_module = "webgl")]
 extern "C" {
@@ -408,7 +411,8 @@ impl Gl for WebGl {
         }
         static ASKED: AtomicU32 = AtomicU32::new(0);
         let n = ASKED.fetch_add(1, Ordering::Relaxed);
-        if n < ERRORS_FIRST || n % ERRORS_EVERY == 0 {
+        let every = ERRORS_EVERY[usize::from(n >= ERRORS_SOON)];
+        if n < ERRORS_FIRST || n % every == 0 {
             get_error()
         } else {
             vy_render::gles::NO_ERROR

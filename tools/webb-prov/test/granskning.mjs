@@ -22,7 +22,7 @@ import {
   readCapped, MAX_PACKAGE_DOWNLOAD_BYTES, MAX_KEY_FILE_BYTES, MAX_MANIFEST_BYTES, MIX_RATE,
   lockRules, audioGesture, audioOut, GESTURE_MS, LOUDEST, pageFetch, textOf, E_DENIED, E_NET,
   FETCH_TIMEOUT_MS, modeText, webId, memoryStore, idRules, certOf, assertionMessage, assertionOf,
-  YES_AFTER_MS, keeper, keepsUp, KEEP_EVERY_MS, KEEP_AGAIN_MS, PAD, PAD_BITS, padStick,
+  YES_AFTER_MS, decoder, keeper, keepsUp, KEEP_EVERY_MS, KEEP_AGAIN_MS, PAD, PAD_BITS, padStick,
 } from '../web/vy-webb.mjs';
 import { noWebGl } from '../web/vy-webb-gl.mjs';
 import {
@@ -755,6 +755,38 @@ test('W1: the signed sprites package draws the golden image from its own resourc
   const diff = differing(px, g);
   assert(diff <= 0.001 * w * h, `${diff} pixels differ from the golden image`);
   console.log(`    ${r.page.package.name}: ${r.frames.length} frames, ${diff} pixels differ; begränsat läge: ${r.page.package.reason}`);
+});
+
+// A page in 3D has its images decoded by other cores while it starts
+// (vy-webb-worker.mjs, decodeBeside): the pixels are its own core's, byte
+// for byte, and what is not the image the manifest speaks of is not taken.
+test('an image that another core has decoded is drawn as the page\'s own core draws it', async () => {
+  const valid = packageCases().find((c) => c.name === 'valid');
+  const kase = cases(['sprites'], ['resources']).find((k) => k.name === 'sprites-800x600@1');
+  const keys = packageKeyFile('vy-key');
+  const [w, h] = physical(kase.width, kase.height, kase.scale);
+  const own = (await runCase(core, valid.bytes, kase, (c, bytes) => openPackage(c, bytes, keys))).page;
+  assert(own.undrawn().length === 0, 'the page has not drawn its image');
+  const decode = await decoder(core);
+  assert(decode(new Uint8Array(40)) === null, 'forty zeros are an image');
+  const helped = (await runCase(core, valid.bytes, kase, async (c, bytes) => {
+    const p = await openPackage(c, bytes, keys);
+    const [[id, raw], ...more] = p.undrawn();
+    assert(more.length === 0, `${more.length} images too many`);
+    const pixels = decode(raw);
+    const smaller = pixels.slice(0, 8 + 4);
+    new DataView(smaller.buffer).setUint32(0, 1, true);
+    new DataView(smaller.buffer).setUint32(4, 1, true);
+    for (const wrong of [new Uint8Array(3), pixels.slice(0, 100), smaller]) {
+      p.decoded(id, wrong);
+      assert(p.undrawn().length === 1, `${wrong.length} bytes were taken for the image`);
+    }
+    p.decoded(id, pixels);
+    assert(p.undrawn().length === 0, 'the image was not taken');
+    return p;
+  })).page;
+  const [a, b] = [helped, own].map((p) => Buffer.from(p.render(w, h, kase.scale)));
+  assert(a.length === 4 * w * h && a.equals(b), 'the pictures differ');
 });
 
 // SPEC-9.3.9 (granskning 0129): the web core loads a page through the

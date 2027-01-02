@@ -18,6 +18,7 @@ gl = ["gpu", "vy-gles/gl"]
 vy-abi.workspace = true
 vy-dl.workspace = true
 vy-gles.workspace = true
+vy-model.workspace = true
 vy-pace.workspace = true
 vy-glsl = { workspace = true, optional = true }
 vy-text.workspace = true

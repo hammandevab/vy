@@ -6,18 +6,20 @@
 // not: a call is one method of openPage's page, by name, from a fixed list.
 // It runs the same in a browser and in Node (worker_threads).
 
-import { keeper, keepsUp, keptStore, openPage, openPackage, openParts, OverBudget } from './vy-webb.mjs';
+import { decoder, keeper, keepsUp, keptStore, openPage, openPackage, openParts, OverBudget, workerScript } from './vy-webb.mjs';
 
 /** The page's methods the main thread may call. */
 const METHODS = new Set([
   'init', 'frame', 'event', 'wantsFrame', 'displayList', 'styles', 'render', 'renderOnly', 'info',
-  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo', 'measure',
+  'key', 'pointer', 'wheel', 'resize', 'tick', 'wake', 'visibility', 'gpu', 'gpuInfo', 'measure', 'ready',
   'lock', 'delta', 'audible', 'mute', 'listening', 'volume', 'mix', 'skip', 'fetched', 'fetchCap', 'text',
   'signed', 'identity', 'idGrant', 'padDrawn', 'tap',
 ]);
 
 let send = null;
 let page = null;
+/** The core the page was opened with. */
+let core = null;
 /** The page being put together from its parts (openParts): its `give`, `all` when they are here, `page`. */
 let parts = null;
 
@@ -92,8 +94,37 @@ async function partsOf(m) {
   });
 }
 
+/** Decodes images and nothing else: the Worker of a Worker (decodeBeside). */
+let decode = null;
+
+/**
+ * A page in 3D decodes all its images in its first picture, a second's work
+ * or two: others do that while it makes its models. What is not done when
+ * the page draws it is decoded then, as ever.
+ */
+function decodeBeside() {
+  if (!page.scene || typeof Worker !== 'function') return;
+  const left = page.undrawn();
+  const helpers = Math.min(left.length, Math.max(1, Math.min(3, (navigator.hardwareConcurrency ?? 2) - 2)));
+  for (let k = 0; k < helpers; k++) {
+    const helper = new Worker(workerScript(new URL('./vy-webb-worker.mjs', import.meta.url)), { type: 'module' });
+    const next = () => {
+      const one = left.shift();
+      if (one) helper.postMessage({ op: 'decode', core, id: one[0], bytes: one[1] }, [one[1].buffer]);
+      else helper.terminate();
+    };
+    helper.onmessage = ({ data }) => {
+      if (data.ok && data.value) page.decoded(data.id, data.value);
+      next();
+    };
+    helper.onerror = () => helper.terminate();
+    next();
+  }
+}
+
 async function handle(m) {
   try {
+    core ??= m.core;
     if (m.op === 'manifest') {
       if (page || parts) throw new Error('a page is open already');
       send({ id: m.id, ok: true, value: await partsOf(m) });
@@ -123,6 +154,13 @@ async function handle(m) {
         ok: true,
         value: { loadMs: page.loadMs, rewrittenBytes: page.rewrittenBytes, package: page.package, scene: page.scene },
       });
+      decodeBeside();
+      return;
+    }
+    if (m.op === 'decode') {
+      decode ??= await decoder(core);
+      const value = decode(m.bytes);
+      send({ id: m.id, ok: true, value }, value ? [value.buffer] : []);
       return;
     }
     if (m.op === 'keep') {
@@ -132,7 +170,9 @@ async function handle(m) {
     }
     if (m.op !== 'call' || !METHODS.has(m.method)) throw new Error(`no such call: ${m.op} ${m.method}`);
     if (!page) throw new Error('no page is open');
-    const value = page[m.method](...m.args);
+    const made = page[m.method](...m.args);
+    // ready() alone is waited for, and the page is told of keys meanwhile.
+    const value = made instanceof Promise ? await made : made;
     if (m.method === 'visibility' && !m.args[0]) lastWrite();
     else keeping?.changed();
     // Pixels, lists and the mix go back without a copy, a tick's image too.

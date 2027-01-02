@@ -6,9 +6,9 @@ use vy_abi::m3;
 use vy_dl::{Bend, Far, Glass, Light, Many, Mesh, Mirror, Op, Scene, Shade, Water, Wind};
 
 use crate::counted::Counted;
+use crate::model::rough::{Rough, Stand};
 use crate::model::Skin;
 use crate::raster::OP_UNITS;
-use crate::rough::{Rough, Stand};
 use crate::scene3d::{charge, layer, Counting, Drawn, BOTH};
 use crate::stage::{look, models, stage, IDENTITY};
 use crate::{ImageCache, Model, RgbaImage};

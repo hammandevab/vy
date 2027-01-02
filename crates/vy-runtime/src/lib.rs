@@ -2140,6 +2140,12 @@ impl<E: Engine> Runtime<E> {
         self.host_mut().images.take_dropped()
     }
 
+    /// The page's images, for whoever decodes some of them beside it
+    /// ([`ImageCache::give`]).
+    pub fn images(&mut self) -> &mut ImageCache {
+        &mut self.host_mut().images
+    }
+
     /// Both halves the rasterizer needs, borrowed together: the text engine
     /// with the module's styles and the image cache.
     pub fn raster_parts(&mut self) -> (&mut TextEngine, &ImageCache) {
