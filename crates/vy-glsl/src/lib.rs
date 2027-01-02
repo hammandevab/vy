@@ -668,6 +668,8 @@ pub const DEPTHS_FRAGMENT: &str = r#"
 uniform mat4 u_view;
 // SPEC-L.17.2: kept as a depth below 0.
 uniform bool u_unlined;
+// Of a WATER the depth is kept below nothing, to be told by ([`SEEN`]).
+uniform bool u_wet;
 in vec3 v_norm;
 in vec3 v_eye;
 in vec2 v_uv;
@@ -686,7 +688,7 @@ void main() {
         n = -n;
     }
     f_color = vec4(n, u_unlined ? -v_eye.z : v_eye.z);
-    f_deep = abs(v_eye.z);
+    f_deep = u_wet ? -abs(v_eye.z) : abs(v_eye.z);
 }
 "#;
 
@@ -698,7 +700,7 @@ pub const SURFACE: &str = r#"
 uniform sampler2D u_depths;
 uniform highp sampler2D u_deep;
 float deep(ivec2 p) {
-    return texelFetch(u_deep, ivec2(p.x, textureSize(u_deep, 0).y - 1 - p.y), 0).r;
+    return abs(texelFetch(u_deep, ivec2(p.x, textureSize(u_deep, 0).y - 1 - p.y), 0).r);
 }
 vec4 kept(ivec2 p) {
     ivec2 size = textureSize(u_depths, 0);
@@ -1476,5 +1478,56 @@ void main() {
     ivec3 whole = more / (2 * size);
     whole -= ivec3(lessThan(more, whole * (2 * size)));
     f_color = vec4(vec3(own + whole) / 255.0, 1.0);
+}
+"#;
+
+/// How many pixels a side of what [`SEEN`] finds is.
+pub const SEEN_CELL: i32 = 8;
+
+/// Where a WATER is the nearest there is in the pass before the layer, a texel
+/// for each [`SEEN_CELL`] pixels a side.
+pub const SEEN: &str = r#"
+uniform highp sampler2D u_seen;
+out vec4 f_color;
+void main() {
+    ivec2 last = textureSize(u_seen, 0) - 1;
+    f_color = vec4(0.0);
+    for (int k = 0; k < 64; k++) {
+        ivec2 q = min(ivec2(gl_FragCoord.xy) * 8 + ivec2(k % 8, k / 8), last);
+        if (texelFetch(u_seen, q, 0).r < 0.0) {
+            f_color = vec4(1.0);
+        }
+    }
+}
+"#;
+
+/// As deep as a picture goes, all over it.
+pub const DEEPEST_VERTEX: &str = r#"
+void main() {
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+    gl_Position = vec4(p * 2.0 - 1.0, 1.0, 1.0);
+}
+"#;
+
+/// Where [`SEEN`] found anything no more than `u_reach` texels away, for each
+/// `u_cell` pixels; nothing is drawn elsewhere.
+pub const NEAR_SEEN: &str = r#"
+uniform sampler2D u_seen;
+uniform int u_cell;
+uniform int u_reach;
+out vec4 f_color;
+void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy) / u_cell;
+    ivec2 last = textureSize(u_seen, 0) - 1;
+    float most = 0.0;
+    for (int y = -u_reach; y <= u_reach; y++) {
+        for (int x = -u_reach; x <= u_reach; x++) {
+            most = max(most, texelFetch(u_seen, clamp(at + ivec2(x, y), ivec2(0), last), 0).r);
+        }
+    }
+    if (most == 0.0) {
+        discard;
+    }
+    f_color = vec4(1.0);
 }
 "#;

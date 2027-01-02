@@ -1326,11 +1326,7 @@ impl GlRaster {
         if w as i32 > self.max_texture || h as i32 > self.max_texture {
             return Err(GlError::Unsupported("a canvas larger than the textures"));
         }
-        if self.layer3d.is_none() {
-            // SAFETY: `gl` is current (the contract of `new`).
-            self.layer3d =
-                Some(unsafe { crate::gl3d::Gl3d::new(gl, self.header) }.map_err(|e| e.to_string()));
-        }
+        self.layer3d(gl);
         // SAFETY: as above.
         unsafe { self.ensure_page(gl, w, h)? };
         let page = self.page.as_ref().expect("made above").fbo;
@@ -1375,6 +1371,30 @@ impl GlRaster {
         if let Some(Ok(l3)) = self.layer3d.as_mut() {
             // SAFETY: `gl` is current (the contract of `new`).
             unsafe { l3.page_drawn(gl, layer) };
+        }
+    }
+
+    /// What draws the 3D layer, made the first time.
+    fn layer3d(&mut self, gl: &dyn gles::Gl) -> Option<&mut crate::gl3d::Gl3d> {
+        let made = self.layer3d.get_or_insert_with(|| {
+            // SAFETY: `gl` is current (the contract of `new`).
+            unsafe { crate::gl3d::Gl3d::new(gl, self.header) }.map_err(|e| e.to_string())
+        });
+        made.as_mut().ok()
+    }
+
+    /// Makes what a page in 3D needs before it draws: the programs, and the
+    /// textures of the images `of` that are decoded. What fails does so again
+    /// when it is drawn.
+    pub fn ahead(&mut self, gl: &dyn gles::Gl, images: &ImageCache, of: &[u16]) {
+        if let Some(l3) = self.layer3d(gl) {
+            // SAFETY: as above.
+            unsafe {
+                let _ = l3.ahead(gl);
+                for id in of {
+                    let _ = l3.image(gl, images, *id, true);
+                }
+            }
         }
     }
 

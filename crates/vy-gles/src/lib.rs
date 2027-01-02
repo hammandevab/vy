@@ -50,6 +50,7 @@ constants! {
     LEQUAL = 0x0203;
     LESS = 0x0201;
     ALWAYS = 0x0207;
+    BYTE = 0x1400;
     LINEAR = 0x2601;
     LINEAR_MIPMAP_LINEAR = 0x2703;
     MAX_TEXTURE_SIZE = 0x0D33;
@@ -392,8 +393,43 @@ impl Said {
     }
 }
 
-/// The program of two shaders, each after `header`, with `attributes` at
-/// the places 0 and up.
+/// A program of two shaders, each after `header`, with `attributes` at the
+/// places 0 and up: on its way, for [`linked`] to say of when it is needed.
+/// Many that are asked for at once are made beside each other.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn started(
+    gl: &dyn Gl,
+    header: &str,
+    vertex: &str,
+    fragment: &str,
+    attributes: &[&str],
+) -> Result<Program, String> {
+    let p = gl.create_program()?;
+    for (kind, src) in [(VERTEX_SHADER, vertex), (FRAGMENT_SHADER, fragment)] {
+        let sh = gl.create_shader(kind)?;
+        gl.shader_source(sh, &format!("{header}{src}"));
+        gl.compile_shader(sh);
+        gl.attach_shader(p, sh);
+        // It goes with the program.
+        gl.delete_shader(sh);
+    }
+    for (i, name) in attributes.iter().enumerate() {
+        gl.bind_attrib_location(p, i as u32, name);
+    }
+    gl.link_program(p);
+    Ok(p)
+}
+
+/// Why `p` is no program, when it is not.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn linked(gl: &dyn Gl, p: Program) -> Result<(), String> {
+    if gl.get_program_link_status(p) {
+        return Ok(());
+    }
+    Err(format!("link: {}", gl.get_program_info_log(p)))
+}
+
+/// One that is made and linked.
 #[allow(clippy::missing_safety_doc)]
 pub unsafe fn program(
     gl: &dyn Gl,
@@ -402,30 +438,8 @@ pub unsafe fn program(
     fragment: &str,
     attributes: &[&str],
 ) -> Result<Program, String> {
-    let p = gl.create_program()?;
-    let mut shaders = Vec::new();
-    for (kind, src) in [(VERTEX_SHADER, vertex), (FRAGMENT_SHADER, fragment)] {
-        let sh = gl.create_shader(kind)?;
-        gl.shader_source(sh, &format!("{header}{src}"));
-        gl.compile_shader(sh);
-        if !gl.get_shader_compile_status(sh) {
-            return Err(format!("shader: {}", gl.get_shader_info_log(sh)));
-        }
-        gl.attach_shader(p, sh);
-        shaders.push(sh);
-    }
-    for (i, name) in attributes.iter().enumerate() {
-        gl.bind_attrib_location(p, i as u32, name);
-    }
-    gl.link_program(p);
-    for sh in shaders {
-        gl.detach_shader(p, sh);
-        gl.delete_shader(sh);
-    }
-    if !gl.get_program_link_status(p) {
-        return Err(format!("link: {}", gl.get_program_info_log(p)));
-    }
-    Ok(p)
+    let p = started(gl, header, vertex, fragment, attributes)?;
+    linked(gl, p).map(|()| p)
 }
 
 /// A texture with nearest filtering and edge clamping.
@@ -735,6 +749,166 @@ pub unsafe fn drop_msaa(gl: &dyn Gl, m: Msaa) {
     for b in m.buffers {
         gl.delete_renderbuffer(b);
     }
+}
+
+/// A texture with a framebuffer that draws into it.
+pub struct Target {
+    pub tex: Texture,
+    pub fbo: Framebuffer,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// A texture of `w` x `h` floats with a framebuffer into it, read a
+/// texel at a time: half floats for the frame, which the multisampled
+/// one is resolved into and must match, and full ones for the glow's
+/// sizes, which the exposure may take past what a half float holds
+/// (granskning 0078, fynd 3).
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn target(gl: &dyn Gl, w: i32, h: i32, full: bool) -> Result<Target, String> {
+    if full {
+        target_of(gl, w, h, RGBA32F, RGBA, FLOAT)
+    } else {
+        target_of(gl, w, h, RGBA16F, RGBA, HALF_FLOAT)
+    }
+}
+
+/// A texture of `w` x `h` of `format` with a framebuffer into it, read
+/// a texel at a time.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn target_of(
+    gl: &dyn Gl,
+    w: i32,
+    h: i32,
+    format: u32,
+    channels: u32,
+    kind: u32,
+) -> Result<Target, String> {
+    let tex = gl.create_texture()?;
+    gl.bind_texture(TEXTURE_2D, Some(tex));
+    gl.tex_image_2d(
+        TEXTURE_2D,
+        0,
+        format as i32,
+        w,
+        h,
+        0,
+        channels,
+        kind,
+        PixelUnpackData::Slice(None),
+    );
+    for (k, v) in [
+        (TEXTURE_MIN_FILTER, NEAREST),
+        (TEXTURE_MAG_FILTER, NEAREST),
+        (TEXTURE_WRAP_S, CLAMP_TO_EDGE),
+        (TEXTURE_WRAP_T, CLAMP_TO_EDGE),
+    ] {
+        gl.tex_parameter_i32(TEXTURE_2D, k, v as i32);
+    }
+    let fbo = gl.create_framebuffer()?;
+    gl.bind_framebuffer(FRAMEBUFFER, Some(fbo));
+    gl.framebuffer_texture_2d(FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, Some(tex), 0);
+    let status = gl.check_framebuffer_status(FRAMEBUFFER);
+    gl.bind_framebuffer(FRAMEBUFFER, None);
+    if status != FRAMEBUFFER_COMPLETE {
+        gl.delete_framebuffer(fbo);
+        gl.delete_texture(tex);
+        return Err("a framebuffer of floats".into());
+    }
+    Ok(Target { tex, fbo, w, h })
+}
+
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn drop_target(gl: &dyn Gl, t: Target) {
+    gl.delete_framebuffer(t.fbo);
+    gl.delete_texture(t.tex);
+}
+
+/// A texture of an image in all its sizes, each its side and its RGBA,
+/// largest first: blended between them, and over again past its edges.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn image(gl: &dyn Gl, sizes: &[(i32, &[u8])], srgb: bool) -> Result<Texture, String> {
+    let t = gl.create_texture()?;
+    gl.bind_texture(TEXTURE_2D, Some(t));
+    gl.pixel_store_i32(UNPACK_ALIGNMENT, 1);
+    gl.pixel_store_i32(UNPACK_ROW_LENGTH, 0);
+    let format = if srgb { SRGB8_ALPHA8 } else { RGBA8 } as i32;
+    for (level, &(side, data)) in sizes.iter().enumerate() {
+        let data = PixelUnpackData::Slice(Some(data));
+        let level = level as i32;
+        gl.tex_image_2d(
+            TEXTURE_2D,
+            level,
+            format,
+            side,
+            side,
+            0,
+            RGBA,
+            UNSIGNED_BYTE,
+            data,
+        );
+    }
+    for (k, v) in [
+        (TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32),
+        (TEXTURE_MAG_FILTER, LINEAR as i32),
+        (TEXTURE_WRAP_S, REPEAT as i32),
+        (TEXTURE_WRAP_T, REPEAT as i32),
+        (TEXTURE_MAX_LEVEL, sizes.len() as i32 - 1),
+    ] {
+        gl.tex_parameter_i32(TEXTURE_2D, k, v);
+    }
+    Ok(t)
+}
+
+/// What lies in a buffer of vertices, and how far apart they are; and of each
+/// attribute how many numbers it is, their kind and where in a vertex they
+/// are. [`UNSIGNED_BYTE`]s are over 255, and [`BYTE`]s here as they are, from
+/// nothing up.
+pub type Vertices<'a> = (&'a [u8], i32, &'a [(i32, u32, i32)]);
+
+/// A vertex array of `all`, whose attributes are numbered from 0 on, with
+/// 16-bit `indices`; and its buffers.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn mesh(
+    gl: &dyn Gl,
+    all: &[Vertices],
+    indices: &[u8],
+) -> Result<(VertexArray, Vec<Buffer>), String> {
+    let vao = gl.create_vertex_array()?;
+    gl.bind_vertex_array(Some(vao));
+    let mut buffers = Vec::new();
+    let mut at = 0;
+    for &(bytes, stride, attributes) in all {
+        let b = gl.create_buffer()?;
+        buffers.push(b);
+        gl.bind_buffer(ARRAY_BUFFER, Some(b));
+        gl.buffer_data_u8_slice(ARRAY_BUFFER, bytes, STATIC_DRAW);
+        for &(size, kind, offset) in attributes {
+            let (real, over) = match kind {
+                BYTE => (UNSIGNED_BYTE, false),
+                k => (k, k == UNSIGNED_BYTE),
+            };
+            gl.enable_vertex_attrib_array(at);
+            gl.vertex_attrib_pointer_f32(at, size, real, over, stride, offset);
+            at += 1;
+        }
+    }
+    let b = gl.create_buffer()?;
+    buffers.push(b);
+    gl.bind_buffer(ELEMENT_ARRAY_BUFFER, Some(b));
+    gl.buffer_data_u8_slice(ELEMENT_ARRAY_BUFFER, indices, STATIC_DRAW);
+    gl.bind_vertex_array(None);
+    Ok((vao, buffers))
+}
+
+/// Has `name` in `p`, which is in use, read `t` on `unit`; the first unit is
+/// the one spoken of again after.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn read(gl: &dyn Gl, p: Program, name: &str, unit: u32, t: Option<Texture>) {
+    gl.active_texture(TEXTURE0 + unit);
+    gl.bind_texture(TEXTURE_2D, t);
+    gl.uniform_1_i32(gl.get_uniform_location(p, name).as_ref(), unit as i32);
+    gl.active_texture(TEXTURE0);
 }
 
 /// `data` in the texture `into` of 32-bit floats, `wide` texels a row
@@ -1343,6 +1517,7 @@ mod tests {
             ("LEQUAL", glow::LEQUAL),
             ("LESS", glow::LESS),
             ("ALWAYS", glow::ALWAYS),
+            ("BYTE", glow::BYTE),
             ("LINEAR", glow::LINEAR),
             ("LINEAR_MIPMAP_LINEAR", glow::LINEAR_MIPMAP_LINEAR),
             ("MAX_TEXTURE_SIZE", glow::MAX_TEXTURE_SIZE),

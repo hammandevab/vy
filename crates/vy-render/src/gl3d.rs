@@ -31,14 +31,15 @@ use std::collections::HashMap;
 
 use vy_abi::m3;
 use vy_glsl::{
-    BEND, BLUR, COMPOSITE, DEPTHS_FRAGMENT, DEPTHS_VERTEX, DOWN, EDGES, FOCUS_APPLY, FOCUS_BLUR,
-    FOCUS_COMMON, FOCUS_DOWN, FOCUS_FIRST, FRAGMENT, HOLES, IMAGE_ROWS, INK, INSTANCE, OCCLUSION,
-    POST_VERTEX, ROOM_CORNERS, ROOM_VERTEX, SHADOW_CUT_FRAGMENT, SHADOW_FRAGMENT, SHADOW_VERTEX,
-    SHAFTS, SHARPEN, SMOOTH, SURFACE, VERTEX, WIDEN, WIND,
+    BEND, BLUR, COMPOSITE, DEEPEST_VERTEX, DEPTHS_FRAGMENT, DEPTHS_VERTEX, DOWN, EDGES,
+    FOCUS_APPLY, FOCUS_BLUR, FOCUS_COMMON, FOCUS_DOWN, FOCUS_FIRST, FRAGMENT, HOLES, IMAGE_ROWS,
+    INK, INSTANCE, NEAR_SEEN, OCCLUSION, POST_VERTEX, ROOM_CORNERS, ROOM_VERTEX, SEEN, SEEN_CELL,
+    SHADOW_CUT_FRAGMENT, SHADOW_FRAGMENT, SHADOW_VERTEX, SHAFTS, SHARPEN, SMOOTH, SURFACE, VERTEX,
+    WIDEN, WIND,
 };
 
 use crate::gl::GlError;
-use crate::gles::{self, halves, mat4, resolve, there, Half, Msaa, Said, MAP};
+use crate::gles::{self, halves, mat4, resolve, there, Half, Msaa, Said, Target, MAP};
 use crate::scene3d::{self, Layer, Sun};
 use crate::ImageCache;
 
@@ -96,14 +97,6 @@ const FAR_UNIT: u32 = 6;
 /// there.
 const CLOUDS_UNIT: u32 = 7;
 
-/// A texture with a framebuffer that draws into it.
-struct Target {
-    tex: gles::Texture,
-    fbo: gles::Framebuffer,
-    w: i32,
-    h: i32,
-}
-
 /// What the layer in linear light needs after the frame: the programs of
 /// the glow and the curve, the resolved frame and the glow's sizes, each
 /// blurred through a second texture of its size.
@@ -145,9 +138,15 @@ struct Shading {
     focus_down: gles::Program,
     focus_blur: gles::Program,
     focus_apply: gles::Program,
+    /// Where a MIRROR's water is seen, and what is near to that.
+    seen: gles::Program,
+    near_seen: gles::Program,
     size: (u32, u32),
     /// The pass: its normals and depths, its depths alone, and its buffer.
     depths: Option<([Target; 2], gles::Renderbuffer)>,
+    /// Where `seen` and then `near_seen` found water, for a layer with a
+    /// MIRROR, made the first time.
+    waters: Option<[Target; 2]>,
     raw: Option<Target>,
     ao: Option<Target>,
     rays: Option<Target>,
@@ -600,6 +599,8 @@ pub(crate) struct Gl3d {
     frame: u64,
     /// The `#version` and precision lines, for the programs made later.
     header: String,
+    /// Programs on their way, which GL has not said of whether they are any.
+    unsaid: Vec<gles::Program>,
     post: Option<Post>,
     /// The joints of a frame's `BEND`, one after the other, made the first
     /// time a frame has one, with the rows it has room for (SPEC-L.3.1).
@@ -615,7 +616,7 @@ pub(crate) struct Gl3d {
 /// The program of a pass over a whole picture.
 unsafe fn picture(gl: &dyn gles::Gl, header: &str, of: &[&str]) -> Result<gles::Program, String> {
     let fragment = format!("{IMAGE_ROWS}{}", of.concat());
-    gles::program(gl, header, POST_VERTEX, &fragment, &[])
+    gles::started(gl, header, POST_VERTEX, &fragment, &[])
 }
 
 /// The program of a pass over the meshes.
@@ -626,7 +627,7 @@ unsafe fn placed(
     fragment: &str,
 ) -> Result<gles::Program, String> {
     let vertex = format!("{BEND}{INSTANCE}{WIND}{vertex}");
-    gles::program(gl, header, &vertex, fragment, &ATTRIBUTES)
+    gles::started(gl, header, &vertex, fragment, &ATTRIBUTES)
 }
 
 /// The normal matrix of `m` (SPEC-D.7.4) as GL's 3 x 3, column by column.
@@ -685,6 +686,7 @@ impl Gl3d {
         let nothing = gl.create_vertex_array()?;
         let (shadow_map, shadow_fbo) = gles::shadow_map(gl, SIDE)?;
         Ok(Self {
+            unsaid: vec![program, shadow_program, shadow_cut_program],
             room_program,
             nothing,
             program,
@@ -708,118 +710,139 @@ impl Gl3d {
         })
     }
 
-    /// A texture of `w` x `h` floats with a framebuffer into it, read a
-    /// texel at a time: half floats for the frame, which the multisampled
-    /// one is resolved into and must match, and full ones for the glow's
-    /// sizes, which the exposure may take past what a half float holds
-    /// (granskning 0078, fynd 3).
-    unsafe fn target(gl: &dyn gles::Gl, w: i32, h: i32, full: bool) -> Result<Target, GlError> {
-        if full {
-            Self::target_of(gl, w, h, gles::RGBA32F, gles::RGBA, gles::FLOAT)
-        } else {
-            Self::target_of(gl, w, h, gles::RGBA16F, gles::RGBA, gles::HALF_FLOAT)
-        }
+    /// Starts to make every program a page in linear light needs, while it
+    /// has something else to do: in some browsers they take seconds.
+    pub(crate) unsafe fn ahead(&mut self, gl: &dyn gles::Gl) -> Result<(), GlError> {
+        self.post_programs(gl)?;
+        self.shade_programs(gl)
     }
 
-    /// A texture of `w` x `h` of `format` with a framebuffer into it, read
-    /// a texel at a time.
-    unsafe fn target_of(
-        gl: &dyn gles::Gl,
-        w: i32,
-        h: i32,
-        format: u32,
-        channels: u32,
-        kind: u32,
-    ) -> Result<Target, GlError> {
-        let tex = gl.create_texture().map_err(GlError::Draw)?;
-        gl.bind_texture(gles::TEXTURE_2D, Some(tex));
-        gl.tex_image_2d(
-            gles::TEXTURE_2D,
-            0,
-            format as i32,
-            w,
-            h,
-            0,
-            channels,
-            kind,
-            gles::PixelUnpackData::Slice(None),
-        );
-        for (k, v) in [
-            (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
-            (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
-            (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
-            (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
-        ] {
-            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
+    /// What is on its way is there, or why not.
+    unsafe fn said(&mut self, gl: &dyn gles::Gl) -> Result<(), GlError> {
+        for p in self.unsaid.drain(..) {
+            gles::linked(gl, p)?;
         }
-        let fbo = gl.create_framebuffer().map_err(GlError::Draw)?;
-        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
-        gl.framebuffer_texture_2d(
-            gles::FRAMEBUFFER,
-            gles::COLOR_ATTACHMENT0,
-            gles::TEXTURE_2D,
-            Some(tex),
-            0,
-        );
-        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
-        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
-        if status != gles::FRAMEBUFFER_COMPLETE {
-            gl.delete_framebuffer(fbo);
-            gl.delete_texture(tex);
-            return Err(GlError::Unsupported("a framebuffer of floats"));
-        }
-        Ok(Target { tex, fbo, w, h })
+        Ok(())
     }
 
-    unsafe fn drop_target(gl: &dyn gles::Gl, t: Target) {
-        gl.delete_framebuffer(t.fbo);
-        gl.delete_texture(t.tex);
+    unsafe fn post_programs(&mut self, gl: &dyn gles::Gl) -> Result<(), GlError> {
+        if self.post.is_some() {
+            return Ok(());
+        }
+        let of = |src: &[&str]| unsafe { picture(gl, &self.header, src) };
+        let down = of(&[DOWN])?;
+        let blur = of(&[BLUR])?;
+        let composite = of(&[COMPOSITE])?;
+        let even = of(&[vy_glsl::EVEN])?;
+        let vao = gl.create_vertex_array()?;
+        self.post = Some(Post {
+            down,
+            blur,
+            composite,
+            even,
+            bytes: None,
+            vao,
+            size: (0, 0),
+            hdr: None,
+            levels: Vec::new(),
+            shade: None,
+        });
+        self.unsaid.extend([down, blur, composite, even]);
+        Ok(())
+    }
+
+    unsafe fn shade_programs(&mut self, gl: &dyn gles::Gl) -> Result<(), GlError> {
+        let post = self.post.as_mut().expect("made before");
+        if post.shade.is_some() {
+            return Ok(());
+        }
+        let fragment = format!("{HOLES}{DEPTHS_FRAGMENT}");
+        let depths_program = placed(gl, &self.header, DEPTHS_VERTEX, &fragment)?;
+        let of = |src: &[&str]| unsafe { picture(gl, &self.header, src) };
+        let occlusion = of(&[SURFACE, OCCLUSION])?;
+        let smooth = of(&[SURFACE, SMOOTH])?;
+        let shafts = of(&[SURFACE, SHAFTS])?;
+        let edges = of(&[SURFACE, EDGES])?;
+        let widen = of(&[WIDEN])?;
+        let ink_program = of(&[INK])?;
+        let sharpen = of(&[SHARPEN])?;
+        let focus_first = of(&[SURFACE, FOCUS_COMMON, FOCUS_FIRST])?;
+        let focus_down = of(&[SURFACE, FOCUS_COMMON, FOCUS_DOWN])?;
+        let focus_blur = of(&[SURFACE, FOCUS_COMMON, FOCUS_BLUR])?;
+        let focus_apply = of(&[SURFACE, FOCUS_COMMON, FOCUS_APPLY])?;
+        let seen = gles::started(gl, &self.header, POST_VERTEX, SEEN, &[])?;
+        let near_seen = gles::started(gl, &self.header, DEEPEST_VERTEX, NEAR_SEEN, &[])?;
+        post.shade = Some(Shading {
+            depths_program,
+            occlusion,
+            smooth,
+            shafts,
+            sharpen,
+            edges,
+            widen,
+            ink_program,
+            focus_first,
+            focus_down,
+            focus_blur,
+            focus_apply,
+            seen,
+            near_seen,
+            size: (0, 0),
+            depths: None,
+            waters: None,
+            raw: None,
+            ao: None,
+            rays: None,
+            graded: None,
+            ink: None,
+            soft: Vec::new(),
+            focused: None,
+        });
+        self.unsaid.extend([
+            depths_program,
+            occlusion,
+            smooth,
+            shafts,
+            sharpen,
+            edges,
+            widen,
+            ink_program,
+            focus_first,
+            focus_down,
+            focus_blur,
+            focus_apply,
+            seen,
+            near_seen,
+        ]);
+        Ok(())
     }
 
     /// The passes after the layer in linear light, with the frame and the
     /// glow's sizes for a `w` x `h` window, made the first time and when the
     /// window changes.
     unsafe fn ensure_post(&mut self, gl: &dyn gles::Gl, w: u32, h: u32) -> Result<(), GlError> {
-        if self.post.is_none() {
-            let of = |src: &[&str]| unsafe { picture(gl, &self.header, src) };
-            let down = of(&[DOWN])?;
-            let blur = of(&[BLUR])?;
-            let composite = of(&[COMPOSITE])?;
-            let even = of(&[vy_glsl::EVEN])?;
-            let vao = gl.create_vertex_array()?;
-            self.post = Some(Post {
-                down,
-                blur,
-                composite,
-                even,
-                bytes: None,
-                vao,
-                size: (0, 0),
-                hdr: None,
-                levels: Vec::new(),
-                shade: None,
-            });
-        }
+        self.post_programs(gl)?;
+        self.said(gl)?;
         let post = self.post.as_mut().expect("made above");
         if post.size == (w, h) && post.hdr.is_some() {
             return Ok(());
         }
         for t in [post.hdr.take(), post.bytes.take()].into_iter().flatten() {
-            Self::drop_target(gl, t);
+            gles::drop_target(gl, t);
         }
         for [a, b] in post.levels.drain(..) {
-            Self::drop_target(gl, a);
-            Self::drop_target(gl, b);
+            gles::drop_target(gl, a);
+            gles::drop_target(gl, b);
         }
         post.size = (w, h);
-        post.hdr = Some(Self::target(gl, w as i32, h as i32, false)?);
+        post.hdr = Some(gles::target(gl, w as i32, h as i32, false)?);
         let (mut lw, mut lh) = (w as i32, h as i32);
         for _ in 0..m3::BLOOM_LEVELS {
             lw = (lw + 1) / 2;
             lh = (lh + 1) / 2;
             post.levels.push([
-                Self::target(gl, lw, lh, true)?,
-                Self::target(gl, lw, lh, true)?,
+                gles::target(gl, lw, lh, true)?,
+                gles::target(gl, lw, lh, true)?,
             ]);
         }
         Ok(())
@@ -829,46 +852,9 @@ impl Gl3d {
     /// window, made the first time and when the window changes; after
     /// [`Gl3d::ensure_post`].
     unsafe fn ensure_shading(&mut self, gl: &dyn gles::Gl, w: u32, h: u32) -> Result<(), GlError> {
+        self.shade_programs(gl)?;
+        self.said(gl)?;
         let post = self.post.as_mut().expect("made before");
-        if post.shade.is_none() {
-            let fragment = format!("{HOLES}{DEPTHS_FRAGMENT}");
-            let depths_program = placed(gl, &self.header, DEPTHS_VERTEX, &fragment)?;
-            let of = |src: &[&str]| unsafe { picture(gl, &self.header, src) };
-            let occlusion = of(&[SURFACE, OCCLUSION])?;
-            let smooth = of(&[SURFACE, SMOOTH])?;
-            let shafts = of(&[SURFACE, SHAFTS])?;
-            let edges = of(&[SURFACE, EDGES])?;
-            let widen = of(&[WIDEN])?;
-            let ink_program = of(&[INK])?;
-            let sharpen = of(&[SHARPEN])?;
-            let focus_first = of(&[SURFACE, FOCUS_COMMON, FOCUS_FIRST])?;
-            let focus_down = of(&[SURFACE, FOCUS_COMMON, FOCUS_DOWN])?;
-            let focus_blur = of(&[SURFACE, FOCUS_COMMON, FOCUS_BLUR])?;
-            let focus_apply = of(&[SURFACE, FOCUS_COMMON, FOCUS_APPLY])?;
-            post.shade = Some(Shading {
-                depths_program,
-                occlusion,
-                smooth,
-                shafts,
-                sharpen,
-                edges,
-                widen,
-                ink_program,
-                focus_first,
-                focus_down,
-                focus_blur,
-                focus_apply,
-                size: (0, 0),
-                depths: None,
-                raw: None,
-                ao: None,
-                rays: None,
-                graded: None,
-                ink: None,
-                soft: Vec::new(),
-                focused: None,
-            });
-        }
         let sh = post.shade.as_mut().expect("made above");
         if sh.size == (w, h) && sh.depths.is_some() {
             return Ok(());
@@ -876,10 +862,10 @@ impl Gl3d {
         Self::drop_shading_pictures(gl, sh);
         let (wi, hi) = (w as i32, h as i32);
         // The pass's depth and normal in full floats, with a depth buffer.
-        let depths = Self::target(gl, wi, hi, true)?;
+        let depths = gles::target(gl, wi, hi, true)?;
         // In full floats, as 1 over a depth is, compared with the layer's own.
         let near =
-            |gl: &dyn gles::Gl| Self::target_of(gl, wi, hi, gles::R32F, gles::RED, gles::FLOAT);
+            |gl: &dyn gles::Gl| gles::target_of(gl, wi, hi, gles::R32F, gles::RED, gles::FLOAT);
         let deep = near(gl)?;
         let rb = gl.create_renderbuffer().map_err(GlError::Draw)?;
         gl.bind_renderbuffer(gles::RENDERBUFFER, Some(rb));
@@ -908,30 +894,30 @@ impl Gl3d {
             return Err(GlError::Unsupported("a framebuffer of floats with depth"));
         }
         let one = |gl: &dyn gles::Gl| {
-            Self::target_of(gl, wi, hi, gles::R16F, gles::RED, gles::HALF_FLOAT)
+            gles::target_of(gl, wi, hi, gles::R16F, gles::RED, gles::HALF_FLOAT)
         };
         sh.raw = Some(one(gl)?);
         sh.ao = Some(one(gl)?);
         sh.rays = Some(one(gl)?);
         sh.ink = Some([near(gl)?, near(gl)?]);
-        sh.graded = Some(Self::target(gl, wi, hi, false)?);
+        sh.graded = Some(gles::target(gl, wi, hi, false)?);
         let (mut lw, mut lh) = (wi, hi);
         for _ in 0..m3::FOCUS_SIZES.1 {
             lw = (lw + 1) / 2;
             lh = (lh + 1) / 2;
             sh.soft.push([
-                Self::target(gl, lw, lh, true)?,
-                Self::target(gl, lw, lh, true)?,
+                gles::target(gl, lw, lh, true)?,
+                gles::target(gl, lw, lh, true)?,
             ]);
         }
-        sh.focused = Some(Self::target(gl, wi, hi, true)?);
+        sh.focused = Some(gles::target(gl, wi, hi, true)?);
         sh.size = (w, h);
         Ok(())
     }
 
     unsafe fn drop_shading_pictures(gl: &dyn gles::Gl, sh: &mut Shading) {
         if let Some((both, rb)) = sh.depths.take() {
-            both.into_iter().for_each(|t| Self::drop_target(gl, t));
+            both.into_iter().for_each(|t| gles::drop_target(gl, t));
             gl.delete_renderbuffer(rb);
         }
         let pairs = sh.ink.take().into_iter().chain(sh.soft.drain(..));
@@ -944,9 +930,10 @@ impl Gl3d {
                 sh.focused.take(),
             ]
             .into_iter()
-            .flatten(),
+            .flatten()
+            .chain(sh.waters.take().into_iter().flatten()),
         ) {
-            Self::drop_target(gl, t);
+            gles::drop_target(gl, t);
         }
         sh.size = (0, 0);
     }
@@ -998,6 +985,7 @@ impl Gl3d {
         gl.uniform_1_i32(at("u_tex").as_ref(), 0);
         gl.bind_texture(gles::TEXTURE_2D, None);
         let mut unlined = Said::of(gl, p, "u_unlined");
+        let mut wet = Said::of(gl, p, "u_wet");
         for (lot, it) in lots {
             if it.unlit || it.blend.is_some() || !lot.seen(EYE) {
                 continue;
@@ -1005,6 +993,7 @@ impl Gl3d {
             common.say(gl, it.row, it.wind);
             common.holes(gl, it.cut.as_ref().map(|(_, holes)| holes));
             unlined.int(gl, i32::from(it.unlined));
+            wet.int(gl, i32::from(layer.meshes[lot.of].water.is_some()));
             if let Some((t, _)) = &it.cut {
                 gl.bind_texture(gles::TEXTURE_2D, Some(*t));
             }
@@ -1022,12 +1011,8 @@ impl Gl3d {
             gl.uniform_1_f32(at("u_scale").as_ref(), scale);
             gl.uniform_1_f32(at("u_focal").as_ref(), sc.focal);
             gl.uniform_2_f32(at("u_centre").as_ref(), sc.centre[0], sc.centre[1]);
-            gl.active_texture(gles::TEXTURE2);
-            gl.bind_texture(gles::TEXTURE_2D, Some(deep.tex));
-            gl.uniform_1_i32(at("u_deep").as_ref(), 2);
-            gl.active_texture(gles::TEXTURE0);
-            gl.bind_texture(gles::TEXTURE_2D, Some(depths.tex));
-            gl.uniform_1_i32(at("u_depths").as_ref(), 0);
+            gles::read(gl, p, "u_deep", 2, Some(deep.tex));
+            gles::read(gl, p, "u_depths", 0, Some(depths.tex));
         };
         let corners = shade.ao_strength > 0.0;
         if corners {
@@ -1087,9 +1072,7 @@ impl Gl3d {
                 gl.uniform_2_i32(at("u_step").as_ref(), step.0, step.1);
                 gl.uniform_1_i32(at("u_a").as_ref(), (width - 1) / 2);
                 gl.uniform_1_i32(at("u_b").as_ref(), width / 2);
-                gl.active_texture(gles::TEXTURE0);
-                gl.bind_texture(gles::TEXTURE_2D, Some(from.tex));
-                gl.uniform_1_i32(at("u_src").as_ref(), 0);
+                gles::read(gl, p, "u_src", 0, Some(from.tex));
                 gl.draw_arrays(gles::TRIANGLES, 0, 3);
             }
         }
@@ -1172,7 +1155,7 @@ impl Gl3d {
             if post.bytes.is_none() {
                 let (w, h) = (w as i32, h as i32);
                 let (format, kind) = (gles::RGBA8, gles::UNSIGNED_BYTE);
-                post.bytes = Some(Self::target_of(gl, w, h, format, gles::RGBA, kind)?);
+                post.bytes = Some(gles::target_of(gl, w, h, format, gles::RGBA, kind)?);
             }
         }
         if grade.is_some() {
@@ -1220,15 +1203,9 @@ impl Gl3d {
                     gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
                     gl.uniform_4_f32(at("u_focus").as_ref(), f.distance, f.sharp, f.range, f.blur);
                     gl.uniform_1_f32(at("u_far").as_ref(), far);
-                    gl.active_texture(gles::TEXTURE0 + 5);
-                    gl.bind_texture(gles::TEXTURE_2D, Some(deep.tex));
-                    gl.uniform_1_i32(at("u_deep").as_ref(), 5);
-                    gl.active_texture(gles::TEXTURE6);
-                    gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
-                    gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
-                    gl.active_texture(gles::TEXTURE1);
-                    gl.bind_texture(gles::TEXTURE_2D, level);
-                    gl.uniform_1_i32(at("u_level").as_ref(), 1);
+                    gles::read(gl, p, "u_deep", 5, Some(deep.tex));
+                    gles::read(gl, p, "u_shafts", 6, Some(rays_tex));
+                    gles::read(gl, p, "u_level", 1, level);
                     gl.active_texture(gles::TEXTURE0);
                     gl.bind_texture(gles::TEXTURE_2D, Some(hdr.tex));
                 };
@@ -1274,9 +1251,7 @@ impl Gl3d {
                 gl.uniform_1_f32(at("u_exposure").as_ref(), exposure);
                 gl.uniform_1_f32(at("u_from").as_ref(), look.bloom_from);
                 gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
-                gl.active_texture(gles::TEXTURE6);
-                gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
-                gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
+                gles::read(gl, p, "u_shafts", 6, Some(rays_tex));
                 gl.active_texture(gles::TEXTURE0);
                 gl.bind_texture(gles::TEXTURE_2D, Some(src));
                 gl.draw_arrays(gles::TRIANGLES, 0, 3);
@@ -1309,9 +1284,7 @@ impl Gl3d {
         gl.uniform_1_f32(at("u_exposure").as_ref(), exposure);
         gl.uniform_1_f32(at("u_bloom").as_ref(), look.bloom);
         gl.uniform_3_f32(at("u_shaft").as_ref(), shaft[0], shaft[1], shaft[2]);
-        gl.active_texture(gles::TEXTURE6);
-        gl.bind_texture(gles::TEXTURE_2D, Some(rays_tex));
-        gl.uniform_1_i32(at("u_shafts").as_ref(), 6);
+        gles::read(gl, p, "u_shafts", 6, Some(rays_tex));
         let g = grade.copied().unwrap_or(vy_dl::Grade {
             saturation: 1.0,
             contrast: 1.0,
@@ -1324,9 +1297,7 @@ impl Gl3d {
         gl.uniform_1_f32(at("u_contrast").as_ref(), g.contrast);
         gl.uniform_1_f32(at("u_warmth").as_ref(), g.warmth);
         gl.uniform_1_f32(at("u_vignette").as_ref(), g.vignette);
-        gl.active_texture(gles::TEXTURE0);
-        gl.bind_texture(gles::TEXTURE_2D, Some(from));
-        gl.uniform_1_i32(at("u_hdr").as_ref(), 0);
+        gles::read(gl, p, "u_hdr", 0, Some(from));
         for (k, [down, _]) in post.levels.iter().enumerate() {
             gl.active_texture(gles::TEXTURE1 + k as u32);
             gl.bind_texture(gles::TEXTURE_2D, Some(down.tex));
@@ -1342,9 +1313,7 @@ impl Gl3d {
             let at = |name: &str| gl.get_uniform_location(p, name);
             gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
             gl.uniform_1_f32(at("u_sharpen").as_ref(), g.sharpen);
-            gl.active_texture(gles::TEXTURE0);
-            gl.bind_texture(gles::TEXTURE_2D, Some(src.tex));
-            gl.uniform_1_i32(at("u_src").as_ref(), 0);
+            gles::read(gl, p, "u_src", 0, Some(src.tex));
             gl.draw_arrays(gles::TRIANGLES, 0, 3);
         }
         if let Some(b) = bytes {
@@ -1354,9 +1323,7 @@ impl Gl3d {
             gl.use_program(Some(p));
             let at = |name: &str| gl.get_uniform_location(p, name);
             gl.uniform_2_i32(at("u_size").as_ref(), w as i32, h as i32);
-            gl.active_texture(gles::TEXTURE0);
-            gl.bind_texture(gles::TEXTURE_2D, Some(b.tex));
-            gl.uniform_1_i32(at("u_src").as_ref(), 0);
+            gles::read(gl, p, "u_src", 0, Some(b.tex));
             gl.draw_arrays(gles::TRIANGLES, 0, 3);
         }
         gl.active_texture(gles::TEXTURE0);
@@ -1398,6 +1365,56 @@ impl Gl3d {
         Ok(fbo)
     }
 
+    /// Finds the water a MIRROR is for in the picture of the pass before the
+    /// layer: most of it is often behind what stands before it. What is near
+    /// to it is read from the mirror's image, as far as the waves move that,
+    /// and no more needs to be drawn there. The program that says where, with
+    /// what it reads bound, and a vertex array for it.
+    unsafe fn waters(
+        &mut self,
+        gl: &dyn gles::Gl,
+        ripple: f32,
+    ) -> Result<Option<(gles::Program, gles::VertexArray)>, GlError> {
+        let Some(post) = &mut self.post else {
+            return Ok(None);
+        };
+        let Some(sh) = &mut post.shade else {
+            return Ok(None);
+        };
+        let Some(([_, deep], _)) = &sh.depths else {
+            return Ok(None);
+        };
+        let [seen, near] = match &sh.waters {
+            Some(w) => w,
+            None => {
+                let side = |v: i32| (v + SEEN_CELL - 1) / SEEN_CELL;
+                let one = || unsafe { gles::target(gl, side(deep.w), side(deep.h), false) };
+                sh.waters.insert([one()?, one()?])
+            }
+        };
+        gl.disable(gles::DEPTH_TEST);
+        gl.disable(gles::BLEND);
+        gl.bind_vertex_array(Some(post.vao));
+        gl.active_texture(gles::TEXTURE0);
+        for (p, from, into) in [(sh.seen, deep, seen), (sh.near_seen, seen, near)] {
+            gl.bind_framebuffer(gles::FRAMEBUFFER, Some(into.fbo));
+            gl.viewport(0, 0, into.w, into.h);
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+            gl.clear(gles::COLOR_BUFFER_BIT);
+            gl.use_program(Some(p));
+            gl.bind_texture(gles::TEXTURE_2D, Some(from.tex));
+            let at = |name: &str| gl.get_uniform_location(p, name);
+            gl.uniform_1_i32(at("u_seen").as_ref(), 0);
+            // And a cell for what shows between two pixels.
+            gl.uniform_1_i32(at("u_cell").as_ref(), 1);
+            let cells = ripple as i32 / SEEN_CELL + 2;
+            gl.uniform_1_i32(at("u_reach").as_ref(), cells);
+            gl.draw_arrays(gles::TRIANGLES, 0, 3);
+        }
+        gl.bind_texture(gles::TEXTURE_2D, Some(near.tex));
+        Ok(Some((sh.near_seen, post.vao)))
+    }
+
     /// A MIRROR's frame and the texture it is resolved into, `w` x `h`,
     /// in half floats (SPEC-L.23.1): the frame's framebuffer and the
     /// texture's.
@@ -1412,14 +1429,14 @@ impl Gl3d {
         }
         if let Some((m, t)) = self.mirror.take() {
             gles::drop_msaa(gl, m);
-            Self::drop_target(gl, t);
+            gles::drop_target(gl, t);
         }
         let (m, status) = gles::msaa(gl, w, h, true)?;
         if status != gles::FRAMEBUFFER_COMPLETE {
             gles::drop_msaa(gl, m);
             return Err(GlError::Unsupported("a multisampled frame of half floats"));
         }
-        let t = Self::target(gl, w as i32, h as i32, false)?;
+        let t = gles::target(gl, w as i32, h as i32, false)?;
         let out = (m.fbo, t.fbo, t.tex);
         self.mirror = Some((m, t));
         Ok(out)
@@ -1445,49 +1462,26 @@ impl Gl3d {
         let n = model.positions.len();
         let header = m3::MODEL_HEADER_BYTES as usize;
         let vertex = m3::VERTEX_BYTES as usize;
-        let vao = gl.create_vertex_array().map_err(GlError::Draw)?;
-        gl.bind_vertex_array(Some(vao));
-        let vbo = gl.create_buffer().map_err(GlError::Draw)?;
-        gl.bind_buffer(gles::ARRAY_BUFFER, Some(vbo));
-        gl.buffer_data_u8_slice(
-            gles::ARRAY_BUFFER,
-            &bytes[header..header + vertex * n],
-            gles::STATIC_DRAW,
-        );
-        let ibo = gl.create_buffer().map_err(GlError::Draw)?;
-        gl.bind_buffer(gles::ELEMENT_ARRAY_BUFFER, Some(ibo));
-        gl.buffer_data_u8_slice(
-            gles::ELEMENT_ARRAY_BUFFER,
-            &bytes[header + vertex * n..],
-            gles::STATIC_DRAW,
-        );
-        let stride = vertex as i32;
-        for (i, (size, offset)) in [(3, 0), (3, 12), (2, 24)].into_iter().enumerate() {
-            gl.enable_vertex_attrib_array(i as u32);
-            gl.vertex_attrib_pointer_f32(i as u32, size, gles::FLOAT, false, stride, offset);
-        }
-        // The colour: three bytes over 255 (SPEC-D.5.1).
-        gl.enable_vertex_attrib_array(3);
-        gl.vertex_attrib_pointer_f32(3, 3, gles::UNSIGNED_BYTE, true, stride, 32);
-        let mut buffers = vec![vbo, ibo];
+        // Its place, its normal, where it is in the image, and the colour:
+        // three bytes over 255 (SPEC-D.5.1).
+        let own = [
+            (3, gles::FLOAT, 0),
+            (3, gles::FLOAT, 12),
+            (2, gles::FLOAT, 24),
+            (3, gles::UNSIGNED_BYTE, 32),
+        ];
+        let (vertices, indices) = bytes[header..].split_at(vertex * n);
+        let mut all = vec![(vertices, vertex as i32, &own[..])];
         // A skin's joints as floats and weights over 255 (SPEC-L.2.1).
-        if let Some(skin) = &model.skin {
-            let bytes: Vec<u8> = skin
-                .of
-                .iter()
-                .zip(&skin.weights)
-                .flat_map(|(a, b)| a.iter().chain(b).copied())
-                .collect();
-            let sbo = gl.create_buffer().map_err(GlError::Draw)?;
-            gl.bind_buffer(gles::ARRAY_BUFFER, Some(sbo));
-            gl.buffer_data_u8_slice(gles::ARRAY_BUFFER, &bytes, gles::STATIC_DRAW);
-            gl.enable_vertex_attrib_array(4);
-            gl.vertex_attrib_pointer_f32(4, 4, gles::UNSIGNED_BYTE, false, 8, 0);
-            gl.enable_vertex_attrib_array(5);
-            gl.vertex_attrib_pointer_f32(5, 4, gles::UNSIGNED_BYTE, true, 8, 4);
-            buffers.push(sbo);
+        let skin: Option<Vec<u8>> = model.skin.as_ref().map(|s| {
+            let both = s.of.iter().zip(&s.weights);
+            both.flat_map(|(a, b)| a.iter().chain(b).copied()).collect()
+        });
+        let of_skin = [(4, gles::BYTE, 0), (4, gles::UNSIGNED_BYTE, 4)];
+        if let Some(skin) = &skin {
+            all.push((skin, 8, &of_skin));
         }
-        gl.bind_vertex_array(None);
+        let (vao, buffers) = gles::mesh(gl, &all, indices).map_err(GlError::Draw)?;
         let count = model.indices.len() as i32;
         self.models.insert(
             (cache, id),
@@ -1613,7 +1607,7 @@ impl Gl3d {
 
     /// The texture of resource `id`, with the smaller sizes the reference
     /// makes and keeps with the image (SPEC-D.7.3).
-    unsafe fn image(
+    pub(crate) unsafe fn image(
         &mut self,
         gl: &dyn gles::Gl,
         images: &ImageCache,
@@ -1629,57 +1623,19 @@ impl Gl3d {
         let Some(mips) = images.mips(id) else {
             return Err(GlError::Unsupported("an image that is not decoded"));
         };
-        let t = gl.create_texture().map_err(GlError::Draw)?;
-        gl.bind_texture(gles::TEXTURE_2D, Some(t));
-        gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
-        gl.pixel_store_i32(gles::UNPACK_ROW_LENGTH, 0);
         // Every size RGBA, as the image itself is kept: a texture's sizes
         // share one format. A `MESH` takes the colour, a `GLASS` the alpha
         // too (SPEC-H.3.2).
-        for level in 0..mips.levels() {
-            let side = mips.side(level);
-            let rgba: Vec<u8>;
-            let data = match level {
-                0 => &mips.base.data[..],
-                l => {
-                    rgba = mips.mips.smaller[l - 1]
-                        .1
-                        .iter()
-                        .flatten()
-                        .copied()
-                        .collect();
-                    &rgba[..]
-                }
-            };
-            gl.tex_image_2d(
-                gles::TEXTURE_2D,
-                level as i32,
-                if srgb {
-                    gles::SRGB8_ALPHA8
-                } else {
-                    gles::RGBA8
-                } as i32,
-                side as i32,
-                side as i32,
-                0,
-                gles::RGBA,
-                gles::UNSIGNED_BYTE,
-                gles::PixelUnpackData::Slice(Some(data)),
-            );
-        }
-        for (k, v) in [
-            (gles::TEXTURE_MIN_FILTER, gles::LINEAR_MIPMAP_LINEAR),
-            (gles::TEXTURE_MAG_FILTER, gles::LINEAR),
-            (gles::TEXTURE_WRAP_S, gles::REPEAT),
-            (gles::TEXTURE_WRAP_T, gles::REPEAT),
-        ] {
-            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
-        }
-        gl.tex_parameter_i32(
-            gles::TEXTURE_2D,
-            gles::TEXTURE_MAX_LEVEL,
-            (mips.levels() - 1) as i32,
-        );
+        let sizes: Vec<(i32, &[u8])> = (0..mips.levels())
+            .map(|level| match level {
+                0 => (mips.side(0) as i32, &mips.base.data[..]),
+                l => (
+                    mips.side(l) as i32,
+                    mips.mips.smaller[l - 1].1.as_flattened(),
+                ),
+            })
+            .collect();
+        let t = gles::image(gl, &sizes, srgb).map_err(GlError::Draw)?;
         self.images.insert((cache, id, srgb), (t, frame));
         Ok(t)
     }
@@ -1711,6 +1667,7 @@ impl Gl3d {
         let sun = Sun::new(sc);
         let light = light(&sun);
         let shadows = drawn.iter().any(|d| d.casts()) && drawn.iter().any(|d| d.receives());
+        self.said(gl)?;
         gl.disable(gles::SCISSOR_TEST);
         gl.disable(gles::BLEND);
         gl.disable(gles::CULL_FACE);
@@ -1791,6 +1748,8 @@ impl Gl3d {
             };
             ready.push((lot, it));
         }
+        // The nearest first, for the pass before the layer.
+        ready.sort_by(|a, b| a.0.deep.total_cmp(&b.0.deep));
         let lots = ready;
         let far = far.map(|(f, fs)| (f, self::light(&fs)));
         if far.is_some() {
@@ -1887,9 +1846,6 @@ impl Gl3d {
             let e = look?.exposure;
             Some(sc.sun.map(|c| e * sh.shafts * c))
         };
-        gl.enable(gles::DEPTH_TEST);
-        gl.depth_func(gles::LESS);
-        gl.depth_mask(true);
         // The frame, 4 x multisampled; with a MIRROR its image first, in a
         // frame of its own cleared to nothing (SPEC-L.23.1).
         let mirror_op = pool.map(|(m, _)| m);
@@ -1900,6 +1856,12 @@ impl Gl3d {
             }
             None => None,
         };
+        let waters = match mirror_op.filter(|_| linear && layer.needs_depths()) {
+            Some(m) => self.waters(gl, m.ripple * scale)?,
+            None => None,
+        };
+        gl.enable(gles::DEPTH_TEST);
+        gl.depth_func(gles::LESS);
         for in_mirror in [true, false] {
             let (frame, mirror_view) = match (in_mirror, mirror_op, mirror_frame) {
                 (true, Some(m), Some((f, _, _))) => {
@@ -1917,9 +1879,21 @@ impl Gl3d {
             } else {
                 gl.clear_color(clear[0], clear[1], clear[2], 1.0);
             }
-            gl.clear_depth_f32(1.0);
             gl.depth_mask(true);
-            gl.clear(gles::COLOR_BUFFER_BIT | gles::DEPTH_BUFFER_BIT);
+            let waters = waters.filter(|_| in_mirror);
+            gl.clear_depth_f32(if waters.is_some() { 0.0 } else { 1.0 });
+            gl.clear(gles::DEPTH_BUFFER_BIT);
+            if let Some((p, vao)) = waters {
+                // Room where what is drawn may be read, and nowhere else.
+                gl.use_program(Some(p));
+                gl.uniform_1_i32(gl.get_uniform_location(p, "u_cell").as_ref(), SEEN_CELL);
+                gl.uniform_1_i32(gl.get_uniform_location(p, "u_reach").as_ref(), 0);
+                gl.bind_vertex_array(Some(vao));
+                gl.depth_func(gles::ALWAYS);
+                gl.draw_arrays(gles::TRIANGLES, 0, 3);
+                gl.depth_func(gles::LESS);
+            }
+            gl.clear(gles::COLOR_BUFFER_BIT);
             if let Some((_, [x0, y0, x1, y1])) = pool.filter(|_| in_mirror) {
                 gl.enable(gles::SCISSOR_TEST);
                 gl.scissor(x0, h as i32 - y1, x1 - x0, y1 - y0);
@@ -1930,6 +1904,13 @@ impl Gl3d {
             let v3 =
                 |name: &str, v: [f32; 3]| gl.uniform_3_f32(at(name).as_ref(), v[0], v[1], v[2]);
             let f1 = |name: &str, v: f32| gl.uniform_1_f32(at(name).as_ref(), v);
+            let i1 = |name: &str, v: i32| gl.uniform_1_i32(at(name).as_ref(), v);
+            // What lies on a unit: the first is the one in use again.
+            let on = |unit: u32, t: Option<gles::Texture>| {
+                gl.active_texture(gles::TEXTURE0 + unit);
+                gl.bind_texture(gles::TEXTURE_2D, t);
+                gl.active_texture(gles::TEXTURE0);
+            };
             gl.uniform_matrix_4_f32_slice(at("u_view").as_ref(), false, &mat4(&view));
             gl.uniform_matrix_4_f32_slice(
                 at("u_proj").as_ref(),
@@ -1944,16 +1925,14 @@ impl Gl3d {
             v3("u_eye", scene3d::eye_in_world(&view));
             // SPEC-L.23.1: the mirror's pass keeps what stands above the plane;
             // SPEC-L.23.2: the picture's water reads its image.
-            gl.uniform_1_i32(at("u_clip").as_ref(), i32::from(in_mirror));
+            i1("u_clip", i32::from(in_mirror));
             f1("u_clip_y", mirror_op.map_or(0.0, |m| m.height));
             let mirrored = mirror_frame.filter(|_| !in_mirror).map(|(_, _, t)| t);
-            gl.uniform_1_i32(at("u_has_mirror").as_ref(), i32::from(mirrored.is_some()));
+            i1("u_has_mirror", i32::from(mirrored.is_some()));
             f1("u_ripple", mirror_op.map_or(0.0, |m| m.ripple * scale));
             gl.uniform_2_i32(at("u_mirror_size").as_ref(), w as i32, h as i32);
-            gl.uniform_1_i32(at("u_mirror").as_ref(), MIRROR_UNIT as i32);
-            gl.active_texture(gles::TEXTURE0 + MIRROR_UNIT);
-            gl.bind_texture(gles::TEXTURE_2D, mirrored);
-            gl.active_texture(gles::TEXTURE0);
+            i1("u_mirror", MIRROR_UNIT as i32);
+            on(MIRROR_UNIT, mirrored);
             v3("u_fog", sc.fog);
             f1("u_fog_start", sc.fog_start);
             f1("u_fog_full", sc.fog_full);
@@ -1964,10 +1943,7 @@ impl Gl3d {
             f1("u_air_falloff", air.map_or(0.0, |a| a.falloff));
             // ABI 1.9: the tones of a TOON (SPEC-L.7.1, SPEC-L.7.2).
             let toon = layer.toon.filter(|_| linear);
-            gl.uniform_1_i32(
-                at("u_bands").as_ref(),
-                toon.map_or(0, |t| i32::from(t.bands)),
-            );
+            i1("u_bands", toon.map_or(0, |t| i32::from(t.bands)));
             f1("u_toon_soft", toon.map_or(0.0, |t| t.soft));
             v3("u_toon_shadow", toon.map_or([1.0; 3], |t| t.shadow));
             f1("u_toon_flat", toon.map_or(0.0, |t| t.flat));
@@ -1981,19 +1957,16 @@ impl Gl3d {
                     scene3d::shadow_offset(sc.shadow_radius)
                 },
             );
-            gl.uniform_1_i32(at("u_soft").as_ref(), soft);
-            gl.uniform_1_i32(
-                at("u_sharp").as_ref(),
-                shade.map_or(1, |sh| i32::from(sh.sharp)),
-            );
+            i1("u_soft", soft);
+            i1("u_sharp", shade.map_or(1, |sh| i32::from(sh.sharp)));
             f1("u_margin", scene3d::SHADOW_MARGIN);
-            gl.uniform_1_i32(at("u_shadows").as_ref(), i32::from(shadows));
+            i1("u_shadows", i32::from(shadows));
             // ABI 1.5: linear light, the haze and the point lights (SPEC
             // appendix H).
-            gl.uniform_1_i32(at("u_linear").as_ref(), i32::from(linear));
+            i1("u_linear", i32::from(linear));
             f1("u_haze", layer.look.map_or(0.0, |l| l.haze));
             let lights = &layer.lights[..layer.lights.len().min(m3::MAX_LIGHTS as usize)];
-            gl.uniform_1_i32(at("u_lights").as_ref(), lights.len() as i32);
+            i1("u_lights", lights.len() as i32);
             if !lights.is_empty() {
                 let flat = |f: &dyn Fn(&vy_dl::Light) -> [f32; 3]| -> Vec<f32> {
                     lights.iter().flat_map(f).collect()
@@ -2003,15 +1976,12 @@ impl Gl3d {
                 let reach: Vec<f32> = lights.iter().map(|l| l.reach).collect();
                 gl.uniform_1_f32_slice(at("u_light_reach[0]").as_ref(), &reach);
             }
-            gl.active_texture(gles::TEXTURE1);
-            gl.bind_texture(gles::TEXTURE_2D, Some(self.shadow_map));
-            gl.uniform_1_i32(at("u_shadow").as_ref(), 1);
+            on(1, Some(self.shadow_map));
+            i1("u_shadow", 1);
             // SPEC-L.25.2: a FAR's map, where the first does not reach.
-            gl.uniform_1_i32(at("u_far").as_ref(), i32::from(far_map.is_some()));
-            gl.uniform_1_i32(at("u_shadow_far").as_ref(), FAR_UNIT as i32);
-            gl.active_texture(gles::TEXTURE0 + FAR_UNIT);
-            gl.bind_texture(gles::TEXTURE_2D, far_map.map(|(t, _)| t));
-            gl.active_texture(gles::TEXTURE0);
+            i1("u_far", i32::from(far_map.is_some()));
+            i1("u_shadow_far", FAR_UNIT as i32);
+            on(FAR_UNIT, far_map.map(|(t, _)| t));
             if let Some((f, fl)) = far {
                 gl.uniform_matrix_4_f32_slice(at("u_light_far").as_ref(), false, &fl);
                 f1(
@@ -2023,20 +1993,15 @@ impl Gl3d {
                     },
                 );
             }
-            gl.uniform_1_i32(at("u_tex").as_ref(), 0);
+            i1("u_tex", 0);
             // SPEC-I.3.3: the smoothed shadow in corners, read at the pixel.
-            let ao_tex = self
-                .post
-                .as_ref()
-                .and_then(|p| p.shade.as_ref())
-                .and_then(|sh| sh.ao.as_ref())
+            let shading = self.post.as_ref().and_then(|p| p.shade.as_ref());
+            let ao_tex = (shading.and_then(|sh| sh.ao.as_ref()))
                 .filter(|_| corners && !in_mirror)
                 .map(|t| t.tex);
-            gl.uniform_1_i32(at("u_has_ao").as_ref(), i32::from(ao_tex.is_some()));
-            gl.active_texture(gles::TEXTURE2);
-            gl.bind_texture(gles::TEXTURE_2D, ao_tex);
-            gl.uniform_1_i32(at("u_ao").as_ref(), 2);
-            gl.active_texture(gles::TEXTURE0);
+            i1("u_has_ao", i32::from(ao_tex.is_some()));
+            on(2, ao_tex);
+            i1("u_ao", 2);
             let said = |name: &str| Said::of(gl, p, name);
             let mut relief_is = said("u_relief");
             let (mut rim_is, mut rim_width) = (said("u_rim"), said("u_rim_width"));
@@ -2044,28 +2009,24 @@ impl Gl3d {
             let mut turned = said("u_turned");
             let mut reached = said("u_reached");
             let (mut has_map, mut glow) = (said("u_has_map"), said("u_glow"));
-            gl.uniform_1_i32(at("u_map").as_ref(), MAP_UNIT as i32);
+            i1("u_map", MAP_UNIT as i32);
             // SPEC-L.31: a CLOUDS's image, its bytes as numbers; nothing on
             // its unit without one.
             let clouds = match layer.clouds {
                 Some(c) => Some((c, self.image(gl, images, c.image, false)?)),
                 None => None,
             };
-            gl.uniform_1_i32(at("u_has_clouds").as_ref(), i32::from(clouds.is_some()));
-            gl.uniform_1_i32(at("u_clouds").as_ref(), CLOUDS_UNIT as i32);
+            i1("u_has_clouds", i32::from(clouds.is_some()));
+            i1("u_clouds", CLOUDS_UNIT as i32);
             if let Some((c, _)) = clouds {
                 gl.uniform_4_f32(at("u_cloud").as_ref(), c.scale, c.x, c.z, c.strength);
             }
-            gl.active_texture(gles::TEXTURE0 + CLOUDS_UNIT);
-            gl.bind_texture(gles::TEXTURE_2D, clouds.map(|(_, t)| t));
-            gl.active_texture(gles::TEXTURE0);
+            on(CLOUDS_UNIT, clouds.map(|(_, t)| t));
             // Nothing on the map's unit until a MATTER binds its map: the 2D
             // path leaves its integer edge table there, and WebGL 2 refuses a
             // draw whose float sampler reads an integer texture, used or not
             // (INVALID_OPERATION), where desktop GL draws.
-            gl.active_texture(gles::TEXTURE0 + MAP_UNIT);
-            gl.bind_texture(gles::TEXTURE_2D, None);
-            gl.active_texture(gles::TEXTURE0);
+            on(MAP_UNIT, None);
             let (mut water, water_colour_at) = (said("u_water"), at("u_water_colour"));
             let waves_at: [_; 4] = core::array::from_fn(|i| at(&format!("u_waves[{i}]")));
             let mut gloss = said("u_gloss");
@@ -2277,11 +2238,11 @@ impl Gl3d {
             }
             if let Some(post) = self.post.as_mut() {
                 for t in [post.hdr.take(), post.bytes.take()].into_iter().flatten() {
-                    Self::drop_target(gl, t);
+                    gles::drop_target(gl, t);
                 }
                 for [a, b] in post.levels.drain(..) {
-                    Self::drop_target(gl, a);
-                    Self::drop_target(gl, b);
+                    gles::drop_target(gl, a);
+                    gles::drop_target(gl, b);
                 }
                 post.size = (0, 0);
                 if let Some(sh) = post.shade.as_mut() {
@@ -2295,7 +2256,7 @@ impl Gl3d {
         if !layer || frame - self.mirror_used > TTL_FRAMES {
             if let Some((m, t)) = self.mirror.take() {
                 gles::drop_msaa(gl, m);
-                Self::drop_target(gl, t);
+                gles::drop_target(gl, t);
             }
         }
         if !layer || frame - self.far_used > TTL_FRAMES {

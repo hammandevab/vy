@@ -1689,6 +1689,22 @@ impl Mips {
             alphas: std::sync::OnceLock::new(),
         }
     }
+
+    /// Those of an image of `side` from their bytes, when they are theirs.
+    pub(crate) fn from_bytes(side: u32, mut bytes: &[u8]) -> Option<Self> {
+        let (mut smaller, mut s) = (Vec::new(), side as usize);
+        while s > 1 {
+            s /= 2;
+            let (its, rest) = bytes.split_at_checked(4 * s * s)?;
+            let texel = |t: &[u8]| [t[0], t[1], t[2], t[3]];
+            smaller.push((s, its.chunks(4).map(texel).collect()));
+            bytes = rest;
+        }
+        bytes.is_empty().then(|| Mips {
+            smaller,
+            alphas: std::sync::OnceLock::new(),
+        })
+    }
 }
 
 /// A byte of sRGB as linear light (SPEC-H.3.3).
