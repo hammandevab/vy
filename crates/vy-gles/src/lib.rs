@@ -352,6 +352,110 @@ pub trait Gl {
     unsafe fn viewport(&self, x: i32, y: i32, width: i32, height: i32);
 }
 
+/// A uniform that is set before each draw, and is not when it is what it
+/// was: a browser takes longer to be asked than to draw.
+#[derive(Debug)]
+pub struct Said {
+    at: Option<UniformLocation>,
+    last: Option<[u32; 4]>,
+}
+
+#[allow(clippy::missing_safety_doc)]
+impl Said {
+    pub unsafe fn of(gl: &dyn Gl, p: Program, name: &str) -> Said {
+        Said {
+            at: gl.get_uniform_location(p, name),
+            last: None,
+        }
+    }
+
+    fn is_new(&mut self, v: [u32; 4]) -> bool {
+        self.last.replace(v) != Some(v)
+    }
+
+    pub unsafe fn int(&mut self, gl: &dyn Gl, v: i32) {
+        if self.is_new([v as u32, 0, 0, 0]) {
+            gl.uniform_1_i32(self.at.as_ref(), v);
+        }
+    }
+
+    pub unsafe fn float(&mut self, gl: &dyn Gl, v: f32) {
+        if self.is_new([v.to_bits(), 0, 0, 0]) {
+            gl.uniform_1_f32(self.at.as_ref(), v);
+        }
+    }
+
+    pub unsafe fn four(&mut self, gl: &dyn Gl, v: [f32; 4]) {
+        if self.is_new(v.map(f32::to_bits)) {
+            gl.uniform_4_f32(self.at.as_ref(), v[0], v[1], v[2], v[3]);
+        }
+    }
+}
+
+/// `data` in the texture `into` of 32-bit floats, `wide` texels a row
+/// and at most `most` rows, bound to `unit`; made the first time, and when
+/// it has not the rows.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn floats(
+    gl: &dyn Gl,
+    into: &mut Option<(Texture, i32)>,
+    unit: i32,
+    mut data: Vec<f32>,
+    wide: i32,
+    most: i32,
+) -> Result<(), String> {
+    let row = 4 * wide as usize;
+    let height = data.len().div_ceil(row).max(1) as i32;
+    data.resize(height as usize * row, 0.0);
+    let (tex, room) = match *into {
+        Some(t) => t,
+        None => (gl.create_texture()?, 0),
+    };
+    gl.active_texture(TEXTURE0 + unit as u32);
+    gl.bind_texture(TEXTURE_2D, Some(tex));
+    gl.pixel_store_i32(UNPACK_ALIGNMENT, 4);
+    gl.pixel_store_i32(UNPACK_ROW_LENGTH, 0);
+    let bytes: Vec<u8> = data.iter().flat_map(|v| v.to_le_bytes()).collect();
+    if height > room {
+        // Room for twice the rows, at most those a list fills.
+        let rows = (2 * height).clamp(1, most);
+        gl.tex_image_2d(
+            TEXTURE_2D,
+            0,
+            RGBA32F as i32,
+            wide,
+            rows,
+            0,
+            RGBA,
+            FLOAT,
+            PixelUnpackData::Slice(None),
+        );
+        for (k, v) in [
+            (TEXTURE_MIN_FILTER, NEAREST),
+            (TEXTURE_MAG_FILTER, NEAREST),
+            (TEXTURE_WRAP_S, CLAMP_TO_EDGE),
+            (TEXTURE_WRAP_T, CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(TEXTURE_2D, k, v as i32);
+        }
+        gl.tex_parameter_i32(TEXTURE_2D, TEXTURE_MAX_LEVEL, 0);
+        *into = Some((tex, rows));
+    }
+    gl.tex_sub_image_2d(
+        TEXTURE_2D,
+        0,
+        0,
+        0,
+        wide,
+        height,
+        RGBA,
+        FLOAT,
+        PixelUnpackData::Slice(Some(&bytes)),
+    );
+    gl.active_texture(TEXTURE0);
+    Ok(())
+}
+
 /// The window's context: every call is `glow`'s of the same name.
 #[cfg(feature = "gl")]
 mod with_glow {
