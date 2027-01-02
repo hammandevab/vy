@@ -135,13 +135,13 @@ pub const SLEEVES: [[f32; 3]; 2] = [[0.050, 0.076, 0.108], [0.150, 0.029, 0.019]
 
 /// What a faction's clothes are multiplied by where they have the team's
 /// colour, their cloth being a pale grey.
-const COLOURS: [V3; 2] = [[0.026, 0.108, 0.29], [0.36, 0.056, 0.038]];
+const COLOURS: [V3; 2] = [[0.032, 0.123, 0.31], [0.394, 0.064, 0.044]];
 
 /// What the body is multiplied by under a faction's clothes: the
-/// Infiltrators' is all but black.
+/// Infiltrators' is half as light.
 fn under(of: u8) -> V3 {
     match of {
-        faction::INFILTRATORS => [0.24, 0.24, 0.27],
+        faction::INFILTRATORS => [0.50, 0.51, 0.58],
         _ => [1.0; 3],
     }
 }
