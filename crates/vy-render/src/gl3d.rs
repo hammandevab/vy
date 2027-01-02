@@ -33,16 +33,18 @@ use vy_abi::m3;
 use vy_glsl::{
     BEND, BLUR, COMPOSITE, DEPTHS_FRAGMENT, DEPTHS_VERTEX, DOWN, EDGES, FOCUS_APPLY, FOCUS_BLUR,
     FOCUS_COMMON, FOCUS_DOWN, FOCUS_FIRST, FRAGMENT, HOLES, IMAGE_ROWS, INK, INSTANCE, OCCLUSION,
-    POST_VERTEX, SHADOW_CUT_FRAGMENT, SHADOW_FRAGMENT, SHADOW_VERTEX, SHAFTS, SHARPEN, SMOOTH,
-    SURFACE, VERTEX, WIDEN, WIND,
+    POST_VERTEX, ROOM_CORNERS, ROOM_VERTEX, SHADOW_CUT_FRAGMENT, SHADOW_FRAGMENT, SHADOW_VERTEX,
+    SHAFTS, SHARPEN, SMOOTH, SURFACE, VERTEX, WIDEN, WIND,
 };
 
 use crate::gl::GlError;
-use crate::gles::{self, halves, mat4, resolve, there, Half, Said, MAP};
+use crate::gles::{self, halves, mat4, resolve, there, Half, Msaa, Said, MAP};
 use crate::scene3d::{self, Layer, Sun};
 use crate::ImageCache;
 
 const SIDE: i32 = m3::SHADOW_MAP_SIDE as i32;
+/// Where one band of depths ends and the next begins ([`lots`]).
+const BANDS: [f32; 6] = [5.0, 8.0, 12.0, 18.0, 27.0, 40.0];
 
 /// Page frames a model or an image may go undrawn before its buffers are
 /// let go. The frames are every page frame the window draws, with a layer
@@ -177,16 +179,18 @@ const MIRRORED: u8 = 2;
 const FAR_MAP: u8 = 1;
 
 /// What may be seen of a drawn: in which passes, how deep in the picture
-/// its far side is, and which lights may reach it, one bit each.
+/// its far side is, how far from the sun its near side is, and which lights
+/// may reach it, one bit each.
 #[derive(Clone, Copy, Debug)]
 struct Seen {
     passes: u8,
     deep: f32,
+    sun: f32,
     lights: u32,
 }
 
 /// Drawn that are drawn alike and in one call: those of one model with the
-/// same image, gloss and flags, or one alone.
+/// same image, gloss and flags about as deep in the picture, or one alone.
 #[derive(Debug)]
 struct Lot {
     /// The first of them.
@@ -194,8 +198,10 @@ struct Lot {
     /// Where they lie among the instances: the passes that see them, the
     /// first and how many, one stretch after the other.
     runs: Vec<(u8, i32, i32)>,
-    /// How deep the nearest is that the eye sees, and the lights of all.
+    /// How deep the nearest is that the eye sees, how far from the sun the
+    /// nearest to that is, and the lights of all.
     deep: f32,
+    sun: f32,
     lights: u32,
 }
 
@@ -268,7 +274,10 @@ fn lots(drawn: &[scene3d::Drawn], seen: &[Seen]) -> (Vec<Lot>, Vec<f32>) {
         let m = &d.mesh;
         // What is alone has a number of its own.
         let alone = if plain(d) { 0 } else { i + 1 };
-        let key = (alone, m.model, m.image, m.gloss.to_bits(), m.flags);
+        // What stands near by is drawn before what it may hide of the same
+        // model farther off.
+        let band = BANDS.iter().filter(|b| seen[i].deep > **b).count();
+        let key = (alone, band, m.model, m.image, m.gloss.to_bits(), m.flags);
         let lot = *of.entry(key).or_insert(all.len());
         if lot == all.len() {
             all.push(Vec::new());
@@ -293,6 +302,7 @@ fn lots(drawn: &[scene3d::Drawn], seen: &[Seen]) -> (Vec<Lot>, Vec<f32>) {
             of: first,
             runs: Vec::new(),
             deep: f32::INFINITY,
+            sun: f32::INFINITY,
             lights: 0,
         };
         for i in all {
@@ -307,6 +317,7 @@ fn lots(drawn: &[scene3d::Drawn], seen: &[Seen]) -> (Vec<Lot>, Vec<f32>) {
             if s.passes & EYE != 0 {
                 lot.deep = lot.deep.min(s.deep);
             }
+            lot.sun = lot.sun.min(s.sun);
             lot.lights |= s.lights;
             data.extend_from_slice(&mesh.matrix);
             data.extend_from_slice(&normal_cols(&mesh.matrix));
@@ -369,6 +380,40 @@ fn mirrored(
     (it[0] < it[2] && it[1] < it[3]).then_some((m, it))
 }
 
+/// Where in the map of `pass` the shadows lie that the eye may see, and the
+/// `mirror`'s: polygons whose corners have a zero after them. `None` when the
+/// numbers do not say.
+fn rooms(
+    layer: &Layer,
+    mirror: Option<(vy_dl::Mirror, Pixels)>,
+    (w, h, scale): (u32, u32, f32),
+    pass: u8,
+) -> Option<Vec<Vec<[f32; 3]>>> {
+    let sc = layer.scene;
+    let far = layer.far.filter(|_| pass == FAR_MAP);
+    let sun = Sun::new(&far.map_or(*sc, |f| scene3d::far_scene(sc, &f)));
+    // As far as a point is moved before it is looked up, and the texels
+    // round it that are read.
+    let soft = layer.shade.map_or(0, |s| s.soft) as f32;
+    let more = (2.0 * soft + 6.0) * 2.0 / SIDE as f32;
+    let room = |view: &[f32; 12], at: Pixels| {
+        let [x0, y0, x1, y1] = at.map(|v| v as f32 / scale);
+        let (f, [cx, cy]) = (sc.focal, sc.centre);
+        let window = [
+            [(x0 - cx) / f, (x1 - cx) / f],
+            [(cy - y1) / f, (cy - y0) / f],
+        ];
+        let round = gles::footprint(view, window, &sun.rows, more)?;
+        let round: Vec<_> = round.iter().map(|p| [p[0], p[1], 0.0]).collect();
+        (round.len() <= ROOM_CORNERS).then_some(round)
+    };
+    let mut all = vec![room(&sc.view, [0, 0, w as i32, h as i32])?];
+    if let Some((m, at)) = mirror {
+        all.push(room(&scene3d::mirror_view(&sc.view, m.height), at)?);
+    }
+    Some(all)
+}
+
 /// What may be seen of each of `drawn`, by the ball round it where it
 /// stands: nothing outside what a pass draws changes a point of it.
 fn seen(
@@ -403,6 +448,7 @@ fn seen(
         halves(&rows, &MAP)
     };
     let maps = maps.map(|sun| sun.map(map));
+    let to_sun = scene3d::sun_direction(sc.sun_dir);
     let one = |d: &scene3d::Drawn| {
         let rough = d.source.and_then(|_| images.models.rough(d.mesh.model));
         let stand = crate::rough::Stand::new(&d.mesh.matrix, d.joints);
@@ -431,6 +477,7 @@ fn seen(
                 | pass(d.casts(), maps[0].as_ref(), NEAR_MAP)
                 | pass(d.casts(), maps[1].as_ref(), FAR_MAP),
             deep: scene3d::apply(&sc.view, mid)[2] + r,
+            sun: -(to_sun[0] * mid[0] + to_sun[1] * mid[1] + to_sun[2] * mid[2]) - r,
             lights: (layer.lights.iter().enumerate())
                 .map(|(i, l)| u32::from(near(l)) << i)
                 .sum(),
@@ -520,21 +567,15 @@ struct GpuModel {
     used: u64,
 }
 
-/// The multisampled frame, of the page's size: bytes, or in linear light
-/// half floats.
-struct Msaa {
-    fbo: gles::Framebuffer,
-    buffers: [gles::Renderbuffer; 2],
-    w: u32,
-    h: u32,
-    hdr: bool,
-}
-
 /// The 3D layer's programs, shadow map, frame and buffers, one per GL
 /// context; made the first time a frame has a layer.
 pub(crate) struct Gl3d {
     program: gles::Program,
     shadow_program: gles::Program,
+    /// What makes room in a shadow map ([`rooms`]), from a vertex array with
+    /// nothing in it.
+    room_program: gles::Program,
+    nothing: gles::VertexArray,
     /// The same for what a CUT has made holes in (SPEC-L.21.2).
     shadow_cut_program: gles::Program,
     shadow_map: gles::Texture,
@@ -640,8 +681,12 @@ impl Gl3d {
         let program = placed(gl, header, VERTEX, &format!("{HOLES}{FRAGMENT}"))?;
         let shadow_program = placed(gl, header, SHADOW_VERTEX, SHADOW_FRAGMENT)?;
         let shadow_cut_program = placed(gl, header, SHADOW_VERTEX, SHADOW_CUT_FRAGMENT)?;
-        let (shadow_map, shadow_fbo) = Self::new_shadow_map(gl)?;
+        let room_program = gles::program(gl, header, ROOM_VERTEX, SHADOW_FRAGMENT, &[])?;
+        let nothing = gl.create_vertex_array()?;
+        let (shadow_map, shadow_fbo) = gles::shadow_map(gl, SIDE)?;
         Ok(Self {
+            room_program,
+            nothing,
             program,
             shadow_program,
             shadow_cut_program,
@@ -724,13 +769,6 @@ impl Gl3d {
             return Err(GlError::Unsupported("a framebuffer of floats"));
         }
         Ok(Target { tex, fbo, w, h })
-    }
-
-    unsafe fn drop_msaa(gl: &dyn gles::Gl, m: Msaa) {
-        gl.delete_framebuffer(m.fbo);
-        for b in m.buffers {
-            gl.delete_renderbuffer(b);
-        }
     }
 
     unsafe fn drop_target(gl: &dyn gles::Gl, t: Target) {
@@ -1327,61 +1365,6 @@ impl Gl3d {
         Ok(())
     }
 
-    /// A shadow map of `SIDE` x `SIDE` depths with its framebuffer
-    /// (SPEC-D.7.5, SPEC-L.25.1).
-    unsafe fn new_shadow_map(
-        gl: &dyn gles::Gl,
-    ) -> Result<(gles::Texture, gles::Framebuffer), GlError> {
-        let shadow_map = gl.create_texture()?;
-        gl.bind_texture(gles::TEXTURE_2D, Some(shadow_map));
-        gl.tex_image_2d(
-            gles::TEXTURE_2D,
-            0,
-            gles::DEPTH_COMPONENT32F as i32,
-            SIDE,
-            SIDE,
-            0,
-            gles::DEPTH_COMPONENT,
-            gles::FLOAT,
-            gles::PixelUnpackData::Slice(None),
-        );
-        for (k, v) in [
-            // Compared where it is read, and the comparisons blended.
-            (gles::TEXTURE_MIN_FILTER, gles::LINEAR),
-            (gles::TEXTURE_MAG_FILTER, gles::LINEAR),
-            (gles::TEXTURE_COMPARE_MODE, gles::COMPARE_REF_TO_TEXTURE),
-            (gles::TEXTURE_COMPARE_FUNC, gles::LEQUAL),
-            (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
-            (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
-        ] {
-            gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
-        }
-        // Not left where it was made: a mesh with no image binds nothing, and
-        // WebGL 2 refuses a draw whose ordinary sampler has a texture that
-        // compares on its unit, used or not (INVALID_OPERATION), where
-        // desktop GL draws.
-        gl.bind_texture(gles::TEXTURE_2D, None);
-        let shadow_fbo = gl.create_framebuffer()?;
-        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(shadow_fbo));
-        gl.framebuffer_texture_2d(
-            gles::FRAMEBUFFER,
-            gles::DEPTH_ATTACHMENT,
-            gles::TEXTURE_2D,
-            Some(shadow_map),
-            0,
-        );
-        gl.draw_buffers(&[gles::NONE]);
-        gl.read_buffer(gles::NONE);
-        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
-        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
-        if status != gles::FRAMEBUFFER_COMPLETE {
-            return Err(GlError::Setup(format!(
-                "the shadow map's framebuffer 0x{status:04X}"
-            )));
-        }
-        Ok((shadow_map, shadow_fbo))
-    }
-
     unsafe fn ensure_msaa(
         &mut self,
         gl: &dyn gles::Gl,
@@ -1397,9 +1380,9 @@ impl Gl3d {
             return Ok(m.fbo);
         }
         if let Some(m) = self.msaa.take() {
-            Self::drop_msaa(gl, m);
+            gles::drop_msaa(gl, m);
         }
-        let (m, status) = Self::new_msaa(gl, w, h, hdr)?;
+        let (m, status) = gles::msaa(gl, w, h, hdr)?;
         let fbo = m.fbo;
         self.msaa = Some(m);
         if status != gles::FRAMEBUFFER_COMPLETE {
@@ -1428,68 +1411,18 @@ impl Gl3d {
             return Ok((m.fbo, t.fbo, t.tex));
         }
         if let Some((m, t)) = self.mirror.take() {
-            Self::drop_msaa(gl, m);
+            gles::drop_msaa(gl, m);
             Self::drop_target(gl, t);
         }
-        let (m, status) = Self::new_msaa(gl, w, h, true)?;
+        let (m, status) = gles::msaa(gl, w, h, true)?;
         if status != gles::FRAMEBUFFER_COMPLETE {
-            Self::drop_msaa(gl, m);
+            gles::drop_msaa(gl, m);
             return Err(GlError::Unsupported("a multisampled frame of half floats"));
         }
         let t = Self::target(gl, w as i32, h as i32, false)?;
         let out = (m.fbo, t.fbo, t.tex);
         self.mirror = Some((m, t));
         Ok(out)
-    }
-
-    /// A 4 x multisampled frame of `w` x `h`, of half floats when `hdr`,
-    /// with its depth, and what GL says of its framebuffer.
-    unsafe fn new_msaa(
-        gl: &dyn gles::Gl,
-        w: u32,
-        h: u32,
-        hdr: bool,
-    ) -> Result<(Msaa, u32), GlError> {
-        let color = gl.create_renderbuffer()?;
-        gl.bind_renderbuffer(gles::RENDERBUFFER, Some(color));
-        let format = if hdr { gles::RGBA16F } else { gles::RGBA8 };
-        gl.renderbuffer_storage_multisample(gles::RENDERBUFFER, 4, format, w as i32, h as i32);
-        let depth = gl.create_renderbuffer()?;
-        gl.bind_renderbuffer(gles::RENDERBUFFER, Some(depth));
-        gl.renderbuffer_storage_multisample(
-            gles::RENDERBUFFER,
-            4,
-            gles::DEPTH_COMPONENT24,
-            w as i32,
-            h as i32,
-        );
-        let fbo = gl.create_framebuffer()?;
-        gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
-        gl.framebuffer_renderbuffer(
-            gles::FRAMEBUFFER,
-            gles::COLOR_ATTACHMENT0,
-            gles::RENDERBUFFER,
-            Some(color),
-        );
-        gl.framebuffer_renderbuffer(
-            gles::FRAMEBUFFER,
-            gles::DEPTH_ATTACHMENT,
-            gles::RENDERBUFFER,
-            Some(depth),
-        );
-        let status = gl.check_framebuffer_status(gles::FRAMEBUFFER);
-        gl.bind_framebuffer(gles::FRAMEBUFFER, None);
-        gl.bind_renderbuffer(gles::RENDERBUFFER, None);
-        Ok((
-            Msaa {
-                fbo,
-                buffers: [color, depth],
-                w,
-                h,
-                hdr,
-            },
-            status,
-        ))
     }
 
     /// The buffers of model `id` of `images`, made the first time it is
@@ -1867,7 +1800,7 @@ impl Gl3d {
             Some(_) => Some(match self.far_map {
                 Some(m) => m,
                 None => {
-                    let m = Self::new_shadow_map(gl)?;
+                    let m = gles::shadow_map(gl, SIDE)?;
                     self.far_map = Some(m);
                     m
                 }
@@ -1881,8 +1814,23 @@ impl Gl3d {
         for (map_fbo, map_light, pass) in maps.into_iter().filter(|_| shadows) {
             gl.bind_framebuffer(gles::FRAMEBUFFER, Some(map_fbo));
             gl.viewport(0, 0, SIDE, SIDE);
-            gl.clear_depth_f32(1.0);
+            let rooms = rooms(layer, pool, (w, h, scale), pass);
+            gl.clear_depth_f32(if rooms.is_some() { 0.0 } else { 1.0 });
             gl.clear(gles::DEPTH_BUFFER_BIT);
+            if let Some(rooms) = rooms {
+                // Room for the shadows that may be seen and for no others: a
+                // tree by the eye fills much of the map, and most of it is
+                // behind him.
+                gl.use_program(Some(self.room_program));
+                gl.bind_vertex_array(Some(self.nothing));
+                gl.depth_func(gles::ALWAYS);
+                let at = gl.get_uniform_location(self.room_program, "u_at[0]");
+                for room in rooms.iter().filter(|r| r.len() > 2) {
+                    gl.uniform_3_f32_slice(at.as_ref(), room.as_flattened());
+                    gl.draw_arrays(gles::TRIANGLES, 0, 3 * (room.len() as i32 - 2));
+                }
+                gl.depth_func(gles::LESS);
+            }
             // What is whole first, and then what a CUT has made holes in
             // (SPEC-L.21.2): which is drawn first is nothing to a map.
             for (p, holes) in [
@@ -1890,10 +1838,12 @@ impl Gl3d {
                 (self.shadow_cut_program, true),
             ] {
                 let its = |(lot, it): &&(Lot, Ready)| it.cut.is_some() == holes && lot.seen(pass);
-                let mut its = lots.iter().filter(its).peekable();
-                if its.peek().is_none() {
+                let mut its: Vec<_> = lots.iter().filter(its).collect();
+                if its.is_empty() {
                     continue;
                 }
+                // What shades the others first.
+                its.sort_by(|a, b| a.0.sun.total_cmp(&b.0.sun));
                 gl.use_program(Some(p));
                 gl.uniform_matrix_4_f32_slice(
                     gl.get_uniform_location(p, "u_light").as_ref(),
@@ -2323,7 +2273,7 @@ impl Gl3d {
                 gl.delete_buffer(vbo);
             }
             if let Some(m) = self.msaa.take() {
-                Self::drop_msaa(gl, m);
+                gles::drop_msaa(gl, m);
             }
             if let Some(post) = self.post.as_mut() {
                 for t in [post.hdr.take(), post.bytes.take()].into_iter().flatten() {
@@ -2344,7 +2294,7 @@ impl Gl3d {
         // first: kept while layers have them, and a while after.
         if !layer || frame - self.mirror_used > TTL_FRAMES {
             if let Some((m, t)) = self.mirror.take() {
-                Self::drop_msaa(gl, m);
+                gles::drop_msaa(gl, m);
                 Self::drop_target(gl, t);
             }
         }
@@ -2450,6 +2400,7 @@ mod tests {
         let still = Seen {
             passes: EYE,
             deep: 0.0,
+            sun: 0.0,
             lights: 0,
         };
         let of = |seen: &[Seen]| {
@@ -2487,6 +2438,10 @@ mod tests {
         let its = vec![(EYE, 0, 1), (both, 1, 2), (NEAR_MAP, 3, 1)];
         assert_eq!(runs, [(0, its), (1, vec![])]);
         assert_eq!(data[INSTANCE_FLOATS + 3], 2.0);
+        // And one farther off goes for itself.
+        let mut seen = seen;
+        seen[3].deep = 20.0;
+        assert_eq!(of(&seen).0.len(), 3);
     }
 
     /// SPEC-D.7.4, SPEC-D.7.5: the numbers of the frozen rules that the

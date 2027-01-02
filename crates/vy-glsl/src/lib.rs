@@ -260,6 +260,17 @@ float lit_in(highp sampler2DShadow map, mat4 light, float offset, vec3 n) {
             + 2.0 * textureLod(map, vec3(q.xw, z), 0.0)
             + textureLod(map, vec3(q.zw, z), 0.0)) / 9.0;
     }
+    if (u_soft == 2) {
+        // The same nine readings as below, whose places and weights are known.
+        vec2 one = 1.0 / size;
+        vec3 x = (at.x + vec3(-2.0 + 2.0 / 3.0, 0.4, 2.0)) * one.x;
+        vec3 y = (at.y + vec3(-2.0 + 2.0 / 3.0, 0.4, 2.0)) * one.y;
+        vec3 k = vec3(3.0, 5.0, 1.0);
+        vec3 a = vec3(textureLod(map, vec3(x.x, y.x, z), 0.0), textureLod(map, vec3(x.y, y.x, z), 0.0), textureLod(map, vec3(x.z, y.x, z), 0.0));
+        vec3 b = vec3(textureLod(map, vec3(x.x, y.y, z), 0.0), textureLod(map, vec3(x.y, y.y, z), 0.0), textureLod(map, vec3(x.z, y.y, z), 0.0));
+        vec3 c = vec3(textureLod(map, vec3(x.x, y.z, z), 0.0), textureLod(map, vec3(x.y, y.z, z), 0.0), textureLod(map, vec3(x.z, y.z, z), 0.0));
+        return dot(k, vec3(dot(k, a), dot(k, b), dot(k, c))) / 81.0;
+    }
     // Where along a side each reading is, and its weight.
     vec2 taps[5];
     for (int j = 0; j <= u_soft; j++) {
@@ -388,6 +399,15 @@ void main() {
     // SPEC-L.19.1: a MATTER's map, read where the image is: its red the
     // gloss, its blue the glow.
     vec4 mapv = u_has_map ? texture(u_map, v_uv) : vec4(1.0, 0.0, 0.0, 0.0);
+    // SPEC-L.21.1: where the image's alpha is below a CUT's edge no sample
+    // gets the colour or the depth; after every derivative, and before the
+    // light, which most of a tree's fragments are without.
+    if (u_cut && image_alpha < edge_at(lod)) {
+        discard;
+    }
+    if (u_clip && v_world.y < u_clip_y) {
+        discard;
+    }
     float gloss = u_gloss * mapv.r;
     vec3 v = normalize(u_eye - v_world);
     vec3 c;
@@ -420,77 +440,8 @@ void main() {
         float sh = nl > 0.0
             ? (u_receive ? (u_shadows ? shadow(geo) : 1.0) * clouds(v_world) : 1.0)
             : 0.0;
-        // SPEC-I.3.3: the shadow in corners darkens a MESH's light from the
-        // sky and the ground, and its sky in what shines.
-        float corner = (u_has_ao && u_blend == 0) ? texelFetch(u_ao, ivec2(gl_FragCoord.xy), 0).r : 1.0;
-        bool drawing = u_blend == 0;
-        bool tone = drawing && u_bands > 0;
-        float flat_ = drawing ? u_toon_flat : 0.0;
-        vec3 ambient = (u_sky * (0.5 + 0.5 * (1.0 - flat_) * n.y)
-            + u_ground * (0.5 - 0.5 * (1.0 - flat_) * n.y)) * corner;
-        float sunlit = tone ? toned(max(nl, 0.0) * sh) : max(nl, 0.0) * sh;
-        vec3 shade_side = tone ? u_toon_shadow + (1.0 - u_toon_shadow) * sunlit : vec3(1.0);
-        // SPEC-L.19.2: a MATTER's metal: less colour lit, the gloss in it.
-        float metal = u_has_map ? mapv.g : 0.0;
-        vec3 lit_base = base * (1.0 - metal);
-        vec3 shine_rgb = vec3(1.0 - metal) + metal * base;
-        c = lit_base * (ambient * shade_side + u_sun * sunlit);
-        float exponent = 8.0 + 120.0 * gloss;
-        if (nl > 0.0) {
-            float shine = pow(max(dot(n, h), 0.0), exponent);
-            c += u_sun * shine_rgb * (gloss * (tone ? hard(shine) : shine) * sh);
-        }
-        // SPEC-H.3.1: the point lights.
-        for (int i = 0; i < u_lights; i++) {
-            if ((u_reached >> i & 1) == 0) {
-                continue;
-            }
-            vec3 to = u_light_at[i] - v_world;
-            float d = length(to);
-            float q = d / u_light_reach[i];
-            float near = max(1.0 - q * q * q * q, 0.0);
-            float w = near * near / (1.0 + d * d);
-            if (w > 0.0 && d > 0.0) {
-                vec3 li = to / d;
-                float nli = dot(n, li);
-                if (nli > 0.0) {
-                    vec3 hi = normalize(li + v);
-                    float shine = pow(max(dot(n, hi), 0.0), exponent);
-                    if (tone) {
-                        nli = toned(nli);
-                        shine = hard(shine);
-                    }
-                    c += u_light_color[i] * w * (lit_base * nli + shine_rgb * (gloss * shine));
-                }
-            }
-        }
-        // SPEC-L.27.1: the sun through the back, its shadow read with the
-        // point moved against the normal.
-        if (u_sheer > 0.0) {
-            float back = max(-dot(n, u_sun_dir), 0.0);
-            if (back > 0.0) {
-                float through = u_receive
-                    ? (u_shadows ? shadow(-geo) : 1.0) * clouds(v_world)
-                    : 1.0;
-                c += u_sun * (u_sheer * through * back) * base;
-            }
-        }
-        // SPEC-L.11.1: the edge in the sun's backlight.
-        if (u_rim > 0.0) {
-            float r = clamp((u_rim_width - abs(dot(n, v))) / u_rim_width, 0.0, 1.0);
-            c += u_sun * (u_rim * r * r * max(-dot(v, u_sun_dir), 0.0));
-        }
-        // SPEC-H.3.3: the sky in what shines.
-        if (u_linear) {
-            float nv = dot(n, v);
-            vec3 r = 2.0 * nv * n - v;
-            float f = 0.04 + max(gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
-            c += shine_rgb * (gloss * f * corner) * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
-        }
-        // SPEC-L.19.1: what the map's blue says glows, in its own colour.
-        c += base * (u_glow * mapv.b);
-        // SPEC-L.15.2, SPEC-L.15.3: a WATER's colour instead, from the
-        // waves' normal in the world.
+        // SPEC-L.15.2, SPEC-L.15.3: a WATER's colour, from the waves' normal in
+        // the world, and nothing of what another surface's is made of.
         if (u_water) {
             vec2 g = vec2(0.0);
             for (int i = 0; i < 4; i++) {
@@ -516,6 +467,80 @@ void main() {
             }
             vec3 body = u_water_colour * (0.5 * (u_sky + u_ground) + u_sun * sh * max(u_sun_dir.y, 0.0));
             c = body * (1.0 - f) + f * mirror + u_sun * glint;
+        } else {
+            // SPEC-I.3.3: the shadow in corners darkens a MESH's light from the
+            // sky and the ground, and its sky in what shines.
+            float corner = (u_has_ao && u_blend == 0) ? texelFetch(u_ao, ivec2(gl_FragCoord.xy), 0).r : 1.0;
+            bool drawing = u_blend == 0;
+            bool tone = drawing && u_bands > 0;
+            float flat_ = drawing ? u_toon_flat : 0.0;
+            vec3 ambient = (u_sky * (0.5 + 0.5 * (1.0 - flat_) * n.y)
+                + u_ground * (0.5 - 0.5 * (1.0 - flat_) * n.y)) * corner;
+            float sunlit = tone ? toned(max(nl, 0.0) * sh) : max(nl, 0.0) * sh;
+            vec3 shade_side = tone ? u_toon_shadow + (1.0 - u_toon_shadow) * sunlit : vec3(1.0);
+            // SPEC-L.19.2: a MATTER's metal: less colour lit, the gloss in it.
+            float metal = u_has_map ? mapv.g : 0.0;
+            vec3 lit_base = base * (1.0 - metal);
+            vec3 shine_rgb = vec3(1.0 - metal) + metal * base;
+            c = lit_base * (ambient * shade_side + u_sun * sunlit);
+            float exponent = 8.0 + 120.0 * gloss;
+            if (sh > 0.0) {
+                float shine = pow(max(dot(n, h), 0.0), exponent);
+                c += u_sun * shine_rgb * (gloss * (tone ? hard(shine) : shine) * sh);
+            }
+            // SPEC-H.3.1: the point lights.
+            for (int i = 0; i < u_lights; i++) {
+                if ((u_reached >> i & 1) == 0) {
+                    continue;
+                }
+                vec3 to = u_light_at[i] - v_world;
+                float d = dot(to, to);
+                if (d >= u_light_reach[i] * u_light_reach[i]) {
+                    continue;
+                }
+                d = sqrt(d);
+                float q = d / u_light_reach[i];
+                float near = max(1.0 - q * q * q * q, 0.0);
+                float w = near * near / (1.0 + d * d);
+                if (w > 0.0 && d > 0.0) {
+                    vec3 li = to / d;
+                    float nli = dot(n, li);
+                    if (nli > 0.0) {
+                        vec3 hi = normalize(li + v);
+                        float shine = pow(max(dot(n, hi), 0.0), exponent);
+                        if (tone) {
+                            nli = toned(nli);
+                            shine = hard(shine);
+                        }
+                        c += u_light_color[i] * w * (lit_base * nli + shine_rgb * (gloss * shine));
+                    }
+                }
+            }
+            // SPEC-L.27.1: the sun through the back, its shadow read with the
+            // point moved against the normal.
+            if (u_sheer > 0.0) {
+                float back = max(-dot(n, u_sun_dir), 0.0);
+                if (back > 0.0) {
+                    float through = u_receive
+                        ? (u_shadows ? shadow(-geo) : 1.0) * clouds(v_world)
+                        : 1.0;
+                    c += u_sun * (u_sheer * through * back) * base;
+                }
+            }
+            // SPEC-L.11.1: the edge in the sun's backlight.
+            if (u_rim > 0.0) {
+                float r = clamp((u_rim_width - abs(dot(n, v))) / u_rim_width, 0.0, 1.0);
+                c += u_sun * (u_rim * r * r * max(-dot(v, u_sun_dir), 0.0));
+            }
+            // SPEC-H.3.3: the sky in what shines.
+            if (u_linear) {
+                float nv = dot(n, v);
+                vec3 r = 2.0 * nv * n - v;
+                float f = 0.04 + max(gloss - 0.04, 0.0) * pow(1.0 - max(nv, 0.0), 5.0);
+                c += shine_rgb * (gloss * f * corner) * (u_sky * (0.5 + 0.5 * r.y) + u_ground * (0.5 - 0.5 * r.y));
+            }
+            // SPEC-L.19.1: what the map's blue says glows, in its own colour.
+            c += base * (u_glow * mapv.b);
         }
     }
     // SPEC-D.7.6, and SPEC-H.3.3's haze towards the sun.
@@ -534,14 +559,6 @@ void main() {
     // the most a half float holds (SPEC-H.3.3); a GLASS lays that colour
     // (SPEC-H.3.2), premultiplied: times its alpha.
     c = clamp(c, 0.0, u_linear ? 65504.0 : 1.0);
-    // SPEC-L.21.1: where the image's alpha is below a CUT's edge no sample
-    // gets the colour or the depth; last, after every derivative.
-    if (u_cut && image_alpha < edge_at(lod)) {
-        discard;
-    }
-    if (u_clip && v_world.y < u_clip_y) {
-        discard;
-    }
     if (u_blend == 0) {
         f_color = vec4(c, 1.0);
     } else if (u_blend == 1) {
@@ -586,6 +603,19 @@ void main() {
     v_uv = in_uv;
     mat4 m = instance_model();
     gl_Position = u_light * swayed(m, m * vec4(pos, 1.0));
+}
+"#;
+
+/// How many corners [`ROOM_VERTEX`] takes.
+pub const ROOM_CORNERS: usize = 48;
+
+/// A polygon in a shadow map, as far from the sun as the map goes: triangles
+/// from its first corner.
+pub const ROOM_VERTEX: &str = r#"
+uniform vec3 u_at[48];
+void main() {
+    int c = gl_VertexID % 3;
+    gl_Position = vec4(u_at[c == 0 ? 0 : gl_VertexID / 3 + c].xy, 1.0, 1.0);
 }
 "#;
 
