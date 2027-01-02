@@ -131,9 +131,9 @@ pub(crate) const HERO_CLOTH: ResourceId = ResourceId(51);
 pub(crate) const GUARD_CLOTH: ResourceId = ResourceId(52);
 pub(crate) const HERO_WEAVE: ResourceId = ResourceId(53);
 /// Where the light of his lantern is set, about the joint it hangs by: a
-/// little ahead of the flame. A lamp casts no shadow, and one at his very hip
+/// step ahead of the flame. A lamp casts no shadow, and one at his very hip
 /// would shine through him on the folds of the cloak behind.
-pub(crate) const LANTERN: [f32; 3] = [0.0, -0.147, 0.28];
+pub(crate) const LANTERN: [f32; 3] = [0.0, -0.10, 0.55];
 pub(crate) const GUARD_WEAVE: ResourceId = ResourceId(54);
 /// The hero in a simpler form, for the others who play when they are far away.
 pub(crate) const HERO_FAR: ResourceId = ResourceId(55);
