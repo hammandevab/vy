@@ -289,6 +289,10 @@ struct Page {
     /// The page's module imports `dl_scene`: it draws with the 3D layer,
     /// which the web view draws with WebGL 2 (W3, [`webb_scene`]).
     scene: bool,
+    /// And `dl_look`: in linear light (SPEC-H.3.3), where its images lie as
+    /// such on the card. Those given before the card was there ([`webb_decoded`]).
+    linear: bool,
+    given: Vec<u16>,
     /// The window's GPU path on the canvas's WebGL 2 (W3,
     /// `webb_gpu_start`).
     #[cfg(target_arch = "wasm32")]
@@ -778,6 +782,85 @@ pub extern "C" fn webb_package_info() {
     out(json.unwrap_or_else(|| "null".into()).into_bytes());
 }
 
+/// The images the page has not drawn, as JSON in `out`: of each its id, and
+/// where its bytes lie. For another core to decode ([`webb_decode`]) while
+/// this one runs the page.
+#[no_mangle]
+pub extern "C" fn webb_undrawn() {
+    let all = with_page(|p| {
+        let one = |(id, b): (u16, &[u8])| format!("[{id},{},{}]", b.as_ptr() as u32, b.len());
+        p.rt.images()
+            .undrawn()
+            .map(one)
+            .collect::<Vec<_>>()
+            .join(",")
+    });
+    out(format!("[{}]", all.unwrap_or_default()).into_bytes());
+}
+
+/// The pixels of an image, in a core that runs no page: its width and height
+/// then RGBA, and then
+/// its smaller sizes for the 3D layer, in `out`. -1 when it is none.
+#[no_mangle]
+pub unsafe extern "C" fn webb_decode(ptr: *const u8, len: u32) -> i32 {
+    let raw = std::slice::from_raw_parts(ptr, len as usize).to_vec();
+    let mut alone = vy_render::ImageCache::from_bytes(vec![raw]);
+    alone.ensure(1);
+    let Ok(img) = alone.get(1) else {
+        return -1;
+    };
+    let smaller = alone.smaller(1);
+    let mut bytes = Vec::with_capacity(8 + img.data.len() + smaller.len());
+    bytes.extend(img.width.to_le_bytes());
+    bytes.extend(img.height.to_le_bytes());
+    bytes.extend(&img.data);
+    bytes.extend(smaller);
+    out(bytes);
+    0
+}
+
+/// What the page's first picture needs on the card that is there to be made,
+/// while it does something else: a second's work, that it would stand still for.
+fn ahead(p: &mut Page) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(raster) = &mut p.gpu {
+        raster.ahead(&webgl::WebGl, p.rt.images(), &p.given);
+        p.given.clear();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = p;
+}
+
+/// What [`webb_decode`] of another core made of image `id`.
+#[no_mangle]
+pub unsafe extern "C" fn webb_decoded(id: u32, ptr: *const u8, len: u32) {
+    let bytes = std::slice::from_raw_parts(ptr, len as usize);
+    let (Ok(id), Some((size, data))) = (u16::try_from(id), bytes.split_at_checked(8)) else {
+        return;
+    };
+    let side = |k: usize| u32::from_le_bytes([size[k], size[k + 1], size[k + 2], size[k + 3]]);
+    let (width, height) = (side(0), side(4));
+    let own = u64::from(width) * u64::from(height) * 4;
+    let Some((data, smaller)) = usize::try_from(own)
+        .ok()
+        .and_then(|n| data.split_at_checked(n))
+    else {
+        return;
+    };
+    let img = vy_render::RgbaImage {
+        width,
+        height,
+        data: data.to_vec(),
+    };
+    with_page(|p| {
+        p.rt.images().give(id, img, smaller);
+        if p.linear && !smaller.is_empty() {
+            p.given.push(id);
+            ahead(p);
+        }
+    });
+}
+
 /// Load `wasm`, whose hash `sha256` is, as the headless client does,
 /// through `Runtime::load_with`, and rewrite it for the web.
 fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<String>) -> i32 {
@@ -789,7 +872,8 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
         // page shown in a tab is no headless run (SPEC-5.2.11).
         options.random = RandomSource::ChaCha20(key);
     }
-    let scene = imports_scene(wasm);
+    let scene = imports(wasm, "dl_scene");
+    let linear = imports(wasm, "dl_look");
     // The files the page may open as sounds (SPEC-M.2.1).
     let mut mixer = vy_audio::Mixer::new();
     let files = options.resources.iter().map(|r| &r.bytes[..]);
@@ -815,6 +899,8 @@ fn load(wasm: &[u8], sha256: &[u8; 32], mut options: Options, package: Option<St
                     kept: Vec::new(),
                     taps: false,
                     scene,
+                    linear,
+                    given: Vec::new(),
                     #[cfg(target_arch = "wasm32")]
                     gpu: None,
                     mixer,
@@ -1817,7 +1903,7 @@ pub extern "C" fn webb_present_pixels() -> *const u8 {
 /// True when `wasm` imports `vy.dl_scene`: the page draws with the 3D
 /// layer (SPEC-D.4.1). A module the parser cannot read imports nothing
 /// here; `Runtime::load_with` refuses it anyway.
-fn imports_scene(wasm: &[u8]) -> bool {
+fn imports(wasm: &[u8], what: &str) -> bool {
     for payload in wasmparser::Parser::new(0).parse_all(wasm) {
         let Ok(wasmparser::Payload::ImportSection(imports)) = payload else {
             continue;
@@ -1825,7 +1911,7 @@ fn imports_scene(wasm: &[u8]) -> bool {
         return imports
             .into_iter()
             .flatten()
-            .any(|i| i.module == "vy" && i.name == "dl_scene");
+            .any(|i| i.module == "vy" && i.name == what);
     }
     false
 }
@@ -1853,6 +1939,9 @@ pub extern "C" fn webb_gpu_start(fills: i32) -> i32 {
         match unsafe { vy_render::gl::GlRaster::new(&webgl::WebGl, fills != 0) } {
             Ok(raster) => {
                 p.gpu = Some(raster);
+                if p.linear {
+                    ahead(p);
+                }
                 0
             }
             Err(e) => {

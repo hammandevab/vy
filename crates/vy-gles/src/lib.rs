@@ -50,6 +50,7 @@ constants! {
     LEQUAL = 0x0203;
     LESS = 0x0201;
     ALWAYS = 0x0207;
+    BYTE = 0x1400;
     LINEAR = 0x2601;
     LINEAR_MIPMAP_LINEAR = 0x2703;
     MAX_TEXTURE_SIZE = 0x0D33;
@@ -392,8 +393,43 @@ impl Said {
     }
 }
 
-/// The program of two shaders, each after `header`, with `attributes` at
-/// the places 0 and up.
+/// A program of two shaders, each after `header`, with `attributes` at the
+/// places 0 and up: on its way, for [`linked`] to say of when it is needed.
+/// Many that are asked for at once are made beside each other.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn started(
+    gl: &dyn Gl,
+    header: &str,
+    vertex: &str,
+    fragment: &str,
+    attributes: &[&str],
+) -> Result<Program, String> {
+    let p = gl.create_program()?;
+    for (kind, src) in [(VERTEX_SHADER, vertex), (FRAGMENT_SHADER, fragment)] {
+        let sh = gl.create_shader(kind)?;
+        gl.shader_source(sh, &format!("{header}{src}"));
+        gl.compile_shader(sh);
+        gl.attach_shader(p, sh);
+        // It goes with the program.
+        gl.delete_shader(sh);
+    }
+    for (i, name) in attributes.iter().enumerate() {
+        gl.bind_attrib_location(p, i as u32, name);
+    }
+    gl.link_program(p);
+    Ok(p)
+}
+
+/// Why `p` is no program, when it is not.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn linked(gl: &dyn Gl, p: Program) -> Result<(), String> {
+    if gl.get_program_link_status(p) {
+        return Ok(());
+    }
+    Err(format!("link: {}", gl.get_program_info_log(p)))
+}
+
+/// One that is made and linked.
 #[allow(clippy::missing_safety_doc)]
 pub unsafe fn program(
     gl: &dyn Gl,
@@ -402,30 +438,8 @@ pub unsafe fn program(
     fragment: &str,
     attributes: &[&str],
 ) -> Result<Program, String> {
-    let p = gl.create_program()?;
-    let mut shaders = Vec::new();
-    for (kind, src) in [(VERTEX_SHADER, vertex), (FRAGMENT_SHADER, fragment)] {
-        let sh = gl.create_shader(kind)?;
-        gl.shader_source(sh, &format!("{header}{src}"));
-        gl.compile_shader(sh);
-        if !gl.get_shader_compile_status(sh) {
-            return Err(format!("shader: {}", gl.get_shader_info_log(sh)));
-        }
-        gl.attach_shader(p, sh);
-        shaders.push(sh);
-    }
-    for (i, name) in attributes.iter().enumerate() {
-        gl.bind_attrib_location(p, i as u32, name);
-    }
-    gl.link_program(p);
-    for sh in shaders {
-        gl.detach_shader(p, sh);
-        gl.delete_shader(sh);
-    }
-    if !gl.get_program_link_status(p) {
-        return Err(format!("link: {}", gl.get_program_info_log(p)));
-    }
-    Ok(p)
+    let p = started(gl, header, vertex, fragment, attributes)?;
+    linked(gl, p).map(|()| p)
 }
 
 /// A texture with nearest filtering and edge clamping.
@@ -546,6 +560,355 @@ pub fn there(halves: &[Half], (mid, r): ([f32; 3], f32)) -> bool {
         let gone = at + h[3] < -(r + slack);
         !gone
     })
+}
+
+/// Where in a map what an eye sees may lie: the corners of a polygon round it,
+/// one way about, from -1 to 1 on each side of the map and beyond. `view` is
+/// the eye's, whose window lies between `window`'s lefts and rights, and its
+/// lows and highs, a unit away; `rows` are the map's. It reaches `more` farther on every
+/// side. `None` when the numbers do not say.
+pub fn footprint(
+    view: &[f32; 12],
+    window: [[f32; 2]; 2],
+    rows: &[[f32; 4]; 3],
+    more: f32,
+) -> Option<Vec<[f32; 2]>> {
+    type V = [f64; 3];
+    let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let row = |r: &[f32]| -> V { core::array::from_fn(|k| f64::from(r[k])) };
+    let eye: [V; 3] = core::array::from_fn(|k| row(&view[4 * k..]));
+    // One that is turned and moved, and neither larger nor askew.
+    for (i, a) in eye.iter().enumerate() {
+        for (j, b) in eye.iter().enumerate() {
+            let one = f64::from(u8::from(i == j));
+            if (dot(*a, *b) - one).abs().max(0.0) >= 1e-3 {
+                return None;
+            }
+        }
+    }
+    let along =
+        |by: V| -> V { core::array::from_fn(|k| (0..3).map(|i| by[i] * eye[i][k]).sum::<f64>()) };
+    let map = |p: V, at: f64| rows.map(|r| dot(row(&r), p) + at * f64::from(r[3]));
+    let from = map(along([3, 7, 11].map(|k| -f64::from(view[k]))), 1.0);
+    // Nothing of the map is farther from the eye than this.
+    let far = (rows.iter().zip(from))
+        .map(|(r, at)| (1.0 + at.abs()).powi(2) / dot(row(r), row(r)))
+        .sum::<f64>()
+        .sqrt();
+    let mut points = vec![from];
+    for x in window[0] {
+        for y in window[1] {
+            let way = map(along([f64::from(x), f64::from(y), 1.0]), 0.0);
+            points.push(core::array::from_fn(|k| from[k] + far * way[k]));
+        }
+    }
+    if !points.iter().flatten().all(|v| v.is_finite()) {
+        return None;
+    }
+    // What is as deep as the map: where the lines between those that are and
+    // those that are not go out of it. What lies between two lies in it too.
+    let more = f64::from(more);
+    for side in [-1.0, 1.0] {
+        let room = |p: &V| 1.0 + more - side * p[2];
+        let (there, gone): (Vec<V>, Vec<V>) = points.iter().partition(|p| room(p) >= 0.0);
+        points.clone_from(&there);
+        for a in &there {
+            for b in &gone {
+                let t = room(a) / (room(a) - room(b));
+                points.push(core::array::from_fn(|k| a[k] + t * (b[k] - a[k])));
+            }
+        }
+    }
+    let mut flat: Vec<[f64; 2]> = (points.iter())
+        .flat_map(|p| {
+            let by = |x: f64, y: f64| [p[0] + x * more, p[1] + y * more];
+            [by(-1.0, -1.0), by(-1.0, 1.0), by(1.0, -1.0), by(1.0, 1.0)]
+        })
+        .collect();
+    flat.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    // The polygon round them: along one side and back along the other.
+    let mut round: Vec<[f64; 2]> = Vec::new();
+    for back in [false, true] {
+        let start = round.len();
+        let all: &mut dyn Iterator<Item = &[f64; 2]> = if back {
+            &mut flat.iter().rev()
+        } else {
+            &mut flat.iter()
+        };
+        for p in all {
+            while let [.., a, b] = round[start..] {
+                let turn = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+                if turn > 0.0 {
+                    break;
+                }
+                round.pop();
+            }
+            round.push(*p);
+        }
+        // The last of one side is the first of the other.
+        round.pop();
+    }
+    Some(round.iter().map(|p| p.map(|v| v as f32)).collect())
+}
+
+/// A shadow map of `SIDE` x `SIDE` depths with its framebuffer
+/// (SPEC-D.7.5, SPEC-L.25.1).
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn shadow_map(gl: &dyn Gl, side: i32) -> Result<(Texture, Framebuffer), String> {
+    let shadow_map = gl.create_texture()?;
+    gl.bind_texture(TEXTURE_2D, Some(shadow_map));
+    gl.tex_image_2d(
+        TEXTURE_2D,
+        0,
+        DEPTH_COMPONENT32F as i32,
+        side,
+        side,
+        0,
+        DEPTH_COMPONENT,
+        FLOAT,
+        PixelUnpackData::Slice(None),
+    );
+    for (k, v) in [
+        // Compared where it is read, and the comparisons blended.
+        (TEXTURE_MIN_FILTER, LINEAR),
+        (TEXTURE_MAG_FILTER, LINEAR),
+        (TEXTURE_COMPARE_MODE, COMPARE_REF_TO_TEXTURE),
+        (TEXTURE_COMPARE_FUNC, LEQUAL),
+        (TEXTURE_WRAP_S, CLAMP_TO_EDGE),
+        (TEXTURE_WRAP_T, CLAMP_TO_EDGE),
+    ] {
+        gl.tex_parameter_i32(TEXTURE_2D, k, v as i32);
+    }
+    // Not left where it was made: a mesh with no image binds nothing, and
+    // WebGL 2 refuses a draw whose ordinary sampler has a texture that
+    // compares on its unit, used or not (INVALID_OPERATION), where
+    // desktop GL draws.
+    gl.bind_texture(TEXTURE_2D, None);
+    let shadow_fbo = gl.create_framebuffer()?;
+    gl.bind_framebuffer(FRAMEBUFFER, Some(shadow_fbo));
+    gl.framebuffer_texture_2d(
+        FRAMEBUFFER,
+        DEPTH_ATTACHMENT,
+        TEXTURE_2D,
+        Some(shadow_map),
+        0,
+    );
+    gl.draw_buffers(&[NONE]);
+    gl.read_buffer(NONE);
+    let status = gl.check_framebuffer_status(FRAMEBUFFER);
+    gl.bind_framebuffer(FRAMEBUFFER, None);
+    if status != FRAMEBUFFER_COMPLETE {
+        return Err(format!("the shadow map's framebuffer 0x{status:04X}"));
+    }
+    Ok((shadow_map, shadow_fbo))
+}
+
+/// The multisampled frame, of the page's size: bytes, or in linear light
+/// half floats.
+pub struct Msaa {
+    pub fbo: Framebuffer,
+    buffers: [Renderbuffer; 2],
+    pub w: u32,
+    pub h: u32,
+    pub hdr: bool,
+}
+
+/// A 4 x multisampled frame of `w` x `h`, of half floats when `hdr`,
+/// with its depth, and what GL says of its framebuffer.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn msaa(gl: &dyn Gl, w: u32, h: u32, hdr: bool) -> Result<(Msaa, u32), String> {
+    let color = gl.create_renderbuffer()?;
+    gl.bind_renderbuffer(RENDERBUFFER, Some(color));
+    let format = if hdr { RGBA16F } else { RGBA8 };
+    gl.renderbuffer_storage_multisample(RENDERBUFFER, 4, format, w as i32, h as i32);
+    let depth = gl.create_renderbuffer()?;
+    gl.bind_renderbuffer(RENDERBUFFER, Some(depth));
+    gl.renderbuffer_storage_multisample(RENDERBUFFER, 4, DEPTH_COMPONENT24, w as i32, h as i32);
+    let fbo = gl.create_framebuffer()?;
+    gl.bind_framebuffer(FRAMEBUFFER, Some(fbo));
+    gl.framebuffer_renderbuffer(FRAMEBUFFER, COLOR_ATTACHMENT0, RENDERBUFFER, Some(color));
+    gl.framebuffer_renderbuffer(FRAMEBUFFER, DEPTH_ATTACHMENT, RENDERBUFFER, Some(depth));
+    let status = gl.check_framebuffer_status(FRAMEBUFFER);
+    gl.bind_framebuffer(FRAMEBUFFER, None);
+    gl.bind_renderbuffer(RENDERBUFFER, None);
+    Ok((
+        Msaa {
+            fbo,
+            buffers: [color, depth],
+            w,
+            h,
+            hdr,
+        },
+        status,
+    ))
+}
+
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn drop_msaa(gl: &dyn Gl, m: Msaa) {
+    gl.delete_framebuffer(m.fbo);
+    for b in m.buffers {
+        gl.delete_renderbuffer(b);
+    }
+}
+
+/// A texture with a framebuffer that draws into it.
+pub struct Target {
+    pub tex: Texture,
+    pub fbo: Framebuffer,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// A texture of `w` x `h` floats with a framebuffer into it, read a
+/// texel at a time: half floats for the frame, which the multisampled
+/// one is resolved into and must match, and full ones for the glow's
+/// sizes, which the exposure may take past what a half float holds
+/// (granskning 0078, fynd 3).
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn target(gl: &dyn Gl, w: i32, h: i32, full: bool) -> Result<Target, String> {
+    if full {
+        target_of(gl, w, h, RGBA32F, RGBA, FLOAT)
+    } else {
+        target_of(gl, w, h, RGBA16F, RGBA, HALF_FLOAT)
+    }
+}
+
+/// A texture of `w` x `h` of `format` with a framebuffer into it, read
+/// a texel at a time.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn target_of(
+    gl: &dyn Gl,
+    w: i32,
+    h: i32,
+    format: u32,
+    channels: u32,
+    kind: u32,
+) -> Result<Target, String> {
+    let tex = gl.create_texture()?;
+    gl.bind_texture(TEXTURE_2D, Some(tex));
+    gl.tex_image_2d(
+        TEXTURE_2D,
+        0,
+        format as i32,
+        w,
+        h,
+        0,
+        channels,
+        kind,
+        PixelUnpackData::Slice(None),
+    );
+    for (k, v) in [
+        (TEXTURE_MIN_FILTER, NEAREST),
+        (TEXTURE_MAG_FILTER, NEAREST),
+        (TEXTURE_WRAP_S, CLAMP_TO_EDGE),
+        (TEXTURE_WRAP_T, CLAMP_TO_EDGE),
+    ] {
+        gl.tex_parameter_i32(TEXTURE_2D, k, v as i32);
+    }
+    let fbo = gl.create_framebuffer()?;
+    gl.bind_framebuffer(FRAMEBUFFER, Some(fbo));
+    gl.framebuffer_texture_2d(FRAMEBUFFER, COLOR_ATTACHMENT0, TEXTURE_2D, Some(tex), 0);
+    let status = gl.check_framebuffer_status(FRAMEBUFFER);
+    gl.bind_framebuffer(FRAMEBUFFER, None);
+    if status != FRAMEBUFFER_COMPLETE {
+        gl.delete_framebuffer(fbo);
+        gl.delete_texture(tex);
+        return Err("a framebuffer of floats".into());
+    }
+    Ok(Target { tex, fbo, w, h })
+}
+
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn drop_target(gl: &dyn Gl, t: Target) {
+    gl.delete_framebuffer(t.fbo);
+    gl.delete_texture(t.tex);
+}
+
+/// A texture of an image in all its sizes, each its side and its RGBA,
+/// largest first: blended between them, and over again past its edges.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn image(gl: &dyn Gl, sizes: &[(i32, &[u8])], srgb: bool) -> Result<Texture, String> {
+    let t = gl.create_texture()?;
+    gl.bind_texture(TEXTURE_2D, Some(t));
+    gl.pixel_store_i32(UNPACK_ALIGNMENT, 1);
+    gl.pixel_store_i32(UNPACK_ROW_LENGTH, 0);
+    let format = if srgb { SRGB8_ALPHA8 } else { RGBA8 } as i32;
+    for (level, &(side, data)) in sizes.iter().enumerate() {
+        let data = PixelUnpackData::Slice(Some(data));
+        let level = level as i32;
+        gl.tex_image_2d(
+            TEXTURE_2D,
+            level,
+            format,
+            side,
+            side,
+            0,
+            RGBA,
+            UNSIGNED_BYTE,
+            data,
+        );
+    }
+    for (k, v) in [
+        (TEXTURE_MIN_FILTER, LINEAR_MIPMAP_LINEAR as i32),
+        (TEXTURE_MAG_FILTER, LINEAR as i32),
+        (TEXTURE_WRAP_S, REPEAT as i32),
+        (TEXTURE_WRAP_T, REPEAT as i32),
+        (TEXTURE_MAX_LEVEL, sizes.len() as i32 - 1),
+    ] {
+        gl.tex_parameter_i32(TEXTURE_2D, k, v);
+    }
+    Ok(t)
+}
+
+/// What lies in a buffer of vertices, and how far apart they are; and of each
+/// attribute how many numbers it is, their kind and where in a vertex they
+/// are. [`UNSIGNED_BYTE`]s are over 255, and [`BYTE`]s here as they are, from
+/// nothing up.
+pub type Vertices<'a> = (&'a [u8], i32, &'a [(i32, u32, i32)]);
+
+/// A vertex array of `all`, whose attributes are numbered from 0 on, with
+/// 16-bit `indices`; and its buffers.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn mesh(
+    gl: &dyn Gl,
+    all: &[Vertices],
+    indices: &[u8],
+) -> Result<(VertexArray, Vec<Buffer>), String> {
+    let vao = gl.create_vertex_array()?;
+    gl.bind_vertex_array(Some(vao));
+    let mut buffers = Vec::new();
+    let mut at = 0;
+    for &(bytes, stride, attributes) in all {
+        let b = gl.create_buffer()?;
+        buffers.push(b);
+        gl.bind_buffer(ARRAY_BUFFER, Some(b));
+        gl.buffer_data_u8_slice(ARRAY_BUFFER, bytes, STATIC_DRAW);
+        for &(size, kind, offset) in attributes {
+            let (real, over) = match kind {
+                BYTE => (UNSIGNED_BYTE, false),
+                k => (k, k == UNSIGNED_BYTE),
+            };
+            gl.enable_vertex_attrib_array(at);
+            gl.vertex_attrib_pointer_f32(at, size, real, over, stride, offset);
+            at += 1;
+        }
+    }
+    let b = gl.create_buffer()?;
+    buffers.push(b);
+    gl.bind_buffer(ELEMENT_ARRAY_BUFFER, Some(b));
+    gl.buffer_data_u8_slice(ELEMENT_ARRAY_BUFFER, indices, STATIC_DRAW);
+    gl.bind_vertex_array(None);
+    Ok((vao, buffers))
+}
+
+/// Has `name` in `p`, which is in use, read `t` on `unit`; the first unit is
+/// the one spoken of again after.
+#[allow(clippy::missing_safety_doc)]
+pub unsafe fn read(gl: &dyn Gl, p: Program, name: &str, unit: u32, t: Option<Texture>) {
+    gl.active_texture(TEXTURE0 + unit);
+    gl.bind_texture(TEXTURE_2D, t);
+    gl.uniform_1_i32(gl.get_uniform_location(p, name).as_ref(), unit as i32);
+    gl.active_texture(TEXTURE0);
 }
 
 /// `data` in the texture `into` of 32-bit floats, `wide` texels a row
@@ -1154,6 +1517,7 @@ mod tests {
             ("LEQUAL", glow::LEQUAL),
             ("LESS", glow::LESS),
             ("ALWAYS", glow::ALWAYS),
+            ("BYTE", glow::BYTE),
             ("LINEAR", glow::LINEAR),
             ("LINEAR_MIPMAP_LINEAR", glow::LINEAR_MIPMAP_LINEAR),
             ("MAX_TEXTURE_SIZE", glow::MAX_TEXTURE_SIZE),
@@ -1227,7 +1591,7 @@ mod tests {
 
 #[cfg(test)]
 mod culled_tests {
-    use super::{halves, there};
+    use super::{footprint, halves, there};
 
     /// What is outside what is drawn is left out, and never what may touch
     /// it: a ball is there until all of it is behind one of the sides.
@@ -1249,5 +1613,71 @@ mod culled_tests {
         assert!(there(&all, ([0.0, 0.0, 1.1], 1.0)));
         assert!(!there(&all, ([0.0, 0.0, 0.9], 1.0)));
         assert!(there(&all, ([f32::NAN, 0.0, 0.0], 1.0)));
+    }
+
+    /// Every point that an eye sees, and that is as deep as a map, lies within
+    /// the polygon round them there; what is well behind the eye does not.
+    #[test]
+    fn a_footprint_holds_what_is_seen() {
+        let mut at = 7u32;
+        let mut dice = |most: f32| {
+            at = at.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((at >> 8) as f32 / (1 << 23) as f32 - 1.0) * most
+        };
+        let turned = |a: f32, b: f32| {
+            let ((s, c), (t, d)) = (a.sin_cos(), b.sin_cos());
+            [[c, 0.0, s], [s * t, d, -c * t], [-s * d, t, c * d]]
+        };
+        let (mut within, mut behind, mut out) = (0, 0, 0);
+        for _ in 0..200 {
+            let eye: [f32; 3] = [dice(20.0), dice(5.0), dice(20.0)];
+            let rows = turned(dice(3.1), dice(1.0));
+            let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let mut view = [0.0; 12];
+            for (k, r) in rows.iter().enumerate() {
+                view[4 * k..4 * k + 3].copy_from_slice(r);
+                view[4 * k + 3] = -dot(*r, eye);
+            }
+            let sun = turned(dice(3.1), dice(1.4));
+            let map: [[f32; 4]; 3] = core::array::from_fn(|k| {
+                let size = if k == 2 { 60.0 } else { 17.0 };
+                let [a, b, c] = sun[k].map(|v| v / size);
+                [a, b, c, dice(0.5)]
+            });
+            let window = [[-0.9, 0.9], [-0.5, 0.4]];
+            let round = footprint(&view, window, &map, 0.01).expect("it says");
+            let inside = |p: [f32; 2]| {
+                (0..round.len()).all(|k| {
+                    let (a, b) = (round[k], round[(k + 1) % round.len()]);
+                    (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0.0
+                })
+            };
+            assert!(round.len() <= 48);
+            for _ in 0..200 {
+                let deep = dice(40.0);
+                let c = [dice(0.9) * deep, (dice(0.45) - 0.05) * deep, deep];
+                let p: [f32; 3] = core::array::from_fn(|k| {
+                    eye[k] + c[0] * rows[0][k] + c[1] * rows[1][k] + c[2] * rows[2][k]
+                });
+                let q = map.map(|r| dot([r[0], r[1], r[2]], p) + r[3]);
+                if q.iter().any(|v| v.abs() > 1.0) {
+                    continue;
+                }
+                if deep >= 0.0 {
+                    assert!(!round.is_empty() && inside([q[0], q[1]]), "{q:?} {round:?}");
+                    within += 1;
+                } else if round.is_empty() || !inside([q[0], q[1]]) {
+                    out += 1;
+                } else {
+                    behind += 1;
+                }
+            }
+        }
+        assert!(within > 2000 && out > behind, "{within} {out} {behind}");
+        let askew = [1.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        assert_eq!(
+            footprint(&askew, [[-1.0, 1.0]; 2], &[[0.0; 4]; 3], 0.0),
+            None
+        );
     }
 }

@@ -2497,6 +2497,13 @@ pub fn render_limited(
     ))
 }
 
+std::thread_local! {
+    /// The canvas of the last [`dry_pass`], for the next of its size: in a
+    /// browser every byte of a new one is written, for a large window in a
+    /// quarter of a frame.
+    static BLANK: std::cell::Cell<Option<Pixmap>> = const { std::cell::Cell::new(None) };
+}
+
 /// The accounting pass of [`crate::Renderer`]: everything [`render`]
 /// charges, in the same order, and nothing drawn, after `start` units of a
 /// 3D layer drawn under the list (0 without one). Returns the report the
@@ -2515,7 +2522,11 @@ pub(crate) fn dry_pass(
 ) -> Result<(RasterReport, Vec<Option<Pixels>>), RenderError> {
     let size = check_size(width, height, scale)?;
     // Never written: the pages of a zeroed allocation stay unmapped.
-    let pixmap = Pixmap::new(size.width(), size.height()).ok_or(RenderError::BadSize)?;
+    let pixmap = (BLANK
+        .take()
+        .filter(|p| (p.width(), p.height()) == (width, height)))
+    .or_else(|| Pixmap::new(size.width(), size.height()))
+    .ok_or(RenderError::BadSize)?;
     let budget = raster_budget_units(width, height);
     let mut canvas = Canvas::new(
         pixmap,
@@ -2537,6 +2548,7 @@ pub(crate) fn dry_pass(
         units: canvas.budget.used,
         budget,
     };
+    BLANK.set(Some(canvas.pixmap));
     Ok((report, footprints))
 }
 

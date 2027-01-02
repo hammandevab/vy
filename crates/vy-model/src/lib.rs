@@ -4,6 +4,11 @@
 //! skin (ABI 1.9, SPEC-L.2.1) with [`Model::parse_skin`]; the main process
 //! checks what a tab sends it with [`Model::read`], which is one or the
 //! other (SPEC-D.6.3, SPEC-L.2.5).
+//!
+//! Out of vy-render for SPEC-12.3.1's 400 000 tokens a crate, with what its
+//! counter asks of a model (`rough`).
+
+pub mod rough;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -168,13 +173,13 @@ impl Model {
 
     /// A model of nothing, for a `SPARKS` or `TRAIL` before the client
     /// makes its vertices (SPEC-L.5.3).
-    pub(crate) fn empty() -> Self {
+    pub fn empty() -> Self {
         Self::with_capacity(0, 0)
     }
 
     /// An empty model with room for `vertices` and `indices`, which the
     /// client fills: it was not read, so its `len` is 0.
-    pub(crate) fn with_capacity(vertices: usize, indices: usize) -> Self {
+    pub fn with_capacity(vertices: usize, indices: usize) -> Self {
         Self {
             positions: Vec::with_capacity(vertices),
             normals: Vec::new(),
@@ -238,8 +243,7 @@ pub struct Models {
     live: BTreeMap<u32, Arc<Model>>,
     /// What each costs at the most, measured the first time it is asked
     /// for (`rough.rs`).
-    #[cfg(any(feature = "gpu", test))]
-    rough: BTreeMap<u32, std::sync::OnceLock<crate::rough::Rough>>,
+    rough: BTreeMap<u32, std::sync::OnceLock<rough::Rough>>,
     /// The last id given; ids are never given twice (SPEC-D.5.1).
     last: u32,
     bytes: u64,
@@ -259,7 +263,6 @@ impl Models {
         self.last += 1;
         self.bytes += model.len;
         self.live.insert(self.last, Arc::new(model));
-        #[cfg(any(feature = "gpu", test))]
         self.rough.insert(self.last, Default::default());
         Ok(self.last)
     }
@@ -279,14 +282,12 @@ impl Models {
         self.last = id;
         self.bytes += model.len;
         self.live.insert(id, model);
-        #[cfg(any(feature = "gpu", test))]
         self.rough.insert(id, Default::default());
         Ok(())
     }
 
     /// `m3_drop`: true when `id` was living (SPEC-D.5.2).
     pub fn drop_model(&mut self, id: u32) -> bool {
-        #[cfg(any(feature = "gpu", test))]
         self.rough.remove(&id);
         match self.live.remove(&id) {
             Some(m) => {
@@ -303,11 +304,10 @@ impl Models {
     }
 
     /// What the living model `id` costs at the most.
-    #[cfg(any(feature = "gpu", test))]
-    pub(crate) fn rough(&self, id: u32) -> Option<&crate::rough::Rough> {
+    pub fn rough(&self, id: u32) -> Option<&rough::Rough> {
         let model = self.live.get(&id)?;
         let rough = self.rough.get(&id)?;
-        Some(rough.get_or_init(|| crate::rough::Rough::of(model)))
+        Some(rough.get_or_init(|| rough::Rough::of(model)))
     }
 
     /// The ids of the living models, in order.
@@ -336,7 +336,7 @@ mod tests {
     use super::*;
 
     /// A triangle with the colours of Hopp's grass.
-    pub(crate) fn triangle() -> Model {
+    fn triangle() -> Model {
         Model {
             positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             normals: vec![[0.0, 0.0, -1.0]; 3],
@@ -467,7 +467,7 @@ mod tests {
 
     /// A triangle with a skin of two joints: the first vertex on joint 0,
     /// the second on joint 1, the third half and half.
-    pub(crate) fn skinned() -> Model {
+    fn skinned() -> Model {
         let mut m = triangle();
         m.skin = Some(Skin {
             joints: 2,

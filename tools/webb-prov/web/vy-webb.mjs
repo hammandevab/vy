@@ -42,7 +42,7 @@
 // with page.signed(); page.identity() and page.idGrant() change what it
 // may ask.
 
-import { cardClock, cardName, webglImports, openGl } from './vy-webb-gl.mjs';
+import { cardClock, cardName, cardQueue, webglImports, openGl } from './vy-webb-gl.mjs';
 
 /** A call stopped at the hard limit. */
 export class OverBudget extends Error {}
@@ -328,6 +328,27 @@ function opening(caller, keyFile, options) {
 }
 
 /**
+ * A core that runs no page and only decodes images, for a page whose own core
+ * is at work (vy-webb-worker.mjs): the pixels of `bytes` as `decoded` takes
+ * them, or null when they are no image.
+ */
+export async function decoder(core) {
+  const none = {};
+  for (const { module, name } of WebAssembly.Module.imports(core)) (none[module] ??= {})[name] = () => 0;
+  const x = (await WebAssembly.instantiate(core, none)).exports;
+  const io = x.webb_io();
+  return (bytes) => {
+    const ptr = x.webb_alloc(bytes.length);
+    new Uint8Array(x.memory.buffer, ptr, bytes.length).set(bytes);
+    const s = x.webb_decode(ptr, bytes.length);
+    x.webb_free(ptr, bytes.length);
+    if (s !== 0) return null;
+    const v = new DataView(x.memory.buffer);
+    return new Uint8Array(x.memory.buffer, v.getUint32(io + IO_OUT_PTR, true), v.getUint32(io + IO_OUT_LEN, true)).slice();
+  };
+}
+
+/**
  * A page from the core: `load(x, withBytes, outText, begins)` is the core's
  * status for its load, which is timed from begins() if it is called.
  */
@@ -486,6 +507,7 @@ async function start(core, load) {
       if (!gl) throw new Error('this browser gives no WebGL 2');
       gpu.gl = gl;
       gpu.canvas = canvas;
+      gpu.queue = cardQueue(gl);
       if (x.webb_gpu_start(1) !== 0) {
         gpu.gl = null;
         throw new Error(outText());
@@ -502,6 +524,8 @@ async function start(core, load) {
       gpu.clock ??= cardClock(gpu.gl);
       return cardName(gpu.gl);
     },
+    /** After a tick() whose `behind` is true: when it is time for the next (cardQueue). */
+    ready: () => gpu.queue?.ready(),
     /** How the last frame was drawn with WebGL 2 (webb_gpu_info), or null. */
     gpuInfo() {
       if (!gpu.gl) return null;
@@ -510,6 +534,15 @@ async function start(core, load) {
     },
     /** A part the page started without (openParts), or an error when it is not one. */
     part: giver(x, withBytes, outText),
+    /** The images the page has not drawn, each its id and a copy of its bytes: for `decoder`. */
+    undrawn() {
+      x.webb_undrawn();
+      return JSON.parse(outText()).map(([id, ptr, len]) => [id, new Uint8Array(x.memory.buffer, ptr, len).slice()]);
+    },
+    /** What `decoder` made of image `id`. */
+    decoded(id, bytes) {
+      withBytes(bytes, (p, n) => x.webb_decoded(id, p, n));
+    },
     /** vy_init (SPEC-5.1.1); the fuel it used. */
     init(width, height, scale) {
       checked('vy_init', x.webb_init(width, height, scale));
@@ -768,11 +801,12 @@ async function start(core, load) {
         // What the drawing took on this thread: the GL calls, and any
         // wait for the GPU they make.
         const drawMs = performance.now() - t;
+        const behind = gpu.queue.drew(t0);
         x.webb_gpu_info();
         const info = JSON.parse(outText());
         // `byGpu` false: the frame was drawn by the CPU and uploaded, as
         // the window draws one the GPU path does not.
-        const r = { fuel, frameMs, gpu: true, byGpu: info.gpu, drawMs, rect: null, pixels: null };
+        const r = { fuel, frameMs, gpu: true, byGpu: info.gpu, drawMs, behind, rect: null, pixels: null };
         if (gpu.clock) {
           r.measured = { calls: gpu.drew.calls - calls, triangles: gpu.drew.triangles - triangles, cardMs: gpu.clock.ms() };
         }
@@ -849,7 +883,7 @@ let workerPolicy = null;
  * `vy-webb`, lets through the address of vy-webb-worker.mjs beside this
  * file and nothing else.
  */
-function workerScript(url) {
+export function workerScript(url) {
   if (!globalThis.trustedTypes?.createPolicy) return url;
   const own = new URL('./vy-webb-worker.mjs', import.meta.url).href;
   workerPolicy ??= globalThis.trustedTypes.createPolicy('vy-webb', {
@@ -1079,6 +1113,7 @@ async function startWorker(opening, options, caller, onHost = null, rest = null)
     },
     gpuInfo: call('gpuInfo'),
     measure: call('measure'),
+    ready: call('ready'),
     init: call('init'),
     wantsFrame: call('wantsFrame'),
     frame: call('frame'),
