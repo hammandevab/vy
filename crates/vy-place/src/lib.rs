@@ -360,7 +360,7 @@ impl<'a> Grown<'a> {
             }
             let sides = match fine {
                 Fine::Far => limb[1] / 2 + 1,
-                Fine::Mid if which > 0 => (2 * limb[1] + 2) / 3,
+                Fine::Mid if which > 0 => (2 * limb[1]).div_ceil(3),
                 _ => limb[1],
             }
             .max(3);
