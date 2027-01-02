@@ -49,3 +49,15 @@ Banans egna filer är 6,7 MB. Resten delar den med Skärgården.
 
 Skärgårdens sund var ljusgrå på håll i den vanliga ritaren, för vattnet speglade bara himlens medelljus. `vy_place::Place` säger nu `MIRROR` i den höjd
 vattnet har närmast ögat, när något vatten syns. Snåren, hällarna och himlen står i det. Samma sak gäller bäcken i Gläntan.
+
+## Vad en bild kostar med tio figurer
+
+Mätt med tio figurer framför spelaren, 420 bilder från fyra platser på Fjället och sex på Skärgården. Taket är 8 miljoner.
+
+| | Högst | I jämn gång |
+| --- | --- | --- |
+| Fjället | 6,71 miljoner | 3,5–5,1 |
+| Skärgården | 6,39 miljoner | 4,2–4,9 |
+
+Det dyraste var den bild där laddningen blev klar: den gjorde den sista modellen och ritade banan för första gången, och kostade upp till 7,75. En bana i
+egen dräkt ritas nu först i bilden efter (`begun` i `lib.rs`).
