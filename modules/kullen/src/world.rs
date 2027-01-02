@@ -897,13 +897,7 @@ impl World {
     }
 
     /// A tree, or what else is of wood, as it is `off` metres away.
-    fn stems(
-        &self,
-        grove: &mut Grove,
-        sight: &Sight,
-        (k, at, tint): (usize, &M34, V3),
-        off: f32,
-    ) {
+    fn stems(&self, grove: &mut Grove, sight: &Sight, (k, at, tint): (usize, &M34, V3), off: f32) {
         let Some(forms) = self.wood.get(k) else {
             return;
         };
