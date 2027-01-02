@@ -60,3 +60,13 @@ ordning. Ändras banan i `maps.rs`: kör `cargo run --manifest-path tools/banfac
 ## Vad som inte är prövat
 
 Ett riktigt grafikkort, en webbläsare, en telefon, två spelare i samma rum, och hur måsarna låter: ljuden är räknade och inte lyssnade på.
+
+## Berg i stället för snår
+
+Snåren stod som häckar. Nu är 46 av de 72 klossarna berg och häll: alla som är minst två meter breda och femton kvadratmeter stora
+(`facit.Hallberg` i smedjan). De görs som Fjällets berg (`fjall.bergvaggar`) men slipade av isen: blocken går mjukt över i varandra, krönet är rundat, och
+vid havet går det svarta bandet över dem som över hällarna. Väggen viker in högst knappt halva klossens bredd, så att den aldrig når igenom. De små
+klossarna är gröna som förut. Banan är fortfarande lika åt båda hållen.
+
+Skotten på det som är grönt mäts från reglernas klossar och når högst 17 centimeter ut. Väggen är rund i hörnen och vetter snett där, så det räckte inte att
+mäta från väggen: två skott hade dolt någon som reglerna visar.
