@@ -421,7 +421,7 @@ impl World {
                     self.wood.push(Forms::default());
                 }
                 if self.wood[self.trees].grows(&tree)? {
-                    self.wood[self.trees].simplifies(&tree)?;
+                    self.wood[self.trees].simplifies(&tree, false)?;
                     (self.trees, *done) = (self.trees + 1, *done + 1);
                 }
                 return Ok(false);
@@ -647,7 +647,7 @@ impl World {
 
     pub(crate) fn meshes(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
         vy_sdk::span!("ground");
-        self.sky.meshes(f, &HEAVEN)?;
+        self.sky.meshes(f, sight, &HEAVEN)?;
         let mut laid = 0.0;
         for (coat, (id, fuel), block) in &self.ground {
             let (image, tint, gloss) = COATS[*coat % COATS.len()];

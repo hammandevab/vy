@@ -4,13 +4,14 @@
 
 use alloc::vec::Vec;
 
-use super::{Opening, Pack};
+use super::{Block, Opening, Pack};
 use vy_sdk::error::VyError;
 use vy_sdk::frame::Frame;
 use vy_sdk::m3::{self, Air, Glass, Look, Mesh, Model, ModelId, Scene, Shade};
 use vy_sdk::math::{cos, sin};
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::shapes::grid;
+use vy_sdk::sight::Sight;
 use vy_sdk::space::{place, unit, M34, TAU, V3};
 
 /// The light of a place, counted from its sky: what the sun, the sky, the
@@ -300,7 +301,7 @@ pub struct Sky {
     opening: Opening,
     bowl: Vec<ModelId>,
     clouds: Vec<ModelId>,
-    hills: Vec<ModelId>,
+    hills: Vec<(ModelId, Block)>,
     sun: Option<ModelId>,
     /// A night's: the moon and its shine, the stars in groups that twinkle each
     /// on its own, and each curtain in all its ways to hang.
@@ -349,11 +350,11 @@ impl Sky {
             .pack
             .get(1 + self.hills.len() + self.stars.len() + self.curtains.len())
         {
-            if let Some(((id, _), _)) = self.opening.goes_on(b)? {
+            if let Some(((id, _), block)) = self.opening.goes_on(b)? {
                 match sort {
                     2 => self.stars.push(id),
                     3 => self.curtains.push(id),
-                    _ => self.hills.push(id),
+                    _ => self.hills.push((id, block)),
                 }
             }
         } else {
@@ -363,13 +364,14 @@ impl Sky {
         Ok(false)
     }
 
-    /// The air and the mountains: among the meshes.
-    pub fn meshes(&self, f: &mut Frame, images: &SkyImages) -> Result<(), VyError> {
+    /// The air, and the mountains that are seen: among the meshes.
+    pub fn meshes(&self, f: &mut Frame, sight: &Sight, images: &SkyImages) -> Result<(), VyError> {
         let mut mesh = Mesh::new(place([0.0; 3], 0.0));
         (mesh.casts, mesh.receives, mesh.unlit) = (false, false, true);
         // The pictures hold half of the light, to have room for the sun's.
         mesh.tint = [self.light.bowl; 3];
-        let hills = self.hills.iter().map(|id| (id, images.hills));
+        let seen = self.hills.iter().filter(|h| sight.sees_block(&h.1));
+        let hills = seen.map(|h| (&h.0, images.hills));
         for (id, image) in self.bowl.iter().zip(images.bowl).chain(hills) {
             mesh.image = Some(image);
             f.mesh(*id, &mesh)?;

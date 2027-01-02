@@ -487,6 +487,27 @@ impl<'a> Grown<'a> {
         m
     }
 
+    /// The same for one that stands out against the sky: every other of the twigs
+    /// it has far off, counted from its foot up, so that none of it is bare, and
+    /// its top as it is.
+    pub fn sparer(&self) -> RawModel {
+        let mut m = self.room(Fine::Far, PARTS);
+        self.pipes(&mut m, Fine::Far, 2.0);
+        let all = self.twigs.chunks_exact(Self::TWIG).take(self.few);
+        let mut all: Vec<(u16, &[u8])> =
+            all.map(|b| (u16::from_le_bytes([b[2], b[3]]), b)).collect();
+        all.sort_by_key(|t| t.0);
+        let top = all.len().saturating_sub(TOP);
+        for (k, (_, b)) in all.iter().enumerate() {
+            if k >= top {
+                self.twig(&mut m, b, Fine::Far, 1.0);
+            } else if k % 2 == 0 {
+                self.twig(&mut m, b, Fine::Far, 1.36);
+            }
+        }
+        m
+    }
+
     fn twig(&self, m: &mut RawModel, b: &[u8], fine: Fine, more: f32) {
         let far = fine == Fine::Far;
         let at = self.at(b);
@@ -572,6 +593,8 @@ pub enum Fine {
 /// How far a limb may be from where it is, metres, when it is seen some metres
 /// off: one that is round, and one so thin that it has three sides.
 const BENDS: f32 = 0.03;
+/// How many twigs are the top of a tree that is drawn with half of them.
+const TOP: usize = 24;
 const THIN: f32 = 0.08;
 
 /// The rings of a limb without those that it bends less than `most` at, or
@@ -690,8 +713,13 @@ impl Forms {
     }
 
     /// Makes it as one model as well, for where many stand close.
-    pub fn simplifies(&mut self, tree: &Grown) -> Result<(), VyError> {
-        let m = tree.simplest();
+    /// `thick` is where they stand so close that nobody sees one by itself.
+    pub fn simplifies(&mut self, tree: &Grown, thick: bool) -> Result<(), VyError> {
+        let m = if thick {
+            tree.simplest()
+        } else {
+            tree.sparer()
+        };
         let bytes = m.to_bytes();
         self.plain = Some((m3::upload(&bytes)?, fuel(m.triangles())));
         self.holds(&bytes);
@@ -881,6 +909,8 @@ mod tests {
         // And as one model, a trunk with a third of those.
         let one = tree.simplest();
         assert!(one.triangles() > 4 && one.triangles() < 2 * 16 + 6 * 2);
+        // One that stands alone has its whole top, however few it is made of.
+        assert_eq!(tree.sparer().triangles() - one.triangles(), 2 * (6 - 2));
         // The parts are all of it, once each.
         let parts: usize = (0..PARTS)
             .map(|k| {

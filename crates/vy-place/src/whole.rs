@@ -117,7 +117,7 @@ const SHADES: f32 = 0.6;
 const PLAIN: (f32, f32) = (24.0, 9.0);
 /// The same where crowns do come near: so far off that a tree is a fourth of a
 /// window high, and a third when there is least fuel.
-const FAR: (f32, f32) = (48.0, 34.0);
+const FAR: (f32, f32) = (46.0, 38.0);
 /// How wide the squares are that what stands is gathered in, metres: one that is
 /// not seen is asked about once and not each thing in it.
 const YARD: f32 = 9.0;
@@ -481,7 +481,7 @@ impl Place {
                 }
                 if let Some((_, forms)) = self.wood.last_mut() {
                     if forms.grows(&tree)? {
-                        forms.simplifies(&tree)?;
+                        forms.simplifies(&tree, self.close < 1.0)?;
                         *done += 1;
                     }
                 }
@@ -583,9 +583,9 @@ impl Place {
     /// The sky and the ground: right after the scene.
     pub fn meshes(&self, f: &mut Frame, sight: &Sight) -> Result<(), VyError> {
         vy_sdk::span!("place: ground");
-        self.sky.meshes(f, &self.heaven())?;
         self.mirror.set(self.level(sight));
         let sight = &self.seen_here(sight);
+        self.sky.meshes(f, sight, &self.heaven())?;
         let mut laid = 0.0;
         let (parts, here) = (self.built.seen.from(sight.eye()), place([0.0; 3], 0.0));
         for (k, (coat, (id, fuel), block)) in self.coats.iter().enumerate() {
