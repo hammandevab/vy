@@ -431,7 +431,7 @@ impl World {
             };
             match (self.opened, self.half.take()) {
                 (0, _) => self.ground.push((sort, id, block)),
-                (1, _) => self.meadow.takes(id),
+                (1, _) => self.meadow.takes(id, model)?,
                 (2, None) => self.half = Some((id, block)),
                 (2, Some((near, block))) => {
                     self.wood.push(Forms::two(near, id, block));

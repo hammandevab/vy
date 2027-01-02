@@ -8,7 +8,7 @@ use core::cell::{Cell, RefCell};
 use super::{half, word};
 use vy_sdk::error::VyError;
 use vy_sdk::frame::Frame;
-use vy_sdk::m3::{Instance, Many, ModelId};
+use vy_sdk::m3::{self, Instance, Many, ModelId};
 use vy_sdk::math::sqrt;
 use vy_sdk::prelude::ResourceId;
 use vy_sdk::sight::{Block, Sight};
@@ -30,6 +30,16 @@ const SORTS: [(f32, f32, f32); 11] = [
     (5.0, 9.0, 15.0),
     (6.0, 12.0, 22.0),
 ];
+/// Two of a sort that stand about so far apart, for their size, are drawn as one
+/// model of both: one thing in the list costs as much as the triangles of five
+/// plants. How much nearer or further the other may be than it is then drawn,
+/// metres; how much higher or lower; how many after it are tried; and how many
+/// squares are gone through in a frame.
+const APART: f32 = 0.8;
+const MOVES: f32 = 0.25;
+const LIFTS: f32 = 0.05;
+const TRIES: usize = 16;
+const PAIRS: usize = 150;
 /// Those from here on have no picture and do not sway: sticks and gravel.
 const BARE: usize = 9;
 const FORMS: usize = 3;
@@ -107,6 +117,38 @@ pub trait Bed {
     }
 }
 
+/// Two plants as one of [`twice`](super::twice): how far from where it is the
+/// other would be drawn, and how the two are. `None` when they stand too far
+/// from each other, or one higher than the slope.
+fn two(one: &Instance, other: &Instance) -> Option<(f32, Instance)> {
+    let (m, o) = (&one.matrix, &other.matrix);
+    let (dx, dz) = (o[3] - m[3], o[11] - m[11]);
+    let far = sqrt(dx * dx + dz * dz);
+    let size = |m: &M34| sqrt(m[0] * m[0] + m[8] * m[8]);
+    let k = 0.5 * (size(m) + size(o));
+    let off = (far - APART * k).abs();
+    if off >= MOVES || far < 0.1 {
+        return None;
+    }
+    // How the ground slopes there, out of how the first leans.
+    let all = (size(m) * size(m)).max(1.0e-6);
+    let sx = (m[4] * m[0] + m[6] * m[2]) / all;
+    let sz = (m[4] * m[8] + m[6] * m[10]) / all;
+    if (m[7] + sx * dx + sz * dz - o[7]).abs() > LIFTS {
+        return None;
+    }
+    let (c, s) = (k * dx / far, -k * dz / far);
+    let lean = |x: f32, z: f32| sx * x + sz * z;
+    #[rustfmt::skip]
+    let matrix = [
+        c, 0.0, s, m[3],
+        lean(c, -s), k, lean(s, c), m[7],
+        -s, 0.0, c, m[11],
+    ];
+    let tint = core::array::from_fn(|i| 0.5 * (one.tint[i] + other.tint[i]));
+    Some((off, Instance { matrix, tint }))
+}
+
 /// All of it.
 #[derive(Default)]
 pub struct Meadow {
@@ -123,8 +165,13 @@ pub struct Meadow {
     /// What a plant costs so far off, one with another, in steps as `fades`:
     /// drawn, and looked at.
     costs: Vec<f32>,
-    /// The forms, three of each sort, and the fuel one of each costs.
+    /// The forms, three of each sort, and the fuel one of each costs: of one
+    /// plant, and after all those of two.
     forms: Vec<(ModelId, f32)>,
+    twos: Vec<(ModelId, f32)>,
+    /// Up to which square they are put two and two, and how many there are in
+    /// those.
+    paired: (usize, usize),
     sown: Option<(Vec<u8>, usize)>,
     /// What is drawn of each form this time, and the squares that are seen,
     /// kept from frame to frame: they are large.
@@ -137,9 +184,14 @@ pub struct Meadow {
 }
 
 impl Meadow {
-    /// The next of its forms, in the order of `orter.bin`.
-    pub fn takes(&mut self, form: (ModelId, f32)) {
+    /// The next of its forms, in the order of `orter.bin`, and the model it was
+    /// made of.
+    pub fn takes(&mut self, form: (ModelId, f32), model: &[u8]) -> Result<(), VyError> {
+        let two = super::twice(model, APART);
         self.forms.push(form);
+        let id = m3::upload(&two.to_bytes())?;
+        self.twos.push((id, super::fuel(two.triangles())));
+        Ok(())
     }
 
     /// Some more of what grows, out of `vaxter.bin`: how many squares there
@@ -151,6 +203,9 @@ impl Meadow {
         read: impl FnOnce() -> Result<Vec<u8>, VyError>,
         bed: &impl Bed,
     ) -> Result<bool, VyError> {
+        if self.paired.0 > 0 {
+            return Ok(self.pairs());
+        }
         let Some((bytes, done)) = &mut self.sown else {
             let bytes = read()?;
             let across = (word(&bytes, 0) as usize).min(256);
@@ -206,9 +261,54 @@ impl Meadow {
             return Ok(false);
         }
         self.sown = None;
-        self.weighs();
-        self.parcels();
-        Ok(true)
+        // (Those of two come after all of one.)
+        self.forms.append(&mut self.twos);
+        Ok(self.pairs())
+    }
+
+    /// Puts some more of them two and two; true when all are, and it is ready.
+    fn pairs(&mut self) -> bool {
+        let (mut square, mut kept) = self.paired;
+        let last = self.squares.len() - 1;
+        for _ in 0..PAIRS {
+            if square == last {
+                self.squares[last] = kept;
+                self.plants.truncate(kept);
+                self.weighs();
+                self.parcels();
+                return true;
+            }
+            let (from, to) = (self.squares[square], self.squares[square + 1]);
+            self.squares[square] = kept;
+            for k in from..to {
+                let (mut plant, mut sort, turn) = self.plants[k];
+                // (One that is part of another has no turn.)
+                if turn < 0.0 {
+                    continue;
+                }
+                let end = to.min(k + 1 + TRIES);
+                let mut best = MOVES;
+                let mut with = None;
+                for (i, other) in self.plants[k + 1..end].iter().enumerate() {
+                    if other.1 == sort && other.2 >= 0.0 {
+                        if let Some((off, both)) = two(&plant, &other.0) {
+                            if off < best {
+                                (best, with) = (off, Some((k + 1 + i, both)));
+                            }
+                        }
+                    }
+                }
+                if let Some((i, both)) = with {
+                    self.plants[i].2 = -1.0;
+                    (plant, sort) = (both, sort + SORTS.len() as u8);
+                }
+                self.plants[kept] = (plant, sort, turn);
+                kept += 1;
+            }
+            square += 1;
+        }
+        self.paired = (square, kept);
+        false
     }
 
     /// Puts the squares that have anything in the order of the fields.
@@ -239,7 +339,7 @@ impl Meadow {
 
     /// What a plant costs at each distance, as they are mixed here.
     fn weighs(&mut self) {
-        let mut mix = [0.0f32; SORTS.len()];
+        let mut mix = [0.0f32; 2 * SORTS.len()];
         for (_, sort, _) in &self.plants {
             mix[usize::from(*sort)] += 1.0 / self.plants.len() as f32;
         }
@@ -249,13 +349,14 @@ impl Meadow {
             .iter()
             .map(|seen| {
                 let most = seen.iter().fold(0.0f32, |most, s| most.max(s.0));
-                let drawn = |(k, &(share, _, _, now, still)): (usize, &(f32, _, _, usize, f32))| {
+                let drawn = |k: usize| {
+                    let (share, _, _, now, still) = seen[k % SORTS.len()];
                     let still = still.min(share);
                     mix[k]
                         * (still * form(FORMS * k + now - 1)
                             + (share - still) * form(FORMS * k + now))
                 };
-                most * PASSED + seen.iter().enumerate().map(drawn).sum::<f32>()
+                most * PASSED + (0..mix.len()).map(drawn).sum::<f32>()
             })
             .collect();
     }
@@ -349,7 +450,7 @@ impl Meadow {
         };
         self.reach.set(reach);
         let mut beds = self.beds.borrow_mut();
-        beds.resize(SORTS.len() * FORMS, Vec::new());
+        beds.resize(2 * SORTS.len() * FORMS, Vec::new());
         beds.iter_mut().for_each(Vec::clear);
         let mut passed = 0;
         for &(k, off) in seen.iter() {
@@ -360,11 +461,14 @@ impl Meadow {
             };
             let (from, to) = (self.squares[k], self.squares[k + 1]);
             let share = as_seen.iter().fold(0.0f32, |most, s| most.max(s.0));
-            let to = to.min(from + (share * (to - from) as f32) as usize + 1);
-            passed += to - from;
             for (plant, sort, turn) in self.plants.get(from..to).unwrap_or_default() {
-                let sort = usize::from(*sort) % SORTS.len();
-                let (share, wide, high, form, still) = as_seen[sort];
+                // (They stand in the order of their turns.)
+                if *turn >= share {
+                    break;
+                }
+                passed += 1;
+                let sort = usize::from(*sort);
+                let (share, wide, high, form, still) = as_seen[sort % SORTS.len()];
                 let up = 7.0 * (share - turn);
                 if up <= 0.0 {
                     continue;
@@ -397,7 +501,7 @@ impl Meadow {
                 f.many(
                     *id,
                     &Many {
-                        image: (k / FORMS < BARE).then_some(image),
+                        image: (k / FORMS % SORTS.len() < BARE).then_some(image),
                         gloss: 0.0,
                         unlit: false,
                         casts: false,
@@ -426,5 +530,67 @@ impl Meadow {
     /// How far it reaches now, as a share of its best.
     pub fn reach(&self) -> f32 {
         self.reach.get()
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use vy_sdk::space::apply;
+
+    /// A slope, as a place's ground is asked about it.
+    struct Slope;
+
+    impl Bed for Slope {
+        fn height(&self, p: [f32; 2]) -> f32 {
+            0.3 * p[0] - 0.2 * p[1]
+        }
+
+        fn half(&self) -> f32 {
+            10.0
+        }
+    }
+
+    fn plant(p: [f32; 2], turn: f32, size: f32) -> Instance {
+        let at = place_sized([p[0], Slope.height(p), p[1]], turn, size);
+        Instance {
+            matrix: Slope.leaned(at, p),
+            tint: [size; 3],
+        }
+    }
+
+    /// Of two that are drawn as one the first stands where it did and the other
+    /// no further from there than it may, on the ground both of them.
+    #[test]
+    fn two_plants_as_one_stand_where_they_stood() {
+        let (mut both, mut alone) = (0, 0);
+        for k in 0..400u32 {
+            let c = |i: u32| vy_sdk::space::chance(k, i, 5);
+            let (p, q) = ([c(1), c(2)], [2.0 * c(3), 2.0 * c(4)]);
+            let (one, other) = (
+                plant(p, 6.0 * c(5), 0.7 + 0.5 * c(6)),
+                plant(q, 6.0 * c(7), 0.7 + 0.5 * c(8)),
+            );
+            let Some((off, two)) = two(&one, &other) else {
+                alone += 1;
+                continue;
+            };
+            both += 1;
+            let first = apply(&two.matrix, [0.0; 3]);
+            let second = apply(&two.matrix, [APART, 0.0, 0.0]);
+            assert!((first[0] - p[0]).abs() + (first[2] - p[1]).abs() < 1.0e-4);
+            let d = [second[0] - q[0], second[2] - q[1]];
+            let moved = sqrt(d[0] * d[0] + d[1] * d[1]);
+            assert!((moved - off).abs() < 1.0e-3 && off < MOVES, "{moved} {off}");
+            for at in [first, second] {
+                assert!((at[1] - Slope.height([at[0], at[2]])).abs() < 1.0e-3);
+            }
+        }
+        assert!(both > 60 && alone > 60, "{both} {alone}");
+        // One on a ledge is not drawn on the ground below it.
+        let (one, mut other) = (plant([0.0; 2], 0.0, 1.0), plant([0.8, 0.0], 0.0, 1.0));
+        assert!(two(&one, &other).is_some());
+        other.matrix[7] += 0.4;
+        assert!(two(&one, &other).is_none());
     }
 }

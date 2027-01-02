@@ -204,6 +204,47 @@ fn strewn(b: &[u8], most: usize) -> Vec<V3> {
     corners.take(n).step_by(each).map(at).collect()
 }
 
+/// A small tightly written model twice over, the other one `off` metres along
+/// its x, turned and a little smaller: two plants that are drawn as one.
+fn twice(b: &[u8], off: f32) -> RawModel {
+    const HEAD: usize = 48;
+    const TIGHT: usize = 16;
+    let (n, turns) = (word(b, 0) as usize, word(b, 4) as usize);
+    let h: [f32; 10] = core::array::from_fn(|k| number(b, 8 + 4 * k));
+    let end = HEAD.saturating_add(TIGHT.saturating_mul(n));
+    let corners = b.get(HEAD..end).unwrap_or_default();
+    let order = b.get(end..).unwrap_or_default();
+    let mut m = RawModel::with_room(2 * n, 2 * turns / 3);
+    let (s, c, size) = (sin(2.4), cos(2.4), 0.92);
+    for other in [false, true] {
+        let mut first = None;
+        for b in corners.chunks_exact(TIGHT) {
+            let along = |k: usize, i: usize| h[k] + h[k + 3] * half(b, 2 * i) / 65_535.0;
+            let mut p = [along(0, 0), along(1, 1), along(2, 2)];
+            let mut normal = unfold(b[10], b[11]);
+            if other {
+                let [x, y, z] = p;
+                p = [
+                    off + size * (c * x + s * z),
+                    size * y,
+                    size * (c * z - s * x),
+                ];
+                let [x, y, z] = normal;
+                normal = [c * x + s * z, y, c * z - s * x];
+            }
+            let uv = [6, 7].map(|k| h[k] + h[k + 2] * half(b, 2 * (k - 3)) / 65_535.0);
+            let id = m.vertex(p, normal, uv, [b[12], b[13], b[14]]);
+            first = first.or(id);
+        }
+        let first = first.unwrap_or(0);
+        for t in order.chunks_exact(6).take(turns / 3) {
+            let [i, j, k] = [0, 2, 4].map(|k| first + u16::from_le_bytes([t[k], t[k + 1]]));
+            m.triangle(i, j, k);
+        }
+    }
+    m
+}
+
 /// What so many triangles cost.
 fn fuel(triangles: usize) -> f32 {
     thrift::TRIANGLE * triangles as f32

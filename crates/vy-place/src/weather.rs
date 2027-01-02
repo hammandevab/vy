@@ -109,6 +109,13 @@ fn chance(n: u32) -> f32 {
     ((h ^ (h >> 16)) >> 8) as f32 / 16_777_216.0
 }
 
+/// Whether there is a roof over `p`, and it is under that.
+fn covered(roofs: &[[f32; 5]], p: V3) -> bool {
+    let under =
+        |r: &[f32; 5]| p[0] > r[0] && p[2] > r[1] && p[0] < r[2] && p[2] < r[3] && p[1] < r[4];
+    roofs.iter().any(under)
+}
+
 impl Weather {
     /// What is said of it from `at` in `bytes` on: two numbers, how many roofs
     /// and how many chimneys, those, and how light the snow is.
@@ -141,9 +148,7 @@ impl Weather {
     }
 
     fn covered(&self, p: V3) -> bool {
-        self.roofs
-            .iter()
-            .any(|r| p[0] > r[0] && p[2] > r[1] && p[0] < r[2] && p[2] < r[3] && p[1] < r[4])
+        covered(&self.roofs, p)
     }
 
     /// All of it at `now` seconds as seen from `eye`, in light as bright as
@@ -238,6 +243,16 @@ impl Weather {
             let p = (p - from[i]) / ROOM[i];
             (p - floor(p) - 0.5) * ROOM[i]
         };
+        // Most fall past no lantern, and few are over a roof.
+        let plain = light.map(|v| (255.0 * sqrt((v / LIT).min(1.0))) as u8);
+        let wide = [0.5 * ROOM[0], 0.5 * ROOM[2]];
+        let near = |r: &&[f32; 5]| {
+            r[0] < eye[0] + wide[0]
+                && r[2] > eye[0] - wide[0]
+                && r[1] < eye[2] + wide[1]
+                && r[3] > eye[2] - wide[1]
+        };
+        let roofs: Vec<[f32; 5]> = self.roofs.iter().filter(near).copied().collect();
         for (k, flake) in self.flakes.iter().enumerate() {
             let [x, y, z] = flake.at;
             let (x, z) = (x + blown[0], z + blown[1]);
@@ -256,23 +271,30 @@ impl Weather {
                 continue;
             }
             let at = core::array::from_fn(|i| eye[i] + d[i]);
-            if self.covered(at) {
+            if covered(&roofs, at) {
                 continue;
             }
             // It comes and goes at the box's walls, and not all at once.
             let edge = (0..3).fold(0.0f32, |m, i| m.max((2.0 * d[i] / ROOM[i]).abs()));
             let seen = ((1.0 - edge) * 5.0).min(1.0) * ((off - 0.7) * 1.4).min(1.0);
             // It is lit by the sky, and by the lanterns it falls past.
-            let mut lit = light;
+            let (mut lit, mut lights) = (light, false);
             for l in lamps {
-                let d2 = (0..3)
-                    .map(|i| (l.at[i] - at[i]) * (l.at[i] - at[i]))
-                    .sum::<f32>();
-                let much = (1.0 - d2 / (l.reach * l.reach)).max(0.0);
+                let d = [l.at[0] - at[0], l.at[1] - at[1], l.at[2] - at[2]];
+                let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                let much = 1.0 - d2 / (l.reach * l.reach);
+                if much <= 0.0 {
+                    continue;
+                }
                 let much = 0.30 * much * much / (0.3 + d2);
                 lit = core::array::from_fn(|i| lit[i] + much * l.color[i]);
+                lights = true;
             }
-            let [r, g, b] = lit.map(|v| (255.0 * sqrt((v / LIT).min(1.0))) as u8);
+            let [r, g, b] = if lights {
+                lit.map(|v| (255.0 * sqrt((v / LIT).min(1.0))) as u8)
+            } else {
+                plain
+            };
             all.push(Spark {
                 at,
                 size: flake.size,
@@ -372,7 +394,12 @@ impl Weather {
         }
         // It turns with where it is seen from: a few degrees each.
         let way = 23.0 * (x * (0.6 + u) + z * (0.6 + v)) / off + 9.0 * eye[1] + 40.0 * u;
-        let lit = sin(way) * sin(0.73 * way + 5.0 * v);
+        let lit = sin(way);
+        // (Nine in ten have to be right both ways to shine: most are not one.)
+        if lit.abs() < 0.9 {
+            return;
+        }
+        let lit = lit * sin(0.73 * way + 5.0 * v);
         let much = (lit - 1.0 + 0.10 * self.glitters) * 14.0;
         if much <= 0.0 {
             return;

@@ -116,8 +116,8 @@ const SHADES: f32 = 0.6;
 /// least when there is least fuel for it.
 const PLAIN: (f32, f32) = (24.0, 9.0);
 /// The same where crowns do come near: so far off that a tree is a fourth of a
-/// window high.
-const FAR: f32 = 48.0;
+/// window high, and a third when there is least fuel.
+const FAR: (f32, f32) = (48.0, 34.0);
 /// How wide the squares are that what stands is gathered in, metres: one that is
 /// not seen is asked about once and not each thing in it.
 const YARD: f32 = 9.0;
@@ -503,7 +503,7 @@ impl Place {
                     self.waters.push((id.0, colour, waves));
                 }
                 (MARK, _) => self.coats.push((sort, id, block)),
-                (LOW, _) => self.meadow.takes(id),
+                (LOW, _) => self.meadow.takes(id, model)?,
                 (WOOD, None) => self.half = Some((id, block)),
                 (WOOD, Some((near, block))) => {
                     self.wood.push((sort, Forms::two(near, id, block)));
@@ -770,11 +770,8 @@ impl Place {
                         continue;
                     };
                     // (Not all at once: each has its own place to go over.)
-                    let plain = if self.close < 1.0 {
-                        PLAIN.0 + (PLAIN.1 - PLAIN.0) * ease
-                    } else {
-                        FAR
-                    };
+                    let plain = if self.close < 1.0 { PLAIN } else { FAR };
+                    let plain = plain.0 + (plain.1 - plain.0) * ease;
                     if off > plain + 0.5 * (k % 7) as f32 {
                         grove.plainly(t.form, forms, here);
                     } else {

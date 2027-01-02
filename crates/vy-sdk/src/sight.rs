@@ -15,8 +15,6 @@ const FURTHER: f32 = 1.5;
 /// The longest shadow that is followed, in radii of what throws it: a sun
 /// on the horizon would never end.
 const LONGEST: f32 = 24.0;
-/// In how many pieces the way a box's shadow falls is tried.
-const PIECES: usize = 5;
 
 /// A box along the world's axes: its middle, and how far it reaches from there
 /// along each of them. What is flat or tall is far better held by one than by a
@@ -33,6 +31,8 @@ pub struct Sight {
     /// followed for each of a ball's radius.
     fall: V3,
     long: f32,
+    /// How much further inside each plane it comes for each of them.
+    falls: [f32; 5],
     /// How low the lowest lies that a shadow can fall on ([`Sight::above`]).
     lowest: f32,
     eye: V3,
@@ -69,15 +69,17 @@ impl Sight {
         let sun = scene.sun_dir;
         let low = sun[1].max(0.02);
         let fall = scale(sun, -1.0 / low);
+        let planes = [
+            side(right, size.0 - x),
+            side(scale(right, -1.0), x),
+            // The window's y goes down.
+            side(scale(up, -1.0), size.1 - y),
+            side(up, y),
+            (ahead, dot(ahead, eye) + scene.near),
+        ];
         Sight {
-            planes: [
-                side(right, size.0 - x),
-                side(scale(right, -1.0), x),
-                // The window's y goes down.
-                side(scale(up, -1.0), size.1 - y),
-                side(up, y),
-                (ahead, dot(ahead, eye) + scene.near),
-            ],
+            planes,
+            falls: planes.map(|(n, _)| dot(n, fall)),
             fall,
             long: (2.0 * FURTHER * length(fall)).min(LONGEST) / length(fall),
             lowest: f32::MIN,
@@ -162,25 +164,37 @@ impl Sight {
         let r = length(*half);
         let (low, high) = (mid[1] - half[1], mid[1] + half[1]);
         let down = (r * self.long).min((high - self.lowest).max(0.0));
-        // What of it is in the window after it has fallen `from` and before it
-        // has fallen `to`: what was lower than that is in the ground by then.
-        let fits = |from: f32, to: f32| {
-            let low = low.max(self.lowest + from).min(high);
-            let half = [half[0], 0.5 * (high - low), half[2]];
-            let at = [mid[0], 0.5 * (high + low), mid[2]];
-            let (a, b) = (
-                add(at, scale(self.fall, from)),
-                add(at, scale(self.fall, to)),
-            );
-            let planes = &mut self.planes.iter();
-            planes.all(|(n, d)| dot(*n, a).max(dot(*n, b)) - d > -reach(n, &half))
+        let Some((from, to)) = self.falls_in((mid, half), (0.0, down)) else {
+            return false;
         };
-        // All of its way at once says no to most, and a piece of it at a time
-        // to many of the rest: those whose shadow goes by beside the window.
-        let piece = down / PIECES as f32;
-        self.large(*mid, r)
-            && fits(0.0, down)
-            && (0..PIECES).any(|k| fits(piece * k as f32, piece * (k + 1) as f32))
+        // What of it was lower than it has fallen by then is in the ground: of
+        // the rest there may be none that is in the window.
+        let low = low.max(self.lowest + from).min(high);
+        let half = [half[0], 0.5 * (high - low), half[2]];
+        let mid = [mid[0], 0.5 * (high + low), mid[2]];
+        self.large(mid, r) && self.falls_in((&mid, &half), (from, to)).is_some()
+    }
+
+    /// Between how far and how far it has fallen a box that falls as its shadow
+    /// does is in the window, of the way `from` one `to` another.
+    fn falls_in(&self, (mid, half): (&V3, &V3), (from, to): (f32, f32)) -> Option<(f32, f32)> {
+        let (mut from, mut to) = (from, to);
+        for ((n, d), by) in self.planes.iter().zip(self.falls) {
+            // How far inside the plane some of it is at first, and how that
+            // changes with each unit it falls.
+            let inside = dot(*n, *mid) - d + reach(n, half);
+            if by > 0.0 {
+                from = from.max(-inside / by);
+            } else if by < 0.0 {
+                to = to.min(-inside / by);
+            } else if inside < 0.0 {
+                return None;
+            }
+            if from > to {
+                return None;
+            }
+        }
+        Some((from, to))
     }
 
     fn large(&self, at: V3, r: f32) -> bool {
