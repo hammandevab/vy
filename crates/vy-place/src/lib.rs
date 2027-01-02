@@ -15,6 +15,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
+use alloc::vec;
 use alloc::vec::Vec;
 
 mod built;
@@ -32,12 +33,17 @@ pub use vy_sdk::thrift;
 pub use whole::{Place, FILES};
 
 use vy_sdk::error::VyError;
-use vy_sdk::m3::{self, ModelId, RawModel};
+use vy_sdk::frame::Frame;
+use vy_sdk::m3::{self, Instance, Many, ModelId, RawModel};
 use vy_sdk::math::{cos, exp, sin, sqrt};
+use vy_sdk::prelude::ResourceId;
+use vy_sdk::sight;
 use vy_sdk::space::{add, cross, dot, scale, sub, unit, TAU, V3};
+use vy_sdk::thrift::{Thrift, INSTANCE, THING};
 
 /// The ball round a model: its middle, and how far from it any corner is.
 pub type Ball = (V3, f32);
+pub use vy_sdk::sight::Block;
 /// A model at the client, and the fuel its triangles cost each time it is
 /// drawn ([`thrift`]).
 pub type Form = (ModelId, f32);
@@ -132,7 +138,7 @@ pub struct Opening {
 impl Opening {
     /// Some more of the model `b`, as much as a frame has room for; the model
     /// and the ball round it when all of it is over.
-    pub fn goes_on(&mut self, b: &[u8]) -> Result<Option<(Form, Ball)>, VyError> {
+    pub fn goes_on(&mut self, b: &[u8]) -> Result<Option<(Form, Block)>, VyError> {
         const HEAD: usize = 48;
         const TIGHT: usize = 16;
         let (n, turns) = (word(b, 0) as usize, word(b, 4) as usize);
@@ -203,10 +209,15 @@ fn fuel(triangles: usize) -> f32 {
     thrift::TRIANGLE * triangles as f32
 }
 
-/// The ball round a box from `low`, so wide each way.
-fn boxed(low: V3, wide: V3) -> Ball {
+/// The box from `low`, so wide each way.
+fn boxed(low: V3, wide: V3) -> Block {
     let half = scale(wide, 0.5);
-    (add(low, half), sqrt(dot(half, half)))
+    (add(low, half), half)
+}
+
+/// The ball round a box.
+fn round((mid, half): Block) -> Ball {
+    (mid, sqrt(dot(half, half)))
 }
 
 /// In how many parts a tree's twigs go over from one form to the other.
@@ -268,19 +279,14 @@ impl<'a> Grown<'a> {
         })
     }
 
-    /// The ball round all of it, with room for its twigs.
-    pub fn ball(&self) -> Ball {
-        let (mid, r) = boxed(self.low, self.wide);
-        (mid, r + 0.7 * self.long)
-    }
-
     /// An empty model with room for so much of it.
-    pub fn room(&self, far: bool, parts: usize) -> RawModel {
+    pub fn room(&self, fine: Fine, parts: usize) -> RawModel {
         let twigs = self.twigs.len() / Self::TWIG;
-        let (rings, twigs, each) = if far {
-            (self.rings.len() / 16, self.few, 4)
-        } else {
-            (self.rings.len() / 8, twigs, 9)
+        let rings = self.rings.len() / 8;
+        let (rings, twigs, each) = match fine {
+            Fine::Near => (rings, twigs, 9),
+            Fine::Mid => (rings / 2, twigs, 4),
+            Fine::Far => (rings / 2, self.few, 4),
         };
         let twigs = twigs * parts.min(PARTS) / PARTS;
         RawModel::with_room(9 * rings + each * twigs, 16 * rings + 4 * twigs)
@@ -293,13 +299,14 @@ impl<'a> Grown<'a> {
 
     /// Its trunk and limbs: pipes that grow thinner, with the bark as large
     /// on all of them, and the trunk's foot spread into roots.
-    pub fn wood(&self, m: &mut RawModel, far: bool) {
-        self.pipes(m, far, 1.0);
+    pub fn wood(&self, m: &mut RawModel, fine: Fine) {
+        self.pipes(m, fine, 1.0);
     }
 
     /// The same, without what is not `least` times as thick as it has to be to
     /// be seen far off.
-    fn pipes(&self, m: &mut RawModel, far: bool, least: f32) {
+    fn pipes(&self, m: &mut RawModel, fine: Fine, least: f32) {
+        let far = fine == Fine::Far;
         let mut from = 0;
         for (which, limb) in self.limbs.chunks_exact(4).enumerate() {
             let n = usize::from(limb[0]);
@@ -310,17 +317,21 @@ impl<'a> Grown<'a> {
             if n < 2 || far && first < least * self.thin {
                 continue;
             }
-            let sides = if far {
-                (limb[1] / 2 + 1).max(3)
-            } else {
-                limb[1].max(3)
-            };
+            let sides = match fine {
+                Fine::Far => limb[1] / 2 + 1,
+                Fine::Mid if which > 0 => (2 * limb[1] + 2) / 3,
+                _ => limb[1],
+            }
+            .max(3);
             let every = if far && n > 5 { 2 } else { 1 };
             let kept = (0..n).filter(|k| k % every == 0 || k + 1 == n);
-            let line: Vec<(V3, f32)> = kept
+            let mut line: Vec<(V3, f32)> = kept
                 .filter_map(|k| rings.get(8 * k..8 * k + 8))
                 .map(|b| (self.at(b), r(b)))
                 .collect();
+            if fine == Fine::Mid {
+                line = straightened(&line, if sides == 3 { THIN } else { BENDS });
+            }
             let foot = if which == 0 { self.foot } else { 0.0 };
             self.pipe(m, &line, sides, foot, f32::from(limb[2]) / 200.0);
         }
@@ -386,8 +397,8 @@ impl<'a> Grown<'a> {
     }
 
     /// How many twigs it has near or far off, all of them or in one part.
-    pub fn count(&self, far: bool, part: Option<usize>) -> usize {
-        let all = if far {
+    pub fn count(&self, fine: Fine, part: Option<usize>) -> usize {
+        let all = if fine == Fine::Far {
             self.few
         } else {
             self.twigs.len() / Self::TWIG
@@ -396,20 +407,20 @@ impl<'a> Grown<'a> {
     }
 
     /// Its twigs with their leaves, all of them or one of its [`PARTS`].
-    pub fn leaves(&self, m: &mut RawModel, far: bool, part: Option<usize>) {
-        self.some(m, far, part, (0, usize::MAX));
+    pub fn leaves(&self, m: &mut RawModel, fine: Fine, part: Option<usize>) {
+        self.some(m, fine, part, (0, usize::MAX));
     }
 
     /// `most` of its twigs after the first `done`; how many there were.
     fn some(
         &self,
         m: &mut RawModel,
-        far: bool,
+        fine: Fine,
         part: Option<usize>,
         (done, most): (usize, usize),
     ) -> usize {
         let (from, step) = part.map_or((0, 1), |k| (k % PARTS, PARTS));
-        let many = self.count(far, part).saturating_sub(done).min(most);
+        let many = self.count(fine, part).saturating_sub(done).min(most);
         for b in self
             .twigs
             .chunks_exact(Self::TWIG)
@@ -417,7 +428,7 @@ impl<'a> Grown<'a> {
             .step_by(step)
             .take(many)
         {
-            self.twig(m, b, far, 1.0);
+            self.twig(m, b, fine, 1.0);
         }
         many
     }
@@ -427,15 +438,16 @@ impl<'a> Grown<'a> {
     /// it has far off, larger.
     pub fn simplest(&self) -> RawModel {
         let few = (self.few / 3).max(1);
-        let mut m = self.room(true, PARTS);
-        self.pipes(&mut m, true, 2.0);
+        let mut m = self.room(Fine::Far, PARTS);
+        self.pipes(&mut m, Fine::Far, 2.0);
         for b in self.twigs.chunks_exact(Self::TWIG).take(few) {
-            self.twig(&mut m, b, true, 1.55);
+            self.twig(&mut m, b, Fine::Far, 1.55);
         }
         m
     }
 
-    fn twig(&self, m: &mut RawModel, b: &[u8], far: bool, more: f32) {
+    fn twig(&self, m: &mut RawModel, b: &[u8], fine: Fine, more: f32) {
+        let far = fine == Fine::Far;
         let at = self.at(b);
         let (way, up) = (unfold(b[6], b[7]), unfold(b[8], b[9]));
         let ball = unfold(b[10], b[11]);
@@ -444,10 +456,12 @@ impl<'a> Grown<'a> {
         let size = self.long * f32::from(b[12]) / 255.0;
         let (long, wide) = (size * longer, 0.5 * size * wider * f32::from(b[13]) / 100.0);
         let hangs = long * f32::from(b[14]) / 100.0;
-        let fold = if far {
-            0.0
-        } else {
-            0.5 * size * f32::from(b[15]) / 100.0
+        let fold = 0.5 * size * f32::from(b[15]) / 100.0;
+        // One that is not folded lies in the middle of where it was.
+        let (fold, sinks) = match fine {
+            Fine::Near => (fold, 0.0),
+            Fine::Mid => (0.0, 0.5 * fold),
+            Fine::Far => (0.0, 0.0),
         };
         let side = unit(cross(way, up));
         let face = cross(side, way);
@@ -457,7 +471,11 @@ impl<'a> Grown<'a> {
             add(scale(ball, 0.75), scale(face, turned)),
             [0.0, 0.25, 0.0],
         );
-        let rows = if far || b[19] & 2 == 0 { 1 } else { 2 };
+        let rows = if fine != Fine::Near || b[19] & 2 == 0 {
+            1
+        } else {
+            2
+        };
         let columns: &[f32] = if fold > 0.0 {
             &[-1.0, 0.0, 1.0]
         } else {
@@ -473,7 +491,8 @@ impl<'a> Grown<'a> {
             c[1] -= hangs * u * u;
             let mut first = None;
             for (k, &x) in columns.iter().enumerate() {
-                let p = add(c, sub(scale(side, x * wide), scale(face, x.abs() * fold)));
+                let down = x.abs() * fold + sinks;
+                let p = add(c, sub(scale(side, x * wide), scale(face, down)));
                 let normal = lights[k];
                 let uv = [
                     0.5 + 0.5 * (0.004 + 0.496 * (x + 1.0)),
@@ -496,14 +515,60 @@ impl<'a> Grown<'a> {
     }
 }
 
-/// A tree's forms at the client: its wood near and far off, its twigs near and
-/// far off, and the twigs once more a part at a time, for between the two.
-#[derive(Clone, Debug, Default)]
+/// How finely a tree is drawn: as it is; with each of its twigs, but flat, and
+/// no bend in its limbs that is not seen some metres off; and with a few twigs
+/// that are larger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fine {
+    /// As it is.
+    Near,
+    /// See [`Fine`].
+    Mid,
+    /// See [`Fine`].
+    Far,
+}
+
+/// How far a limb may be from where it is, metres, when it is seen some metres
+/// off: one that is round, and one so thin that it has three sides.
+const BENDS: f32 = 0.03;
+const THIN: f32 = 0.08;
+
+/// The rings of a limb without those that it bends less than `most` at, or
+/// grows thinner at.
+fn straightened(line: &[(V3, f32)], most: f32) -> Vec<(V3, f32)> {
+    let mut kept: Vec<(V3, f32)> = line.first().copied().into_iter().collect();
+    let mut from = 0;
+    while from + 1 < line.len() {
+        let straight = |to: usize| {
+            let (a, b) = (line[from], line[to]);
+            let way = sub(b.0, a.0);
+            let long = dot(way, way).max(1.0e-9);
+            line[from + 1..to].iter().all(|(p, r)| {
+                let d = sub(*p, a.0);
+                let t = dot(d, way) / long;
+                let off = sub(d, scale(way, t));
+                let thick = a.1 + (b.1 - a.1) * t;
+                dot(off, off) < most * most && (thick - r).abs() < 0.25 * most
+            })
+        };
+        let mut to = from + 1;
+        while to + 1 < line.len() && straight(to + 1) {
+            to += 1;
+        }
+        kept.push(line[to]);
+        from = to;
+    }
+    kept
+}
+
+/// A tree's forms at the client: its wood at each [`Fine`], its twigs at the two
+/// plainer ones, and the twigs once more a part at a time, for near by and for
+/// between two of them.
+#[derive(Default)]
 pub struct Forms {
-    wood: [Option<Form>; 2],
-    leaves: [Option<Form>; 2],
-    parts: [Vec<Form>; 2],
-    ball: Ball,
+    models: [Option<Form>; MODELS],
+    /// How low and how high its corners go, when some are there.
+    fills: Option<(V3, V3)>,
     /// How many of its models are made, and the one that is being made, with
     /// how many of its twigs are in it.
     built: usize,
@@ -512,16 +577,29 @@ pub struct Forms {
     pub(crate) plain: Option<Form>,
 }
 
-/// How many models a tree is, and how many twigs are laid out in a frame.
-const MODELS: usize = 4 + 2 * PARTS;
+/// How many models a tree is: wood, all twigs, and then the parts, each with its
+/// three forms; and how many twigs are laid out in a frame.
+const MODELS: usize = PART + 3 * PARTS;
+const LEAVES: usize = 3;
+const PART: usize = 5;
 const TWIGS: usize = 1_300;
+/// From what share of the distance to where it begins to go over into its last
+/// form a tree is no longer as fine as it can be, and from what share it is all
+/// the middle one.
+const MIDDLE: (f32, f32) = (0.5, 0.8);
+
+/// How far the wind may take the top of one, metres.
+const SWAYS: f32 = 0.3;
 
 impl Forms {
     /// One that is a model near and another far off, and no tree.
-    pub fn two(near: Form, far: Form, ball: Ball) -> Self {
+    pub fn two(near: Form, far: Form, block: Block) -> Self {
+        let mut models = [None; MODELS];
+        (models[0], models[1], models[2]) = (Some(near), Some(near), Some(far));
+        let (mid, half) = block;
         Forms {
-            wood: [Some(near), Some(far)],
-            ball,
+            models,
+            fills: Some((sub(mid, half), add(mid, half))),
             built: MODELS,
             ..Self::default()
         }
@@ -530,40 +608,40 @@ impl Forms {
     /// Some more of them, as much as a frame has room for; true when all are
     /// there.
     pub fn grows(&mut self, tree: &Grown) -> Result<bool, VyError> {
-        self.ball = tree.ball();
+        const FINE: [Fine; 3] = [Fine::Near, Fine::Mid, Fine::Far];
         let mut left = TWIGS;
         while self.built < MODELS {
             let k = self.built;
-            let far = k % 2 == 1;
-            let part = k.checked_sub(4).map(|k| k / 2);
-            let room = [0, PARTS, 1][(k / 2).min(2)];
+            let (fine, part, room) = match k {
+                0..LEAVES => (FINE[k], None, 0),
+                LEAVES..PART => (FINE[k - LEAVES + 1], None, PARTS),
+                _ => (FINE[(k - PART) % 3], Some((k - PART) / 3), 1),
+            };
             let (mut m, mut done) = match self.making.take() {
                 Some(making) => making,
                 None if left < TWIGS / 4 => return Ok(false),
-                None => (tree.room(far, room), 0),
+                None => (tree.room(fine, room), 0),
             };
-            if k < 2 {
-                tree.wood(&mut m, far);
+            if k < LEAVES {
+                tree.wood(&mut m, fine);
                 left = left.saturating_sub(TWIGS / 4 + m.vertices() / 8);
             } else {
-                let took = tree.some(&mut m, far, part, (done, left));
+                let took = tree.some(&mut m, fine, part, (done, left));
                 done += took;
                 left -= took;
-                if done < tree.count(far, part) {
+                if done < tree.count(fine, part) {
                     self.making = Some((m, done));
                     return Ok(false);
                 }
             }
             // A bush has no limb that is seen far off.
-            let id = if m.triangles() > 0 {
-                Some((m3::upload(&m.to_bytes())?, fuel(m.triangles())))
-            } else {
-                None
-            };
-            match k {
-                0 | 1 => self.wood[k] = id,
-                2 | 3 => self.leaves[k - 2] = id,
-                _ => self.parts[k % 2].extend(id),
+            if m.triangles() > 0 {
+                let bytes = m.to_bytes();
+                self.models[k] = Some((m3::upload(&bytes)?, fuel(m.triangles())));
+                // (Its parts are in the same place as all of them.)
+                if k < PART {
+                    self.holds(&bytes);
+                }
             }
             self.built += 1;
         }
@@ -573,7 +651,9 @@ impl Forms {
     /// Makes it as one model as well, for where many stand close.
     pub(crate) fn simplifies(&mut self, tree: &Grown) -> Result<(), VyError> {
         let m = tree.simplest();
-        self.plain = Some((m3::upload(&m.to_bytes())?, fuel(m.triangles())));
+        let bytes = m.to_bytes();
+        self.plain = Some((m3::upload(&bytes)?, fuel(m.triangles())));
+        self.holds(&bytes);
         Ok(())
     }
 
@@ -582,32 +662,116 @@ impl Forms {
         self.built == MODELS
     }
 
-    /// The ball round it, for [`vy_sdk::sight::moved`].
-    pub fn ball(&self) -> Ball {
-        self.ball
+    /// Its box holds the corners of this model too.
+    fn holds(&mut self, model: &[u8]) {
+        let (mid, half) = sight::block(model);
+        let (mut low, mut high) = (sub(mid, half), add(mid, half));
+        if let Some((a, b)) = self.fills {
+            for k in 0..3 {
+                (low[k], high[k]) = (low[k].min(a[k]), high[k].max(b[k]));
+            }
+        }
+        self.fills = Some((low, high));
     }
 
-    /// What to draw of it `off` metres away, when it has its first form as far
-    /// as `from` and its other from `to` on. Between the two each part of its
-    /// twigs goes over at a distance of its own.
-    pub fn each(
+    /// The box round all of its forms, for [`vy_sdk::sight::moved_block`], with
+    /// room for the wind to take it a little to the side.
+    pub fn block(&self) -> Block {
+        let (low, high) = self.fills.unwrap_or_default();
+        let (mid, half) = boxed(low, sub(high, low));
+        (mid, add(half, [SWAYS; 3]))
+    }
+
+    /// Which of its models to draw `off` metres away, when it begins to go over
+    /// into its last form at `from` and has gone over at `to`. Between two forms
+    /// each part of its twigs goes over at a distance of its own.
+    pub fn each(&self, off: f32, over: (f32, f32), draw: &mut dyn FnMut(usize, Form)) {
+        seen_from(off, over, &mut |k| {
+            if let Some(form) = self.models[k] {
+                draw(k, form);
+            }
+        });
+    }
+}
+
+/// The trees that are seen, gathered by model: one call for all that have the
+/// same costs far less than one each.
+pub struct Grove {
+    /// For each sort of tree each of its models, and last the plain one.
+    beds: Vec<Vec<Instance>>,
+}
+
+impl Grove {
+    const EACH: usize = MODELS + 1;
+
+    /// One with room for so many sorts of tree, and none there yet.
+    pub fn new(sorts: usize) -> Self {
+        Grove {
+            beds: vec![Vec::new(); Self::EACH * sorts],
+        }
+    }
+
+    /// One of sort `k` stands `off` metres away: see [`Forms::each`].
+    pub fn stands(&mut self, k: usize, forms: &Forms, off: f32, over: (f32, f32), one: Instance) {
+        if let Some(beds) = self.beds.get_mut(Self::EACH * k..Self::EACH * (k + 1)) {
+            forms.each(off, over, &mut |k, _| beds[k].push(one));
+        }
+    }
+
+    /// One of sort `k` stands so far off that it is one plain model.
+    pub(crate) fn plainly(&mut self, k: usize, one: Instance) {
+        if let Some(bed) = self.beds.get_mut(Self::EACH * k + MODELS) {
+            bed.push(one);
+        }
+    }
+
+    /// Draws them all. `sort` says the forms of one and its picture, and what
+    /// it costs is spent of `thrift`.
+    pub fn draws<'a>(
         &self,
-        off: f32,
-        (from, to): (f32, f32),
-        draw: &mut dyn FnMut(Form) -> Result<(), VyError>,
+        f: &mut Frame,
+        thrift: &mut Thrift,
+        sort: impl Fn(usize) -> Option<(&'a Forms, ResourceId)>,
     ) -> Result<(), VyError> {
-        let over = ((off - from) / (to - from).max(1.0e-3)).clamp(0.0, 1.0);
-        if let Some(id) = self.wood[usize::from(over > 0.5)] {
-            draw(id)?;
-        }
-        if over <= 0.0 || over >= 1.0 {
-            return self.leaves[usize::from(over > 0.5)].map_or(Ok(()), draw);
-        }
-        for (k, (near, far)) in self.parts[0].iter().zip(&self.parts[1]).enumerate() {
-            let goes = (k as f32 + 0.5) / PARTS as f32;
-            draw(if over > goes { *far } else { *near })?;
+        for (k, instances) in self.beds.iter().enumerate().filter(|b| !b.1.is_empty()) {
+            let Some((forms, image)) = sort(k / Self::EACH) else {
+                continue;
+            };
+            let form = forms.models.get(k % Self::EACH).unwrap_or(&forms.plain);
+            let Some((id, fuel)) = *form else { continue };
+            thrift.spends(THING + (fuel + INSTANCE) * instances.len() as f32);
+            f.many(
+                id,
+                &Many {
+                    image: Some(image),
+                    gloss: 0.12,
+                    unlit: false,
+                    casts: true,
+                    receives: true,
+                    lined: false,
+                    instances,
+                },
+            )?;
         }
         Ok(())
+    }
+}
+
+/// The models of [`Forms`] that are a whole tree `off` metres away.
+fn seen_from(off: f32, (from, to): (f32, f32), one: &mut dyn FnMut(usize)) {
+    let over = |from: f32, to: f32| ((off - from) / (to - from).max(1.0e-3)).clamp(0.0, 1.0);
+    let plainer = [over(MIDDLE.0 * from, MIDDLE.1 * from), over(from, to)];
+    // How plain what goes over so far on the way is: 0 to 2.
+    let form = |goes: f32| plainer.iter().filter(|v| **v > goes).count();
+    one(form(0.5));
+    if plainer[1] >= 1.0 {
+        one(LEAVES + 1);
+    } else if plainer[0] >= 1.0 && plainer[1] <= 0.0 {
+        one(LEAVES);
+    } else {
+        for k in 0..PARTS {
+            one(PART + 3 * k + form((k as f32 + 0.5) / PARTS as f32));
+        }
     }
 }
 
@@ -647,11 +811,14 @@ mod tests {
     fn a_tree_has_all_of_itself_near_and_some_of_it_far_off() {
         let b = tree();
         let tree = Grown::read(&b).expect("a tree");
-        let mut near = tree.room(false, PARTS);
-        tree.leaves(&mut near, false, None);
+        let mut near = tree.room(Fine::Near, PARTS);
+        tree.leaves(&mut near, Fine::Near, None);
         assert_eq!((near.vertices(), near.triangles()), (12 * 6, 12 * 4));
-        let mut far = tree.room(true, PARTS);
-        tree.leaves(&mut far, true, None);
+        let mut mid = tree.room(Fine::Mid, PARTS);
+        tree.leaves(&mut mid, Fine::Mid, None);
+        assert_eq!((mid.vertices(), mid.triangles()), (12 * 4, 12 * 2));
+        let mut far = tree.room(Fine::Far, PARTS);
+        tree.leaves(&mut far, Fine::Far, None);
         assert_eq!((far.vertices(), far.triangles()), (6 * 4, 6 * 2));
         // And as one model, a trunk with a third of those.
         let one = tree.simplest();
@@ -659,15 +826,58 @@ mod tests {
         // The parts are all of it, once each.
         let parts: usize = (0..PARTS)
             .map(|k| {
-                let mut m = tree.room(false, 1);
-                tree.leaves(&mut m, false, Some(k));
+                let mut m = tree.room(Fine::Near, 1);
+                tree.leaves(&mut m, Fine::Near, Some(k));
                 m.vertices()
             })
             .sum();
         assert_eq!(parts, near.vertices());
-        let mut wood = tree.room(false, 0);
-        tree.wood(&mut wood, false);
+        let mut wood = tree.room(Fine::Near, 0);
+        tree.wood(&mut wood, Fine::Near);
         assert_eq!((wood.vertices(), wood.triangles()), (3 * 9, 2 * 16));
+        // Its trunk is straight and thins evenly: one ring less.
+        let mut wood = tree.room(Fine::Mid, 0);
+        tree.wood(&mut wood, Fine::Mid);
+        assert_eq!((wood.vertices(), wood.triangles()), (2 * 9, 16));
+    }
+
+    /// A limb keeps its ends and each of its bends, and nothing else.
+    #[test]
+    fn a_limb_is_straightened_where_it_is_straight() {
+        let ring = |x: f32, y: f32, r: f32| ([x, y, 0.0], r);
+        let line: Vec<(V3, f32)> = (0..9)
+            .map(|k| ring(0.3 * (k as f32 - 4.0).max(0.0), 0.5 * k as f32, 0.1))
+            .collect();
+        let kept = straightened(&line, 0.03);
+        assert_eq!(kept, [line[0], line[4], line[8]]);
+        // One that swells in the middle keeps that.
+        let thick = [ring(0.0, 0.0, 0.1), ring(0.0, 1.0, 0.2), ring(0.0, 2.0, 0.1)];
+        assert_eq!(straightened(&thick, 0.03).len(), 3);
+        assert_eq!(straightened(&line[..1], 0.03).len(), 1);
+        assert!(straightened(&[], 0.03).is_empty());
+    }
+
+    /// However far off it is, each twig is drawn once, in one form, and it never
+    /// grows finer again further off.
+    #[test]
+    fn a_tree_goes_over_a_part_at_a_time() {
+        let mut before = [0; 1 + PARTS];
+        for step in 0..300 {
+            let mut now = [usize::MAX; 1 + PARTS];
+            let mut puts = |k: usize, form: usize| {
+                assert_eq!(now[k], usize::MAX, "twice at {step}");
+                now[k] = form;
+            };
+            seen_from(0.1 * step as f32, (14.0, 23.0), &mut |k| match k {
+                0..LEAVES => puts(0, k),
+                LEAVES..PART => (0..PARTS).for_each(|i| puts(1 + i, k - LEAVES + 1)),
+                _ => puts(1 + (k - PART) / 3, (k - PART) % 3),
+            });
+            let goes: usize = now.iter().zip(before).map(|(a, b)| a - b).sum();
+            assert!(goes <= 2, "{now:?} after {before:?}");
+            before = now;
+        }
+        assert_eq!(before, [2; 1 + PARTS]);
     }
 
     #[test]

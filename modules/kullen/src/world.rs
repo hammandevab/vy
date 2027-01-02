@@ -15,7 +15,7 @@ use vy_sdk::prelude::*;
 use vy_sdk::res;
 use vy_sdk::shapes::{cuboid, grid, lathe, ring};
 use vy_sdk::sight::{self, Sight};
-use vy_sdk::space::{chance, place, place_sized, stretch, M34, TAU, V3};
+use vy_sdk::space::{chance, length, place, place_sized, stretch, M34, TAU, V3};
 use vy_sdk::store::Store;
 
 use crate::{
@@ -24,7 +24,7 @@ use crate::{
 };
 use vy_place::sky::{Light, Sky};
 use vy_place::thrift::{self, Thrift, INSTANCE, THING};
-use vy_place::{Ball, Bed, Form, Forms, Grown, Meadow, Opening, Pack};
+use vy_place::{Ball, Bed, Block, Form, Forms, Grove, Grown, Meadow, Opening, Pack};
 
 /// The sea in rings from the shore out: how far out each goes, metres, and
 /// the water's colour there.
@@ -156,7 +156,7 @@ pub(crate) struct World {
     opened: usize,
     opening: Opening,
     /// The ground, a square of a coat at a time, and the ball round each.
-    ground: Vec<(usize, Form, Ball)>,
+    ground: Vec<(usize, Form, Block)>,
     sky: Sky,
     /// The water in its rings ([`SEA`]).
     sea: Vec<ModelId>,
@@ -165,7 +165,7 @@ pub(crate) struct World {
     forms: Vec<Shape>,
     things: Vec<Thing>,
     /// Stones that only are seen: small ones, and those in the steep places.
-    rocks: Vec<(usize, M34, V3, Ball)>,
+    rocks: Vec<(usize, M34, V3, (Ball, Block))>,
     /// Brushwood, and trunks and stumps that lie: as `rocks`, of the wood.
     wild: Vec<(usize, M34, V3)>,
     /// What grows, what all that is green may cost, and what the ground did.
@@ -176,9 +176,9 @@ pub(crate) struct World {
     /// two models.
     wood: Vec<Forms>,
     trees: usize,
-    half: Option<(Form, Ball)>,
+    half: Option<(Form, Block)>,
     /// The stones' forms, each whole, plain and plainest.
-    stones: Vec<(Form, Ball)>,
+    stones: Vec<(Form, Block)>,
     /// On the ground: a fan as wide as a guard's blow, its edge, and a ring.
     marks: [Option<ModelId>; 3],
     built: u32,
@@ -423,18 +423,18 @@ impl World {
                 }
                 return Ok(false);
             }
-            let Some((id, ball)) = self.opening.goes_on(model)? else {
+            let Some((id, block)) = self.opening.goes_on(model)? else {
                 return Ok(false);
             };
             match (self.opened, self.half.take()) {
-                (0, _) => self.ground.push((sort, id, ball)),
+                (0, _) => self.ground.push((sort, id, block)),
                 (1, _) => self.meadow.takes(id),
-                (2, None) => self.half = Some((id, ball)),
-                (2, Some((near, ball))) => {
-                    self.wood.push(Forms::two(near, id, ball));
+                (2, None) => self.half = Some((id, block)),
+                (2, Some((near, block))) => {
+                    self.wood.push(Forms::two(near, id, block));
                     self.trees += 1;
                 }
-                _ => self.stones.push((id, ball)),
+                _ => self.stones.push((id, block)),
             }
             spent += model.len();
             *done += 1;
@@ -646,10 +646,10 @@ impl World {
         vy_sdk::span!("ground");
         self.sky.meshes(f, &HEAVEN)?;
         let mut laid = 0.0;
-        for (coat, (id, fuel), (mid, r)) in &self.ground {
+        for (coat, (id, fuel), block) in &self.ground {
             let (image, tint, gloss) = COATS[*coat % COATS.len()];
-            let shade = BODIES.contains(coat) && sight.sees_shadow(*mid, *r);
-            if !(shade || sight.sees(*mid, *r)) {
+            let shade = BODIES.contains(coat) && sight.sees_block_shadow(block);
+            if !(shade || sight.sees_block(block)) {
                 continue;
             }
             let mut mesh = Mesh::new(place([0.0; 3], 0.0));
@@ -821,6 +821,7 @@ impl World {
         self.thrift.set(left);
         let sooner = SOONER * left.ease();
         let mut beds: [Vec<Instance>; 3 * ROCKS.len()] = Default::default();
+        let mut grove = Grove::new(self.wood.len());
         // Which plain form it is, counted as `veils` does.
         let mut forms = 0;
         for t in &self.things {
@@ -840,7 +841,7 @@ impl World {
                     }
                     Drawn::Tree(k, at, tint) => {
                         let off = long(d) + sooner;
-                        self.stems(f, sight, (*k, at, *tint), off, &mut left)?;
+                        self.stems(&mut grove, sight, (*k, at, *tint), off);
                     }
                 }
             }
@@ -849,9 +850,12 @@ impl World {
         for (k, at, tint) in &self.wild {
             let d = long([at[3] - eye[0], at[11] - eye[2]]);
             if d < 45.0 {
-                self.stems(f, sight, (*k, at, *tint), d + sooner, &mut left)?;
+                self.stems(&mut grove, sight, (*k, at, *tint), d + sooner);
             }
         }
+        grove.draws(f, &mut left, |k| {
+            Some((self.wood.get(k)?, WOODS[k / 2 % WOODS.len()]))
+        })?;
         for (k, at, tint, ball) in &self.rocks {
             self.lays(&mut beds, sight, eye, (*k, at, *tint, *ball));
         }
@@ -889,38 +893,26 @@ impl World {
     /// A tree, or what else is of wood, as it is `off` metres away.
     fn stems(
         &self,
-        f: &mut Frame,
+        grove: &mut Grove,
         sight: &Sight,
         (k, at, tint): (usize, &M34, V3),
         off: f32,
-        thrift: &mut Thrift,
-    ) -> Result<(), VyError> {
+    ) {
         let Some(forms) = self.wood.get(k) else {
-            return Ok(());
+            return;
         };
-        let (mid, r) = sight::moved(at, forms.ball());
-        if !(sight.sees(mid, r) || sight.sees_shadow(mid, r)) {
-            return Ok(());
+        let block = sight::moved_block(at, forms.block());
+        if sight.sees_block(&block) || sight.sees_block_shadow(&block) {
+            let one = Instance { matrix: *at, tint };
+            grove.stands(k, forms, off, COARSE, one);
         }
-        let many = Many {
-            image: Some(WOODS[k / 2 % WOODS.len()]),
-            gloss: 0.12,
-            unlit: false,
-            casts: true,
-            receives: true,
-            lined: false,
-            instances: &[Instance { matrix: *at, tint }],
-        };
-        forms.each(off, COARSE, &mut |(id, fuel)| {
-            thrift.spends(THING + INSTANCE + fuel);
-            f.many(id, &many)
-        })
     }
 
-    /// The ball round a stone of this form where `at` puts it.
-    fn round(&self, form: usize, at: &M34) -> Ball {
-        let ball = self.stones.get(3 * form).map_or(([0.0; 3], 0.0), |s| s.1);
-        sight::moved(at, ball)
+    /// The ball and the box round a stone of this form where `at` puts it.
+    fn round(&self, form: usize, at: &M34) -> (Ball, Block) {
+        let (mid, half) = self.stones.get(3 * form).map_or(Block::default(), |s| s.1);
+        let ball = sight::moved(at, (mid, length(half)));
+        (ball, sight::moved_block(at, (mid, half)))
     }
 
     /// A stone among those of its form, whole or plain, if it or its shadow is
@@ -930,7 +922,7 @@ impl World {
         beds: &mut [Vec<Instance>],
         sight: &Sight,
         eye: V3,
-        (form, at, tint, (mid, r)): (usize, &M34, V3, Ball),
+        (form, at, tint, ((mid, r), block)): (usize, &M34, V3, (Ball, Block)),
     ) {
         let d = [mid[0] - eye[0], mid[1] - eye[1], mid[2] - eye[2]];
         let far = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
@@ -939,7 +931,7 @@ impl World {
         if size * size < SPECK * SPECK * far {
             return;
         }
-        if !(sight.sees(mid, r) || r > SHADES && sight.sees_shadow(mid, r)) {
+        if !(sight.sees_block(&block) || r > SHADES && sight.sees_block_shadow(&block)) {
             return;
         }
         let wide = size / sqrt(far).max(0.1);

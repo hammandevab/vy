@@ -4,7 +4,7 @@
 use alloc::vec::Vec;
 
 use crate::m3::Scene;
-use crate::sight::{ball, moved, Sight};
+use crate::sight::{ball, moved, moved_block, Sight};
 use crate::space::{add, apply, chance, length, look, place_sized, scale, sub, unit, PI, V3};
 
 const SIZE: (f32, f32) = (1280.0, 800.0);
@@ -76,6 +76,54 @@ fn what_is_left_out_is_not_seen() {
         unseen += u32::from(!any);
     }
     assert!(10 * out > 9 * unseen, "{out} left out of {unseen}");
+}
+
+/// The same of boxes that are flat or tall, and turned: none is left out that
+/// has a point in the window or in the water, nor one whose shadow falls there on
+/// the lowest of the ground; and far more are than of the balls round them.
+#[test]
+fn a_box_that_is_left_out_is_not_seen() {
+    let (mut boxes, mut balls, mut shades) = (0, 0, 0);
+    for i in 0..1000 {
+        // An eye over a floor, and a wall or a slab somewhere on it.
+        let (water, lowest) = (0.0, 0.0);
+        let flat = |k: u32, high: f32| {
+            let [x, _, z] = thrown(i, k, 40.0);
+            [x, 0.3 + high * chance(i, k, 79), z]
+        };
+        let eye = flat(1, 6.0);
+        let way = thrown(i, 2, 1.0);
+        let s = scene(eye, add(eye, unit([way[0], 0.3 * way[1], way[2]])));
+        let sight = Sight::new(&s, SIZE).mirrored(water).above(lowest);
+        let half = [6.0 * chance(i, 9, 78), 4.0 * chance(i, 10, 78), 0.3];
+        let at = flat(4, 3.0);
+        let m = place_sized(at, 6.0 * chance(i, 11, 78), 1.0);
+        let block = moved_block(&m, ([0.0, 1.0, 0.0], half));
+        let points: Vec<V3> = (0..200)
+            .map(|k| thrown(i, 20 + k, 1.0))
+            .map(|p| [p[0] * half[0], 1.0 + p[1] * half[1], p[2] * half[2]])
+            .map(|p| apply(&m, p))
+            .collect();
+        for p in &points {
+            assert!((0..3).all(|k| (p[k] - block.0[k]).abs() <= block.1[k] + 1e-3));
+        }
+        let sunk = |p: &V3| p[1] < water;
+        let in_water = |p: &V3| !sunk(p) && shows(&s, [p[0], 2.0 * water - p[1], p[2]]);
+        let any = points.iter().any(|p| shows(&s, *p) || in_water(p));
+        assert!(sight.sees_block(&block) || !any, "box {i}");
+        let down = |p: &V3| sub(*p, scale(s.sun_dir, (p[1] - lowest) / s.sun_dir[1]));
+        let shade = points.iter().any(|p| !sunk(p) && shows(&s, down(p)));
+        let r = length(half);
+        // (One that stands so high throws a longer shadow than is followed.)
+        let followed = points.iter().all(|p| p[1] - lowest < 2.0 * r);
+        if followed {
+            assert!(sight.sees_block_shadow(&block) || !shade, "its shadow {i}");
+        }
+        boxes += u32::from(!sight.sees_block(&block));
+        balls += u32::from(!sight.sees(block.0, r));
+        shades += u32::from(followed && !sight.sees_block_shadow(&block));
+    }
+    assert!(boxes > balls && shades > 500, "{boxes} {balls} {shades}");
 }
 
 /// What is right behind the eye is not seen, but the shadow it throws ahead

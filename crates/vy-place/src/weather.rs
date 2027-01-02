@@ -37,10 +37,14 @@ const ROOM: V3 = [22.0, 11.0, 22.0];
 /// second.
 const LIVES: f32 = 9.0;
 const PACE: f32 = 5.0;
+/// As large as a puff ever is.
+const PUFF: f32 = 3.4;
 /// How far off a glint is seen, metres, and how wide the squares are that may
 /// have one.
 const NEAR: f32 = 7.0;
 const SQUARE: f32 = 0.42;
+/// How many squares are looked at, or left out, at a time each way.
+const BAND: i32 = 5;
 /// How far over a house's ceiling its roof is said to be (`vader` in
 /// `smide/sno.py`).
 const ROOF: f32 = 0.5;
@@ -49,11 +53,46 @@ const ROOF: f32 = 0.5;
 const LIT: f32 = 1.2;
 const FAR_LAMP: f32 = 5.0;
 
+/// What never changes of a flake: where in the box it is at the beginning, how
+/// fast it falls, how far and how fast it swings, which side of the swing it is
+/// on, how large it is and how it turns.
+struct Flake {
+    at: V3,
+    falls: f32,
+    swing: f32,
+    pace: f32,
+    from: f32,
+    size: f32,
+    turn: f32,
+    turns: f32,
+}
+
+/// The most a flake swings each way.
+const SWING: f32 = 0.34;
+
+impl Flake {
+    fn nth(k: u32) -> Self {
+        let c = |i: u32| chance(8 * k + i);
+        let heavy = c(3);
+        Flake {
+            at: core::array::from_fn(|i| c(i as u32) * ROOM[i]),
+            falls: -(0.75 + 0.5 * heavy),
+            swing: 0.16 + 0.18 * c(4),
+            pace: 0.6 + 0.9 * c(5),
+            from: 6.3 * c(6),
+            size: 0.030 + 0.042 * heavy * heavy,
+            turn: c(7),
+            turns: c(6) - 0.5,
+        }
+    }
+}
+
 /// What a place has in the air, out of `plats.bin`.
 #[derive(Default)]
 pub(super) struct Weather {
     /// How hard it snows, 0 to 1, and how much the snow on the ground glitters.
     falls: f32,
+    flakes: Vec<Flake>,
     glitters: f32,
     /// Boxes with a roof over them, `x0, z0, x1, z1, y`: no snow falls there.
     roofs: Vec<[f32; 5]>,
@@ -80,8 +119,10 @@ impl Weather {
             n(3).clamp(0.0, 64.0) as usize,
         );
         let from = 4 + 5 * roofs;
+        let falls = n(0).clamp(0.0, 1.0);
         Weather {
-            falls: n(0).clamp(0.0, 1.0),
+            falls,
+            flakes: (0..(falls * MOST as f32) as u32).map(Flake::nth).collect(),
             glitters: n(1).clamp(0.0, 1.0),
             roofs: (0..roofs)
                 .map(|k| core::array::from_fn(|i| n(4 + 5 * k + i)))
@@ -183,26 +224,32 @@ impl Weather {
         lamps: &[&Lamp],
     ) {
         let eye = sight.eye();
-        for k in 0..(self.falls * MOST as f32) as u32 {
-            let c = |i: u32| chance(8 * k + i);
-            let heavy = c(3);
-            let way = [0.9 * wind, -(0.75 + 0.5 * heavy), 0.5 * wind];
-            let swing = 0.16 + 0.18 * c(4);
-            let turn = (0.6 + 0.9 * c(5)) * now + 6.3 * c(6);
-            let at: V3 = core::array::from_fn(|i| {
-                let side = if i == 1 {
-                    0.0
-                } else {
-                    swing * sin(turn + 1.6 * i as f32)
-                };
-                let p = c(i as u32) * ROOM[i] + way[i] * now + side;
-                let from = eye[i] - 0.5 * ROOM[i];
-                let p = (p - from) / ROOM[i];
-                from + (p - floor(p)) * ROOM[i]
-            });
-            let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
+        let from: V3 = core::array::from_fn(|i| eye[i] - 0.5 * ROOM[i]);
+        let blown = [0.9 * wind * now, 0.5 * wind * now];
+        // Where one is that is blown so far, seen from the eye.
+        let lies = |i: usize, p: f32| {
+            let p = (p - from[i]) / ROOM[i];
+            (p - floor(p) - 0.5) * ROOM[i]
+        };
+        for (k, flake) in self.flakes.iter().enumerate() {
+            let [x, y, z] = flake.at;
+            let (x, z) = (x + blown[0], z + blown[1]);
+            let mut d = [lies(0, x), lies(1, y + flake.falls * now), lies(2, z)];
+            // Most are not in the window, however they swing: unless one swings
+            // out through a wall of the box, and in through the other.
+            let inside = |i: usize| d[i].abs() < 0.5 * ROOM[i] - SWING;
+            if inside(0) && inside(2) && !sight.holds(d, 0.1 + 1.5 * SWING) {
+                continue;
+            }
+            let turn = flake.pace * now + flake.from;
+            d[0] = lies(0, x + flake.swing * sin(turn));
+            d[2] = lies(2, z + flake.swing * sin(turn + 3.2));
             let off = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-            if off < 0.7 || !sight.sees(at, 0.1) || self.covered(at) {
+            if off < 0.7 || !sight.holds(d, 0.1) {
+                continue;
+            }
+            let at = core::array::from_fn(|i| eye[i] + d[i]);
+            if self.covered(at) {
                 continue;
             }
             // It comes and goes at the box's walls, and not all at once.
@@ -221,10 +268,10 @@ impl Weather {
             let [r, g, b] = lit.map(|v| (255.0 * sqrt((v / LIT).min(1.0))) as u8);
             all.push(Spark {
                 at,
-                size: 0.030 + 0.042 * heavy * heavy,
+                size: flake.size,
                 rgba: [r, g, b, (225.0 * seen) as u8],
                 cell: FLAKES + (k % 4) as u8,
-                turn: ((c(7) + 0.05 * now * (c(6) - 0.5)) * 65_536.0) as i64 as u16,
+                turn: ((flake.turn + 0.05 * now * flake.turns) * 65_536.0) as i64 as u16,
             });
         }
     }
@@ -232,6 +279,15 @@ impl Weather {
     /// The smoke of one chimney: puffs that rise, slow down, grow and thin, and
     /// go with the wind the more the higher they are.
     fn smokes(&self, all: &mut Vec<Spark>, sight: &Sight, who: u32, from: V3, now: f32, wind: f32) {
+        // Most chimneys are behind him: all that one sends up is in a ball.
+        let drift = (0.35 + 2.4 * wind) * 2.05;
+        let half = [0.44 * drift, 3.0, 0.24 * drift];
+        let mid = core::array::from_fn(|k| from[k] + half[k]);
+        let r = sqrt(half.iter().map(|v| (v + 0.7) * (v + 0.7)).sum::<f32>()) + PUFF;
+        if !sight.sees(mid, r) {
+            return;
+        }
+        let eye = sight.eye();
         let first = floor(now * PACE) as i64;
         for n in 0..(LIVES * PACE) as i64 {
             let born = first - n;
@@ -247,7 +303,7 @@ impl Weather {
                 from[2] + 0.48 * drift - 0.88 * curl + 0.35 * t * (c(2) - 0.5),
             ];
             let size = 0.46 + 2.7 * t * (1.2 - 0.3 * t) * (0.8 + 0.4 * c(3));
-            if !sight.sees(at, size) {
+            if !sight.holds([0, 1, 2].map(|k| at[k] - eye[k]), size) {
                 continue;
             }
             // Born and gone little by little, and warm where it leaves the fire.
@@ -270,38 +326,62 @@ impl Weather {
         let eye = sight.eye();
         let reach = (NEAR / SQUARE) as i32;
         let (i0, j0) = ((eye[0] / SQUARE) as i32, (eye[2] / SQUARE) as i32);
-        for i in -reach..=reach {
-            for j in -reach..=reach {
-                let n =
-                    ((i0 + i) as u32).wrapping_mul(7_919) ^ ((j0 + j) as u32).wrapping_mul(104_729);
-                let (u, v) = (chance(n), chance(n ^ 0x5555_5555));
-                let p = [(i0 + i) as f32 + u, (j0 + j) as f32 + v].map(|v| v * SQUARE);
-                let (x, z) = (p[0] - eye[0], p[1] - eye[2]);
-                let off = sqrt(x * x + z * z);
-                if !(1.2..NEAR).contains(&off) {
-                    continue;
+        // Five by five at a time: most of them are not in the window.
+        let bands = || (-reach..=reach).step_by(BAND as usize);
+        for (i, j) in bands().flat_map(|i| bands().map(move |j| (i, j))) {
+            let mid = [i0 + i, j0 + j].map(|v| (v as f32 + 0.5 * BAND as f32) * SQUARE);
+            let (x, z) = (mid[0] - eye[0], mid[1] - eye[2]);
+            if x * x + z * z > (NEAR + 1.5) * (NEAR + 1.5)
+                || !sight.holds([x, height(mid) - eye[1], z], 2.4)
+            {
+                continue;
+            }
+            for i in i..=(i + BAND - 1).min(reach) {
+                for j in j..=(j + BAND - 1).min(reach) {
+                    self.glint(all, sight, [i0 + i, j0 + j], height);
                 }
-                // It turns with where it is seen from: a few degrees each.
-                let way = 23.0 * (x * (0.6 + u) + z * (0.6 + v)) / off + 9.0 * eye[1] + 40.0 * u;
-                let lit = sin(way) * sin(0.73 * way + 5.0 * v);
-                let much = (lit - 1.0 + 0.10 * self.glitters) * 14.0;
-                if much <= 0.0 {
-                    continue;
-                }
-                let at = [p[0], height(p) + 0.006, p[1]];
-                if !sight.sees(at, 0.05) || self.covered(at) {
-                    continue;
-                }
-                let fades = ((NEAR - off) * 0.6).min(1.0);
-                all.push(Spark {
-                    at,
-                    size: 0.012 + 0.0045 * off,
-                    rgba: [255, 255, 255, (255.0 * much.min(1.0) * fades) as u8],
-                    cell: GLINTS + (n % 4) as u8,
-                    turn: 0,
-                });
             }
         }
+    }
+
+    /// The crystal that lies in one of the squares, if it is lit as it is seen
+    /// from here.
+    #[inline(always)]
+    fn glint(
+        &self,
+        all: &mut Vec<Spark>,
+        sight: &Sight,
+        [i, j]: [i32; 2],
+        height: &dyn Fn([f32; 2]) -> f32,
+    ) {
+        let eye = sight.eye();
+        let n = (i as u32).wrapping_mul(7_919) ^ (j as u32).wrapping_mul(104_729);
+        let (u, v) = (chance(n), chance(n ^ 0x5555_5555));
+        let p = [i as f32 + u, j as f32 + v].map(|v| v * SQUARE);
+        let (x, z) = (p[0] - eye[0], p[1] - eye[2]);
+        let off = sqrt(x * x + z * z);
+        if !(1.2..NEAR).contains(&off) {
+            return;
+        }
+        // It turns with where it is seen from: a few degrees each.
+        let way = 23.0 * (x * (0.6 + u) + z * (0.6 + v)) / off + 9.0 * eye[1] + 40.0 * u;
+        let lit = sin(way) * sin(0.73 * way + 5.0 * v);
+        let much = (lit - 1.0 + 0.10 * self.glitters) * 14.0;
+        if much <= 0.0 {
+            return;
+        }
+        let at = [p[0], height(p) + 0.006, p[1]];
+        if !sight.holds([x, at[1] - eye[1], z], 0.05) || self.covered(at) {
+            return;
+        }
+        let fades = ((NEAR - off) * 0.6).min(1.0);
+        all.push(Spark {
+            at,
+            size: 0.012 + 0.0045 * off,
+            rgba: [255, 255, 255, (255.0 * much.min(1.0) * fades) as u8],
+            cell: GLINTS + (n % 4) as u8,
+            turn: 0,
+        });
     }
 }
 
