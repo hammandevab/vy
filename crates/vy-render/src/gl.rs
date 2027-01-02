@@ -42,7 +42,7 @@
 //! uploaded instead.
 
 use crate::fill::{self, Edge};
-use crate::gles::{self, Stopwatch};
+use crate::gles::{self, texture, Shelves, Stopwatch};
 use crate::image::{ImageCache, RgbaImage};
 use crate::picture::PicturePlace;
 use crate::raster::{self, Pixels};
@@ -51,6 +51,7 @@ use cosmic_text::{CacheKey, SwashContent, SwashImage};
 use std::collections::HashMap;
 use tiny_skia::{Color, FillRule, Mask, Paint, PathBuilder, Pixmap, Stroke, Transform};
 use vy_dl::{Op, PathCmd};
+use vy_glsl::{BLIT_FRAGMENT, BLIT_VERTEX};
 
 /// Why the GL path did not draw.
 #[derive(Debug, PartialEq)]
@@ -80,6 +81,13 @@ impl std::fmt::Display for GlError {
 }
 
 impl std::error::Error for GlError {}
+
+/// What GL says when it cannot make a thing.
+impl From<String> for GlError {
+    fn from(e: String) -> Self {
+        Self::Setup(e)
+    }
+}
 
 /// What the last page drawn on the GPU took: the evidence where timings
 /// on a software GL say nothing about a GPU.
@@ -175,48 +183,6 @@ const FILL_EDGES_PER_PIXEL: u64 = 32;
 /// pipeline is built ([`GlRaster::check_fills`]); the strips of the
 /// check are as long as the largest canvas the fill takes.
 const CHECK_SIDE: u32 = 64;
-
-/// A shelf packer over a `w` × `h` texture.
-#[derive(Default)]
-struct Shelves {
-    w: i32,
-    h: i32,
-    /// (y, height, next x) of each shelf.
-    shelves: Vec<(i32, i32, i32)>,
-    bottom: i32,
-}
-
-impl Shelves {
-    fn new(w: i32, h: i32) -> Self {
-        Self {
-            w,
-            h,
-            ..Self::default()
-        }
-    }
-
-    /// Room for a `w` × `h` box, with a texel of margin.
-    fn place(&mut self, w: i32, h: i32) -> Option<(i32, i32)> {
-        let (bw, bh) = (w + 1, h + 1);
-        if bw > self.w {
-            return None;
-        }
-        for s in &mut self.shelves {
-            if bh <= s.1 && s.2 + bw <= self.w {
-                let at = (s.2, s.0);
-                s.2 += bw;
-                return Some(at);
-            }
-        }
-        if self.bottom + bh > self.h {
-            return None;
-        }
-        self.shelves.push((self.bottom, bh, bw));
-        let at = (0, self.bottom);
-        self.bottom += bh;
-        Some(at)
-    }
-}
 
 /// The glyph atlas: an R8 texture, its CPU copy, where each bitmap is.
 struct Atlas {
@@ -476,67 +442,6 @@ fn quad(p: &Pixels) -> [i16; 4] {
     [p.x0 as i16, p.y0 as i16, p.x1 as i16, p.y1 as i16]
 }
 
-/// Compile and link a program from the shared sources, with the version
-/// line the context speaks.
-///
-/// # Safety
-/// `gl` must be current on this thread.
-unsafe fn program(
-    gl: &dyn gles::Gl,
-    header: &str,
-    vertex: &str,
-    fragment: &str,
-) -> Result<gles::Program, GlError> {
-    let p = gl.create_program().map_err(GlError::Setup)?;
-    let mut shaders = Vec::new();
-    for (kind, src) in [
-        (gles::VERTEX_SHADER, vertex),
-        (gles::FRAGMENT_SHADER, fragment),
-    ] {
-        let sh = gl.create_shader(kind).map_err(GlError::Setup)?;
-        gl.shader_source(sh, &format!("{header}{src}"));
-        gl.compile_shader(sh);
-        if !gl.get_shader_compile_status(sh) {
-            return Err(GlError::Setup(format!(
-                "shader: {}",
-                gl.get_shader_info_log(sh)
-            )));
-        }
-        gl.attach_shader(p, sh);
-        shaders.push(sh);
-    }
-    gl.link_program(p);
-    for sh in shaders {
-        gl.detach_shader(p, sh);
-        gl.delete_shader(sh);
-    }
-    if !gl.get_program_link_status(p) {
-        return Err(GlError::Setup(format!(
-            "link: {}",
-            gl.get_program_info_log(p)
-        )));
-    }
-    Ok(p)
-}
-
-/// A texture with nearest filtering and edge clamping.
-///
-/// # Safety
-/// `gl` must be current on this thread.
-unsafe fn texture(gl: &dyn gles::Gl) -> Result<gles::Texture, GlError> {
-    let t = gl.create_texture().map_err(GlError::Setup)?;
-    gl.bind_texture(gles::TEXTURE_2D, Some(t));
-    for (k, v) in [
-        (gles::TEXTURE_MIN_FILTER, gles::NEAREST),
-        (gles::TEXTURE_MAG_FILTER, gles::NEAREST),
-        (gles::TEXTURE_WRAP_S, gles::CLAMP_TO_EDGE),
-        (gles::TEXTURE_WRAP_T, gles::CLAMP_TO_EDGE),
-    ] {
-        gl.tex_parameter_i32(gles::TEXTURE_2D, k, v as i32);
-    }
-    Ok(t)
-}
-
 /// Four integers as a row of the integer table (the edge table, whose
 /// rows the fill reads as edges): what a sprite's instance names.
 fn ints(a: i64, b: i64, c: i64, d: i64) -> Edge {
@@ -602,15 +507,11 @@ impl GlRaster {
             fill::MAX_EDGES,
             EDGES_PER_ROW
         );
-        let program = program(
-            gl,
-            &with_table,
-            vy_glsl::FLAT_VERTEX,
-            vy_glsl::FLAT_FRAGMENT,
-        )?;
-        let blit = program_blit(gl, header)?;
-        let vao = gl.create_vertex_array().map_err(GlError::Setup)?;
-        let vbo = gl.create_buffer().map_err(GlError::Setup)?;
+        let (vertex, fragment) = (vy_glsl::FLAT_VERTEX, vy_glsl::FLAT_FRAGMENT);
+        let program = gles::program(gl, &with_table, vertex, fragment, &[])?;
+        let blit = gles::program(gl, header, BLIT_VERTEX, BLIT_FRAGMENT, &[])?;
+        let vao = gl.create_vertex_array()?;
+        let vbo = gl.create_buffer()?;
         let atlas_tex = texture(gl)?;
         let shadow = vec![0u8; (ATLAS_SIDE * ATLAS_SIDE) as usize];
         gl.pixel_store_i32(gles::UNPACK_ALIGNMENT, 1);
@@ -2218,7 +2119,7 @@ impl GlRaster {
             gles::UNSIGNED_BYTE,
             gles::PixelUnpackData::Slice(None),
         );
-        let fbo = gl.create_framebuffer().map_err(GlError::Setup)?;
+        let fbo = gl.create_framebuffer()?;
         gl.bind_framebuffer(gles::FRAMEBUFFER, Some(fbo));
         gl.framebuffer_texture_2d(
             gles::FRAMEBUFFER,
@@ -2704,12 +2605,4 @@ impl PathAtlas {
         self.used = self.used.max(y + h + 1);
         Ok(Some((x, y)))
     }
-}
-
-/// The blit program, for the page and the window's frame.
-///
-/// # Safety
-/// `gl` must be current on this thread.
-unsafe fn program_blit(gl: &dyn gles::Gl, header: &str) -> Result<gles::Program, GlError> {
-    program(gl, header, vy_glsl::BLIT_VERTEX, vy_glsl::BLIT_FRAGMENT)
 }
