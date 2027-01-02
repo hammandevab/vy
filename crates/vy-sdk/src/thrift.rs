@@ -67,7 +67,7 @@ const STANDS: f32 = 0.60;
 /// fuel for more, and how much plainer at the most: a page is not to take all a
 /// client gives it only because it may.
 const WOOD: f32 = 1_100_000.0;
-const A_LITTLE: f32 = 0.6;
+const A_LITTLE: f32 = 0.7;
 
 /// Keeps count from frame to frame.
 #[derive(Clone, Copy, Debug)]
